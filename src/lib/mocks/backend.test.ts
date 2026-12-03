@@ -37,6 +37,19 @@ function importFolder(path: string) {
   return commands.importFolder('Skip');
 }
 
+/**
+ * 取り込む曲を、音楽フォルダへコピーせずに今の場所のまま参照する（設定をオフにする）
+ *
+ * 音楽フォルダはいつもある（ADR-139）ため、既定の設定では、ファイルは音楽フォルダへコピーし、
+ * ライブラリの外のフォルダは方法を選ばせる。参照の取り込み・フォルダの登録を確かめるテストで使う。
+ */
+async function referenceImports() {
+  const settings = await commands.getSettings();
+  await commands.saveSettings({ ...settings, copyToMusicFolder: false });
+  // 設定の変更の通知は、テストで確かめるイベントに含めない
+  events = [];
+}
+
 describe('形式の変換', () => {
   const options = (overrides: Partial<ConvertOptions> = {}): ConvertOptions => ({
     format: 'flac',
@@ -518,6 +531,7 @@ describe('ファイルの整理', () => {
 describe('音楽フォルダへ集める', () => {
   /** 別のドライブ（`/Volumes/Backup`）から、参照して取り込んだ曲（ファイル名の順） */
   async function importFromBackup() {
+    await referenceImports();
     backend.setFolderResult('/Volumes/Backup/Album');
     await commands.importFolder('Skip');
     return (await commands.getAllTracks())
@@ -525,7 +539,8 @@ describe('音楽フォルダへ集める', () => {
       .sort((a, b) => a.fileName.localeCompare(b.fileName));
   }
 
-  it('音楽フォルダが未設定なら、NOT_FOUNDにする', async () => {
+  it('音楽フォルダがなければ（既定の音楽フォルダを用意できなかった）、NOT_FOUNDにする', async () => {
+    backend.clearMusicFolder();
     const [track] = await commands.getAllTracks();
     await expect(
       commands.planFileOrganize([track.id], '%title%', 'musicFolder')
@@ -653,7 +668,8 @@ describe('音楽フォルダを整理された状態に保つ', () => {
     expect(events.map((e) => e.event)).toContain('library-changed');
   });
 
-  it('音楽フォルダが未設定なら、移さない', async () => {
+  it('音楽フォルダがなければ（既定の音楽フォルダを用意できなかった）、移さない', async () => {
+    backend.clearMusicFolder();
     const settings = await commands.getSettings();
     await commands.saveSettings({ ...settings, keepMusicFolderOrganized: true });
     const track = await inMusicFolder();
@@ -2011,6 +2027,8 @@ describe('ライブラリのXMLの取り込み', () => {
 });
 
 describe('インポート', () => {
+  beforeEach(referenceImports);
+
   it('進捗イベントを送信し、同じフォルダの再インポートは重複としてスキップする', async () => {
     const first = await importFolder('/Users/demo/Music/New');
     const second = await importFolder('/Users/demo/Music/New');
@@ -2335,6 +2353,8 @@ describe('ライブラリの書き出し', () => {
 });
 
 describe('ライブラリフォルダ', () => {
+  beforeEach(referenceImports);
+
   it('ネットワーク上のボリュームのフォルダには印を付ける', async () => {
     const before = await commands.getLibraryFolders();
     expect(before.folders.every((folder) => !folder.isNetwork)).toBe(true);
@@ -2375,6 +2395,8 @@ describe('ライブラリフォルダ', () => {
   });
 
   it('トラック数を数え、どのフォルダにも属さない曲を区別する', async () => {
+    // 音楽フォルダは削除できないため、外れたドライブのフォルダを音楽フォルダにしておく
+    backend.markMusicFolder('/Volumes/External/Music');
     const before = await commands.getLibraryFolders();
     const music = before.folders.find((f) => f.path === '/Users/demo/Music');
     expect(music?.trackCount).toBeGreaterThan(0);
@@ -2386,6 +2408,7 @@ describe('ライブラリフォルダ', () => {
   });
 
   it('フォルダ内の曲もライブラリから外すと、変更を通知する', async () => {
+    backend.markMusicFolder('/Volumes/External/Music');
     const { folders } = await commands.getLibraryFolders();
     const music = folders.find((f) => f.path === '/Users/demo/Music')!;
 
@@ -2476,6 +2499,9 @@ describe('読み込まないフォルダ', () => {
   });
 
   it('中のフォルダをまとめて登録すると、読み込まないフォルダを引き継ぐ', async () => {
+    await referenceImports();
+    // 音楽フォルダは削除できないため、外れたドライブのフォルダを音楽フォルダにしておく
+    backend.markMusicFolder('/Volumes/External/Music');
     const music = await musicFolder();
     await commands.removeLibraryFolder(music.id, false);
     await importFolder('/Users/demo/Music');
@@ -2622,6 +2648,7 @@ describe('ライブラリフォルダの場所の変更', () => {
   });
 
   it('選んだ後に付け替えられなくなった場所には、付け替えない', async () => {
+    await referenceImports();
     const external = (await folderAt('/Volumes/External/Music'))!;
     await commands.planLibraryFolderRelocation(external.id);
     await importFolder('/Volumes/Backup');
@@ -2642,9 +2669,9 @@ describe('音楽フォルダ', () => {
   const regularPlaylistNames = async () =>
     (await commands.getPlaylists()).map((playlist) => playlist.name);
 
-  it('はじめは設定しておらず、既定のフォルダを候補に返す', async () => {
+  it('はじめから音楽フォルダがあり（既定のフォルダを含む登録済みのフォルダ）、既定のフォルダも返す', async () => {
     expect(await commands.getMusicFolder()).toEqual({
-      folder: null,
+      folder: { id: expect.any(String), path: '/Users/demo/Music', exists: true },
       defaultFolder: '/Users/demo/Music/Muspice'
     });
   });
@@ -2663,7 +2690,7 @@ describe('音楽フォルダ', () => {
       playlistCount: playlists
     });
     await commands.cancelMusicFolderChange();
-    expect(await musicFolderPath()).toBeNull();
+    expect(await musicFolderPath()).toBe('/Users/demo/Music');
     expect(await trackCount()).toBe(total);
     await expect(commands.confirmMusicFolderChange(true)).rejects.toMatchObject({
       code: 'NOT_FOUND'
@@ -2779,14 +2806,16 @@ describe('音楽フォルダ', () => {
     await expect(commands.setMusicFolder('picked')).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
-  it('ライブラリフォルダの削除で、未設定に戻る', async () => {
-    backend.markMusicFolder('/Users/demo/Music');
+  it('音楽フォルダのライブラリフォルダは削除できない', async () => {
     const music = (await commands.getMusicFolder()).folder!;
+    const total = await trackCount();
     events = [];
-    await commands.removeLibraryFolder(music.id, false);
-    expect(await musicFolderPath()).toBeNull();
-    // 曲を外さなくても、音楽フォルダの設定が変わったことを知らせる
-    expect(events.map((e) => e.event)).toContain('library-changed');
+    await expect(commands.removeLibraryFolder(music.id, true)).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+    expect(await musicFolderPath()).toBe('/Users/demo/Music');
+    expect(await trackCount()).toBe(total);
+    expect(events).toEqual([]);
   });
 
   it('書式の例は、最近追加したアルバムの最初の曲を書式に当てはめる', async () => {
@@ -2796,6 +2825,7 @@ describe('音楽フォルダ', () => {
     for (const example of examples) expect(example.split('/')).toHaveLength(3);
 
     // 新しく取り込んだアルバムが、先頭に来る
+    await referenceImports();
     await importFolder('/Users/demo/Imports/Fresh');
     const [first] = await commands.previewMusicFolderTemplate(
       '%albumartist%/%album%/[%disc%-]%track% %title%'

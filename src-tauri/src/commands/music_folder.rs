@@ -14,8 +14,9 @@
 //! 置き換える。外す曲がない時（新しいフォルダが今の曲をすべて含む時）は、確かめずに音楽フォルダにする。
 //! 音楽フォルダの書式は、設定（`Settings::music_folder_template`）に持つ。
 //!
-//! 既定の音楽フォルダは、OSの音楽フォルダの中の専用のフォルダ（`~/Music/Muspice`）。音楽フォルダに
-//! する時に作る（ADR-083）。
+//! 既定の音楽フォルダは、OSの音楽フォルダの中の専用のフォルダ（`~/Music/Muspice`。ADR-083）。音楽フォルダが
+//! ない状態（ライブラリの未指定）は起こさない: 起動時に音楽フォルダがなければ、既定の音楽フォルダを作って
+//! 音楽フォルダにし（`ensure_music_folder`）、音楽フォルダのライブラリフォルダは削除できない（ADR-139）。
 
 use super::import::{FolderRegistration, ScannedImportFolder, import_scanned_folder};
 use super::library_folders::notify_library_changed;
@@ -26,7 +27,8 @@ use crate::events::{ClearPlayQueue, ImportProgress};
 use crate::file_organize::Template;
 use crate::library::{DuplicateAction, ImportResult};
 use crate::library_folder::{
-    find_folder_by_path, find_music_folder, normalize_folder_path, track_path_prefix,
+    AdoptedMusicFolder, adopt_music_folder, default_exclusions, find_folder_by_path,
+    find_music_folder, normalize_folder_path, track_path_prefix,
 };
 use crate::library_sync::LibrarySync;
 use crate::models::Track;
@@ -62,7 +64,8 @@ pub struct MusicFolder {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MusicFolderInfo {
-    /// 音楽フォルダ（設定していなければnull）
+    /// 音楽フォルダ（起動時に用意するため、いつもある。既定の音楽フォルダを用意できなかった場合（OSの音楽
+    /// フォルダが見つからない・作れない）だけnull。ADR-139）
     pub folder: Option<MusicFolder>,
     /// 既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。まだないこともある。OSの音楽フォルダが
     /// 見つからなければnull）
@@ -190,6 +193,91 @@ enum ChangeMode<'a> {
     /// 確かめた後に置き換える（通常のプレイリストも消す）。`backup`があれば、置き換える前に呼んで
     /// ライブラリのデータを書き出す（書き出したファイルを返す）
     Replace { backup: Option<BackupWriter<'a>> },
+}
+
+/// 起動時に、音楽フォルダを用意する（ライブラリの未指定を起こさない。ADR-139）
+///
+/// 音楽フォルダがなければ（初めての起動・DBを作り直した・音楽フォルダのないバックアップを復元した）、
+/// 既定の音楽フォルダ（`~/Music/Muspice`。なければ作る）を音楽フォルダにする。ライブラリは置き換えない
+/// （`adopt_music_folder`。既定の音楽フォルダが登録済みのライブラリフォルダの中なら、そのフォルダを音楽
+/// フォルダにする）。すでにあったフォルダを新しく登録した場合は、中の曲を読み込むため、別のスレッドで
+/// 再スキャンする。
+///
+/// 起動を止めないよう、失敗（OSの音楽フォルダが見つからない・フォルダを作れないなど）はログに残すだけにする
+/// （画面は、音楽フォルダを選ぶ入口を出す）。DBを開いた後、ライブラリフォルダの監視を始める前に呼ぶ。
+pub fn ensure_music_folder(app: &AppHandle) {
+    let Some(folder) = default_music_folder(app) else {
+        log::error!(
+            "Cannot prepare the default music folder: the system music folder was not found"
+        );
+        return;
+    };
+    let folder_id = match ensure_music_folder_in(app.state::<AppState>().inner(), &folder) {
+        Ok(Some(folder_id)) => folder_id,
+        Ok(None) => return,
+        Err(e) => {
+            log::error!(
+                "Failed to prepare the default music folder ({}): {}",
+                folder.display(),
+                e
+            );
+            return;
+        }
+    };
+    log::info!(
+        "Registered the existing default music folder; scanning it: {}",
+        folder.display()
+    );
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("music-folder-scan".to_string())
+        .spawn(move || {
+            let state = app.state::<AppState>();
+            if let Err(e) = super::rescan_folder(&folder_id, state.inner(), &app, false) {
+                log::warn!("Failed to scan the default music folder: {}", e);
+            }
+        });
+    if let Err(e) = spawned {
+        log::error!("Failed to spawn thread (music-folder-scan): {}", e);
+    }
+}
+
+/// `ensure_music_folder`の本体（同期処理）
+///
+/// 音楽フォルダがあれば、何もしない（`folder`も作らない）。作った`folder`を音楽フォルダにしなかった
+/// 場合（登録済みのフォルダの中だった・失敗した）は、空のフォルダを残さない。
+///
+/// @returns 中の曲を読み込む必要があるライブラリフォルダのID（すでにあったフォルダを新しく登録した場合）
+fn ensure_music_folder_in(state: &AppState, folder: &Path) -> AppResult<Option<String>> {
+    if state.with_db(|db| find_music_folder(db))?.is_some() {
+        return Ok(None);
+    }
+    let path = folder
+        .to_str()
+        .map(normalize_folder_path)
+        .ok_or_else(|| AppError::Validation("フォルダの名前を扱えません".to_string()))?;
+
+    let _scan = state.lock_library_scan();
+    let created = create_default_folder(folder)?;
+    // フォルダを読むため、DBのロックの外で求める
+    let defaults = default_exclusions(folder);
+    let adopted = state.with_db(|db| adopt_music_folder(db, &path, &defaults));
+    if created
+        && !matches!(
+            adopted,
+            Ok(Some(AdoptedMusicFolder {
+                registered: true,
+                ..
+            }))
+        )
+    {
+        let _ = std::fs::remove_dir(folder);
+    }
+    let Some(adopted) = adopted? else {
+        return Ok(None);
+    };
+    log::info!("Set the music folder: {}", adopted.path);
+    Ok((adopted.registered && !created).then_some(adopted.folder_id))
 }
 
 /// 音楽フォルダの設定と、既定の音楽フォルダ（候補）を取得
@@ -778,6 +866,73 @@ mod tests {
         fs::write(folder.join("memo.txt"), b"memo").unwrap();
         assert!(!create_default_folder(&folder).unwrap());
         assert!(folder.join("memo.txt").exists());
+    }
+
+    /// 起動時に音楽フォルダがなければ、既定のフォルダを作って音楽フォルダにする（作ったフォルダは空のため、
+    /// 読み込まない）。次の起動では、何もしない
+    #[test]
+    fn test_startup_creates_and_sets_the_default_folder() {
+        let dir = TempDir::new();
+        let state = test_state();
+        let folder = dir.path().join(DEFAULT_MUSIC_FOLDER_NAME);
+
+        assert_eq!(ensure_music_folder_in(&state, &folder).unwrap(), None);
+        assert!(folder.is_dir());
+        assert_eq!(music_folder_path(&state), Some(path_str(&folder)));
+
+        fs::remove_dir(&folder).unwrap();
+        assert_eq!(ensure_music_folder_in(&state, &folder).unwrap(), None);
+        // 音楽フォルダがある時は、フォルダを作り直さない（見つからないフォルダとして出す）
+        assert!(!folder.exists());
+        assert_eq!(folder_paths(&state), [path_str(&folder)]);
+    }
+
+    /// 起動時に、すでにあった既定のフォルダを登録した時は、中の曲を読み込むフォルダとして返す
+    #[test]
+    fn test_startup_scans_an_existing_default_folder() {
+        let dir = TempDir::new();
+        let folder = dir.path().join(DEFAULT_MUSIC_FOLDER_NAME);
+        fs::create_dir_all(&folder).unwrap();
+        write_wav(&folder.join("a.wav"));
+        let state = test_state();
+
+        let folder_id = ensure_music_folder_in(&state, &folder).unwrap();
+
+        let music_folder = state.with_db(|db| find_music_folder(db)).unwrap().unwrap();
+        assert_eq!(folder_id, Some(music_folder.id));
+        assert_eq!(music_folder.path, path_str(&folder));
+        assert!(folder.join("a.wav").exists());
+    }
+
+    /// 起動時に音楽フォルダがあれば、既定のフォルダを作らず、何も変えない
+    #[test]
+    fn test_startup_keeps_the_current_music_folder() {
+        let dir = TempDir::new();
+        let nas = dir.path().join("NAS");
+        fs::create_dir_all(&nas).unwrap();
+        let state = test_state();
+        change(&state, &nas);
+        let folder = dir.path().join(DEFAULT_MUSIC_FOLDER_NAME);
+
+        assert_eq!(ensure_music_folder_in(&state, &folder).unwrap(), None);
+        assert!(!folder.exists());
+        assert_eq!(music_folder_path(&state), Some(path_str(&nas)));
+    }
+
+    /// 起動時に、既定のフォルダが登録済みのフォルダの中なら、そのフォルダを音楽フォルダにし、作ったフォルダを消す
+    #[test]
+    fn test_startup_marks_the_folder_that_contains_the_default_folder() {
+        let dir = TempDir::new();
+        let state = test_state();
+        state
+            .with_db(|db| register_folder(db, &path_str(dir.path()), &[]))
+            .unwrap();
+        let folder = dir.path().join(DEFAULT_MUSIC_FOLDER_NAME);
+
+        assert_eq!(ensure_music_folder_in(&state, &folder).unwrap(), None);
+        assert!(!folder.exists());
+        assert_eq!(music_folder_path(&state), Some(path_str(dir.path())));
+        assert_eq!(folder_paths(&state), [path_str(dir.path())]);
     }
 
     /// 外す曲がある時は、確認を求め、何も変えない（既定の音楽フォルダも、まだ作らない）

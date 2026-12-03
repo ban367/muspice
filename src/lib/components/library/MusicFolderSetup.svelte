@@ -1,11 +1,12 @@
 <!--
   @component MusicFolderSetup
-  ライブラリが空の画面の、音楽フォルダ（新しい曲を置く宛先）の選択。
+  ライブラリが空の画面の、音楽フォルダ（新しい曲を置く宛先）の案内。
 
-  既定のフォルダ（OSの音楽フォルダの中の`Muspice`。なければ作る。ADR-083）か、音楽を置いている
-  フォルダ（Rust側のダイアログ）を選ぶ。中の曲の読み込みは、
-  インポートダイアログに表示する（`importer.setMusicFolder`）。音楽フォルダを設定してあれば、
-  そのフォルダと、曲を足す方法を出す。
+  音楽フォルダは、起動時に用意する（初めは、OSの音楽フォルダの中の`Muspice`。ADR-139）。その場所と、
+  曲を足す方法を出す。「フォルダを変更...」では、音楽を置いているフォルダ（Rust側のダイアログ）を、すぐに
+  音楽フォルダにする（ライブラリが空のため、置き換えの確認は出ない）。中の曲の読み込みは、
+  インポートダイアログに表示する（`importer.setMusicFolder`）。既定の音楽フォルダを用意できなかった場合は、
+  フォルダを選ぶよう案内する。
 -->
 <script lang="ts">
   import { useMusicFolderQuery } from '#lib/queries/musicFolder.js';
@@ -16,39 +17,24 @@
   const info = $derived(musicFolderQuery.data);
 </script>
 
-{#if info?.folder}
+{#if info}
   <div class="music-folder-setup">
-    <p class="setup-title">{m.musicFolder.emptyFolder(info.folder.path)}</p>
-    <p class="setup-hint">{m.musicFolder.emptyFolderHint}</p>
-  </div>
-{:else if info}
-  <div class="music-folder-setup">
-    <p class="setup-title">{m.musicFolder.setupTitle}</p>
-    <p class="setup-hint">{m.musicFolder.setupHint}</p>
+    {#if info.folder}
+      <p class="setup-title">{m.musicFolder.emptyFolder(info.folder.path)}</p>
+      <p class="setup-hint">{m.musicFolder.emptyFolderHint}</p>
+    {:else}
+      <p class="setup-title">{m.musicFolder.notReady}</p>
+    {/if}
     <div class="setup-actions">
-      {#if info.defaultFolder}
-        <button
-          type="button"
-          class="btn-primary"
-          onclick={() => importer.setMusicFolder('default')}
-          disabled={importer.isImporting}
-          title={info.defaultFolder}
-        >
-          {m.musicFolder.useDefault}
-        </button>
-      {/if}
       <button
         type="button"
-        class={info.defaultFolder ? 'btn-secondary' : 'btn-primary'}
+        class={info.folder ? 'btn-secondary' : 'btn-primary'}
         onclick={() => importer.setMusicFolder('pick')}
         disabled={importer.isImporting}
       >
-        {m.musicFolder.pick}
+        {info.folder ? m.musicFolder.change : m.musicFolder.pick}
       </button>
     </div>
-    {#if info.defaultFolder}
-      <p class="default-folder">{info.defaultFolder}</p>
-    {/if}
   </div>
 {/if}
 
@@ -69,10 +55,5 @@
 
   .setup-actions {
     @apply flex flex-wrap gap-2 mt-4;
-  }
-
-  /* 既定のフォルダの場所（最初の選択肢で作る・使うフォルダ） */
-  .default-folder {
-    @apply mt-2 mb-0 text-xs text-text-muted font-mono truncate;
   }
 </style>

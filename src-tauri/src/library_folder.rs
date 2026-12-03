@@ -349,6 +349,68 @@ pub fn replace_folders_with_music_folder(
     }
 }
 
+/// 音楽フォルダの印を付けたフォルダ（`adopt_music_folder`）
+#[derive(Debug, PartialEq)]
+pub struct AdoptedMusicFolder {
+    pub folder_id: String,
+    pub path: String,
+    /// 新しく登録したか（falseは、登録済みのフォルダに印を付けた）
+    pub registered: bool,
+}
+
+/// 音楽フォルダがない時に、`folder_path`を音楽フォルダにする（起動時に、既定の音楽フォルダで使う。ADR-139）
+///
+/// `replace_folders_with_music_folder`と違い、ライブラリを置き換えない（曲と、ほかのライブラリフォルダの
+/// 記録は変えない）。
+///
+/// - すでに音楽フォルダがあれば、何もしない
+/// - `folder_path`が登録済みのフォルダか、その中なら、そのフォルダに印を付ける（ライブラリフォルダは入れ子に
+///   しないため）
+/// - それ以外は、登録して印を付ける。中にある登録済みのフォルダの記録は、まとめる（`register_folder`と同じ。
+///   読み込まないフォルダは、`defaults`（`default_exclusions`）に、中のフォルダの除外を足して記録する）
+///
+/// @returns 印を付けたフォルダ（すでに音楽フォルダがあればNone）
+pub fn adopt_music_folder(
+    conn: &Connection,
+    folder_path: &str,
+    defaults: &[String],
+) -> AppResult<Option<AdoptedMusicFolder>> {
+    let path = normalize_folder_path(folder_path);
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(db_error("トランザクションの開始"))?;
+    if find_music_folder(&tx)?.is_some() {
+        return Ok(None);
+    }
+    let folders = find_all_folders(&tx)?;
+    let adopted = match folders.iter().find(|f| is_same_or_within(&path, &f.path)) {
+        Some(outer) => AdoptedMusicFolder {
+            folder_id: outer.id.clone(),
+            path: outer.path.clone(),
+            registered: false,
+        },
+        None => {
+            let exclusions = import_exclusions(&tx, &path, defaults)?.to_register;
+            for nested in folders.iter().filter(|f| is_same_or_within(&f.path, &path)) {
+                delete_folder(&tx, &nested.id)?;
+            }
+            AdoptedMusicFolder {
+                folder_id: insert_folder(&tx, &path, false, &exclusions)?,
+                path,
+                registered: true,
+            }
+        }
+    };
+    tx.execute(
+        "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
+        [&adopted.folder_id],
+    )
+    .map_err(db_error("音楽フォルダの設定"))?;
+    tx.commit()
+        .map_err(db_error("トランザクションのコミット"))?;
+    Ok(Some(adopted))
+}
+
 /// パスで、ライブラリフォルダを取得する（末尾の区切り文字は区別しない）
 pub fn find_folder_by_path(
     conn: &Connection,
@@ -1483,6 +1545,85 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
                 .unwrap()
                 .unwrap()
                 .is_music_folder
+        );
+    }
+
+    /// 音楽フォルダがなければ、フォルダを登録して音楽フォルダにする（ほかのフォルダはそのまま）
+    #[test]
+    fn test_adopt_music_folder_registers_the_folder() {
+        let conn = setup_test_db();
+        register_folder(&conn, "/Volumes/NAS", &[]).unwrap();
+
+        let adopted = adopt_music_folder(&conn, "/home/Music/Muspice/", &["iTunes".to_string()])
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(adopted.path, "/home/Music/Muspice");
+        assert!(adopted.registered);
+        assert_eq!(adopted.folder_id, folder_id(&conn, "/home/Music/Muspice"));
+        assert_eq!(
+            music_folder_path(&conn).as_deref(),
+            Some("/home/Music/Muspice")
+        );
+        assert_eq!(folder_paths(&conn), ["/Volumes/NAS", "/home/Music/Muspice"]);
+        assert_eq!(exclusion_paths(&conn, "/home/Music/Muspice"), ["iTunes"]);
+    }
+
+    /// すでに音楽フォルダがあれば、何も変えない
+    #[test]
+    fn test_adopt_music_folder_keeps_the_current_music_folder() {
+        let conn = setup_test_db();
+        register_folder(&conn, "/Volumes/NAS", &[]).unwrap();
+        set_music_folder(&conn, &folder_id(&conn, "/Volumes/NAS")).unwrap();
+
+        assert_eq!(
+            adopt_music_folder(&conn, "/home/Music/Muspice", &[]).unwrap(),
+            None
+        );
+        assert_eq!(music_folder_path(&conn).as_deref(), Some("/Volumes/NAS"));
+        assert_eq!(folder_paths(&conn), ["/Volumes/NAS"]);
+    }
+
+    /// 登録済みのフォルダの中なら、登録せずに、そのフォルダを音楽フォルダにする（入れ子にしない）
+    #[test]
+    fn test_adopt_music_folder_marks_the_outer_folder() {
+        let conn = setup_test_db();
+        register_folder(&conn, "/home/Music", &[]).unwrap();
+        let outer = folder_id(&conn, "/home/Music");
+
+        let adopted = adopt_music_folder(&conn, "/home/Music/Muspice", &[])
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            adopted,
+            AdoptedMusicFolder {
+                folder_id: outer,
+                path: "/home/Music".to_string(),
+                registered: false,
+            }
+        );
+        assert_eq!(folder_paths(&conn), ["/home/Music"]);
+        assert_eq!(music_folder_path(&conn).as_deref(), Some("/home/Music"));
+    }
+
+    /// 中にある登録済みのフォルダは、記録をまとめ、除外を引き継ぐ
+    #[test]
+    fn test_adopt_music_folder_merges_nested_folders() {
+        let conn = setup_test_db();
+        register_folder(&conn, "/home/Music/Muspice/Rock", &["Live".to_string()]).unwrap();
+
+        let adopted = adopt_music_folder(&conn, "/home/Music/Muspice", &[])
+            .unwrap()
+            .unwrap();
+
+        assert!(adopted.registered);
+        assert_eq!(folder_paths(&conn), ["/home/Music/Muspice"]);
+        let live = Path::new("Rock").join("Live").to_str().unwrap().to_string();
+        assert_eq!(exclusion_paths(&conn, "/home/Music/Muspice"), [live]);
+        assert_eq!(
+            music_folder_path(&conn).as_deref(),
+            Some("/home/Music/Muspice")
         );
     }
 

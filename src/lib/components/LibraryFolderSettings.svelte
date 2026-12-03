@@ -364,14 +364,17 @@
             >
               {m.libraryFolders.relocate}
             </button>
-            <button
-              type="button"
-              class="btn-secondary text-xs"
-              onclick={() => openRemoveDialog(folder)}
-              disabled={isScanning}
-            >
-              {m.common.delete}
-            </button>
+            <!-- 音楽フォルダは削除できない（音楽フォルダを変更する。ADR-139） -->
+            {#if !folder.isMusicFolder}
+              <button
+                type="button"
+                class="btn-secondary text-xs"
+                onclick={() => openRemoveDialog(folder)}
+                disabled={isScanning}
+              >
+                {m.common.delete}
+              </button>
+            {/if}
           </div>
         </li>
       {/each}
@@ -473,9 +476,6 @@
 >
   {#if removingFolder}
     <p class="mb-4 break-all">{m.libraryFolders.removeConfirm(removingFolder.path)}</p>
-    {#if removingFolder.isMusicFolder}
-      <p class="mb-4 text-sm text-warning">{m.musicFolder.removeHint}</p>
-    {/if}
     <label class="flex items-start gap-2 text-sm cursor-pointer">
       <input
         type="checkbox"

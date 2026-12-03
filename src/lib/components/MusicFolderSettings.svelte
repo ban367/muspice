@@ -177,7 +177,8 @@
           <p class="folder-missing">{m.musicFolder.missing}</p>
         {/if}
       {:else if info}
-        <p class="not-set">{m.musicFolder.notSet}</p>
+        <!-- 既定の音楽フォルダを、起動時に用意できなかった（ADR-139） -->
+        <p class="not-set">{m.musicFolder.notReady}</p>
       {/if}
       <!-- 選んで、「適用」を待っているフォルダ -->
       {#if choice}

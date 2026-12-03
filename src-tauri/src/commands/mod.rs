@@ -60,6 +60,8 @@ pub use music_folder::{
     PendingMusicFolder, PickedMusicFolder, cancel_music_folder_change, confirm_music_folder_change,
     get_music_folder, pick_music_folder, preview_music_folder_template, set_music_folder,
 };
+// 起動時に、音楽フォルダを用意する（ADR-139）
+pub(crate) use music_folder::ensure_music_folder;
 
 // 転送先デバイス（SDカードなどのフォルダ）の登録・設定・同期
 pub use devices::{
