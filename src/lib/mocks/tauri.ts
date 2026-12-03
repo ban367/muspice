@@ -90,6 +90,8 @@ interface MuspiceMockHandle {
    * 音楽フォルダの外にも曲があるライブラリの確認用。例: `markMusicFolder('/Users/demo/Music')`）
    */
   markMusicFolder(path: string): void;
+  /** 音楽フォルダの印を外す（起動時に、既定の音楽フォルダを用意できなかった状態の確認用。ADR-139） */
+  clearMusicFolder(): void;
   /** 音楽フォルダのドライブの空き容量（バイト）を切り替える（取り込む曲のコピーの確認用） */
   setMusicFolderFreeBytes(bytes: number): void;
 }
@@ -224,6 +226,7 @@ export function setupTauriMock(): void {
     setExclusionFolder: (path) => backend.setExclusionFolder(path),
     setMusicFolderFileCount: (count) => backend.setMusicFolderFileCount(count),
     markMusicFolder: (path) => backend.markMusicFolder(path),
+    clearMusicFolder: () => backend.clearMusicFolder(),
     setMusicFolderFreeBytes: (bytes) => backend.setMusicFolderFreeBytes(bytes)
   };
 

@@ -485,6 +485,9 @@ pub fn run() {
             // アプリケーション状態を作成して管理
             let app_state = AppState::new(conn);
             app.manage(app_state);
+            // 音楽フォルダがなければ、既定の音楽フォルダを作って音楽フォルダにする（ライブラリの
+            // 未指定を起こさない。ライブラリフォルダの監視を始める前に行う。ADR-139）
+            commands::ensure_music_folder(app.handle());
 
             // 設定を読み込む（ない・壊れている場合は既定値）
             let settings_state = settings::SettingsState::load(app_data_dir.join("settings.json"));

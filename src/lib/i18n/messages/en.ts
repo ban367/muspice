@@ -1501,7 +1501,7 @@ export const en: Messages = {
   musicFolder: {
     title: 'Music folder',
     hint: 'The folder where new music goes (one of the library folders). Changing it replaces the library with the contents of the new folder (no files are moved).',
-    notSet: 'Not set',
+    notReady: 'The default music folder could not be prepared. Choose a folder.',
     missing: 'Folder not found',
     useDefault: 'Use the default folder (Muspice)',
     pick: 'Choose a Folder...',
@@ -1535,13 +1535,9 @@ export const en: Messages = {
     replacedBackup: (path) => `Backed up the library before replacing it to "${path}"`,
     replaceFromSettings:
       'The library has music, so change the music folder in Settings > Library (you will be asked before the library is replaced).',
-    removeHint: 'This is the music folder. Removing it also unsets the music folder.',
-    setupTitle: 'Start with a music folder',
-    setupHint:
-      'Choose the folder where new music goes. By default, a "Muspice" folder is created in the system Music folder. You can also choose the folder where you keep your music. Music already in the folder is added. You can change it later in Settings > Library (changing it replaces the library with the contents of the new folder).',
     emptyFolder: (path) => `The music folder (${path}) has no music yet`,
     emptyFolderHint:
-      'Put music in the folder, then rescan it in Settings > Library. You can also add music from other folders with "Import Folder..." in the menu.',
+      'Put music in the folder, then rescan it in Settings > Library. If you keep your music in another folder, make it the music folder with "Change Folder..." (music in the folder is added). You can also add music from other folders with "Import Folder..." in the menu.',
     template: 'Music folder format',
     templateHint: 'How folders and files are named when music is placed in the music folder.',
     templateSyntax:
@@ -1556,7 +1552,7 @@ export const en: Messages = {
       `${plural(count, 'song', 'songs')} could not be moved to the place given by the music folder format (for example, a file with the same name is already there). Check them with Organize Files`,
     copyOnImport: 'Copy imported songs to the music folder',
     copyOnImportHint:
-      'Songs you choose, drop, or open with this app are copied into the music folder using its format before they are added (the original files are kept, and files with the same name are never overwritten). When you import a folder, you choose each time whether to copy it or use it where it is. Without a music folder, songs are added where they are.'
+      'Songs you choose, drop, or open with this app are copied into the music folder using its format before they are added (the original files are kept, and files with the same name are never overwritten). When you import a folder, you choose each time whether to copy it or use it where it is.'
   },
 
   devices: {

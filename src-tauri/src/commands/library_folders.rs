@@ -114,8 +114,8 @@ fn list_folders(state: &AppState) -> AppResult<LibraryFolderList> {
 /// ライブラリフォルダの記録を削除する
 ///
 /// `remove_tracks`がtrueなら、フォルダ内のトラックもライブラリから外す（ファイルは消さない）。
-/// 外したトラック数を返す。音楽フォルダのライブラリフォルダなら、音楽フォルダは未設定に戻る
-/// （印は記録と一緒に消える）。
+/// 外したトラック数を返す。音楽フォルダのライブラリフォルダは、削除できない（`VALIDATION`。音楽フォルダを
+/// ない状態にしない。ほかのフォルダに変えるには、設定の音楽フォルダを変える。ADR-139）。
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_library_folder(
@@ -136,20 +136,10 @@ fn remove_folder_blocking(
     app_handle: &AppHandle,
 ) -> AppResult<u32> {
     let state = app_handle.state::<AppState>();
-    let (removed, was_music_folder) = {
+    let removed = {
         // 同じフォルダの再スキャンの途中で消すと、再スキャンが曲を書き戻してしまうため、終わるまで待つ
         let _scan = state.lock_library_scan();
-        state.with_transaction(|tx| {
-            let folder = find_folder(tx, folder_id)?;
-            let removed = if remove_tracks {
-                crate::repository::delete_tracks_under(tx, &track_path_prefix(&folder.path))?
-            } else {
-                0
-            };
-            crate::library_folder::delete_folder(tx, &folder.id)?;
-
-            Ok((to_count(removed)?, folder.is_music_folder))
-        })?
+        remove_folder(state.inner(), folder_id, remove_tracks)?
     };
 
     // 削除したフォルダは監視しない
@@ -157,11 +147,33 @@ fn remove_folder_blocking(
         .state::<LibrarySync>()
         .refresh_watches(app_handle);
 
-    // 音楽フォルダを消した場合は、曲を外さなくても、音楽フォルダの設定が変わったことを知らせる
-    if removed > 0 || was_music_folder {
+    if removed > 0 {
         notify_library_changed(app_handle);
     }
     Ok(removed)
+}
+
+/// ライブラリフォルダの記録を削除する（`remove_folder_blocking`のDBの処理。呼び出し側がスキャンのロックを持つ）
+///
+/// 音楽フォルダのライブラリフォルダは、削除しない（`VALIDATION`）。
+/// @returns ライブラリから外した曲の数
+fn remove_folder(state: &AppState, folder_id: &str, remove_tracks: bool) -> AppResult<u32> {
+    state.with_transaction(|tx| {
+        let folder = find_folder(tx, folder_id)?;
+        if folder.is_music_folder {
+            return Err(AppError::Validation(
+                "音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください"
+                    .to_string(),
+            ));
+        }
+        let removed = if remove_tracks {
+            crate::repository::delete_tracks_under(tx, &track_path_prefix(&folder.path))?
+        } else {
+            0
+        };
+        crate::library_folder::delete_folder(tx, &folder.id)?;
+        to_count(removed)
+    })
 }
 
 /// ライブラリフォルダの付け替え先を選んだ結果（ADR-072）
@@ -1028,6 +1040,38 @@ mod tests {
     fn touch(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "audio").unwrap();
+    }
+
+    /// 音楽フォルダのライブラリフォルダは削除せず、ほかのフォルダは曲ごと削除できる
+    #[test]
+    fn test_remove_folder_keeps_the_music_folder() {
+        let state = test_state();
+        let music = register(&state, Path::new("/home/Music/Muspice"));
+        let other = register(&state, Path::new("/Volumes/NAS"));
+        state
+            .with_db(|db| crate::library_folder::set_music_folder(db, &music.id))
+            .unwrap();
+        insert_tracks(
+            &state,
+            &[
+                Path::new("/home/Music/Muspice/a.mp3"),
+                Path::new("/Volumes/NAS/b.mp3"),
+            ],
+        );
+
+        let error = remove_folder(&state, &music.id, true).unwrap_err();
+        assert!(matches!(error, AppError::Validation(_)));
+        let count = |state: &AppState| {
+            state
+                .with_db(|db| crate::repository::count_all_tracks(db))
+                .unwrap()
+        };
+        assert_eq!(count(&state), 2);
+        assert!(state.with_db(|db| find_folder(db, &music.id)).is_ok());
+
+        assert_eq!(remove_folder(&state, &other.id, true).unwrap(), 1);
+        assert_eq!(count(&state), 1);
+        assert!(state.with_db(|db| find_folder(db, &other.id)).is_err());
     }
 
     /// 付け替えられる場所なら、中の曲の数と、新しい場所でファイルが見つかった曲の数を返す

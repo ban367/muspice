@@ -100,8 +100,8 @@ export const commands = {
 	 *  ライブラリフォルダの記録を削除する
 	 * 
 	 *  `remove_tracks`がtrueなら、フォルダ内のトラックもライブラリから外す（ファイルは消さない）。
-	 *  外したトラック数を返す。音楽フォルダのライブラリフォルダなら、音楽フォルダは未設定に戻る
-	 *  （印は記録と一緒に消える）。
+	 *  外したトラック数を返す。音楽フォルダのライブラリフォルダは、削除できない（`VALIDATION`。音楽フォルダを
+	 *  ない状態にしない。ほかのフォルダに変えるには、設定の音楽フォルダを変える。ADR-139）。
 	 */
 	removeLibraryFolder: (folderId: string, removeTracks: boolean) => __TAURI_INVOKE<number>("remove_library_folder", { folderId, removeTracks }),
 	/**
@@ -2005,7 +2005,10 @@ playlistCount: number };
 
 /**  音楽フォルダの設定（画面に出す） */
 export type MusicFolderInfo = {
-	/**  音楽フォルダ（設定していなければnull） */
+	/**
+	 *  音楽フォルダ（起動時に用意するため、いつもある。既定の音楽フォルダを用意できなかった場合（OSの音楽
+	 *  フォルダが見つからない・作れない）だけnull。ADR-139）
+	 */
 	folder: MusicFolder | null,
 	/**
 	 *  既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。まだないこともある。OSの音楽フォルダが

@@ -287,6 +287,12 @@ export interface MockBackend {
    */
   markMusicFolder(path: string): void;
   /**
+   * 音楽フォルダの印を外す（起動時に、既定の音楽フォルダを用意できなかった状態。ADR-139）
+   *
+   * アプリは音楽フォルダがない状態を起こさないが、用意できなかった時の画面と処理の確認に使う。
+   */
+  clearMusicFolder(): void;
+  /**
    * 音楽フォルダのドライブの空き容量（バイト）を切り替える（取り込む曲のコピーで、空き容量が足りない
    * 場合の確認用）
    *
@@ -788,7 +794,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   };
   // ライブラリフォルダ（existsは「フォルダが見つかるか」。外付けドライブが外れた状態を再現する）
   // 読み込まないフォルダ（exclusions）は、相対パスで持つ。OSの音楽フォルダには、登録した時に
-  // 入る既知のアプリのフォルダを入れておく。音楽フォルダ（isMusicFolder）は、設定していない
+  // 入る既知のアプリのフォルダを入れておく。音楽フォルダ（isMusicFolder）は、OSの音楽フォルダ（起動時に
+  // 音楽フォルダがなければ、既定のフォルダを含む登録済みのフォルダを音楽フォルダにする。ADR-139）
   let libraryFolders: MockLibraryFolder[] = [
     {
       id: crypto.randomUUID(),
@@ -800,7 +807,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
         { id: crypto.randomUUID(), path: 'Music' },
         { id: crypto.randomUUID(), path: 'MusicBee' }
       ],
-      isMusicFolder: false,
+      isMusicFolder: true,
       isNetwork: false
     },
     {
@@ -3722,14 +3729,20 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       if (missing.length > 0) options.emit('libraryChanged', null);
       return { relinkedCount: missing.length, remainingCount: 0 };
     },
-    // 音楽フォルダのライブラリフォルダを削除すると、音楽フォルダは未設定に戻る
+    // 音楽フォルダのライブラリフォルダは削除できない（ADR-139）
     removeLibraryFolder: (folderId, removeTracksToo) => {
       const folder = findLibraryFolder(folderId);
+      if (folder.isMusicFolder) {
+        fail(
+          'VALIDATION',
+          '音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください'
+        );
+      }
       const removed = removeTracksToo
         ? removeTracks(tracksUnder(folder.path).map((track) => track.id))
         : 0;
       libraryFolders = libraryFolders.filter((f) => f.id !== folderId);
-      if (removed > 0 || folder.isMusicFolder) options.emit('libraryChanged', null);
+      if (removed > 0) options.emit('libraryChanged', null);
       return removed;
     },
     // 実装はRust側のダイアログで選ぶ。モックは`setRelocationFolder`のフォルダを選んだことにする
@@ -4215,6 +4228,10 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       );
       if (!folder) throw new Error(`Not a library folder: ${path}`);
       markMusicFolder(folder);
+      options.emit('libraryChanged', null);
+    },
+    clearMusicFolder: () => {
+      for (const folder of libraryFolders) folder.isMusicFolder = false;
       options.emit('libraryChanged', null);
     },
     setMusicFolderFreeBytes: (bytes) => {
