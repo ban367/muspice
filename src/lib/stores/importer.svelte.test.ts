@@ -56,7 +56,8 @@ const PENDING: PendingFolderImport = {
   copyBytes: 480_000_000,
   musicFolder: '/Users/a/Music',
   musicFolderExists: true,
-  freeBytes: 100_000_000_000
+  freeBytes: 100_000_000_000,
+  referenceBlockedBy: null
 };
 
 /** 進み具合を知らせる（読む段階） */

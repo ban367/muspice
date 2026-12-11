@@ -216,6 +216,21 @@ pub fn folders_overlap(a: &Path, b: &Path) -> bool {
     })
 }
 
+/// `path`（ファイルかフォルダ）が、`folder`自身か、その中にあるか
+///
+/// `folders_overlap`と同じく、シンボリックリンクを解決したパスと、解決する前のパスの両方で比べる。
+/// ファイルシステムを読むため、DBのロックの外で呼ぶ。
+pub fn is_within_folder(path: &Path, folder: &Path) -> bool {
+    let resolved = |path: &Path| [Some(path.to_path_buf()), fs::canonicalize(path).ok()];
+    let (paths, folders) = (resolved(path), resolved(folder));
+    paths.iter().flatten().any(|path| {
+        folders
+            .iter()
+            .flatten()
+            .any(|folder| path.starts_with(folder))
+    })
+}
+
 /// 記録しているライブラリフォルダをパス順に取得する
 pub fn find_all_folders(conn: &Connection) -> AppResult<Vec<FolderRecord>> {
     let mut stmt = conn
@@ -1108,6 +1123,40 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
             std::os::unix::fs::symlink(&inner, &link).unwrap();
             assert!(folders_overlap(&link, &music));
             assert!(!folders_overlap(&link, &sibling));
+        }
+    }
+
+    /// フォルダ自身と中のファイル・フォルダは中にあり、外側のフォルダ・隣のフォルダは中にない
+    #[test]
+    fn test_is_within_folder() {
+        let dir = TempDir::new();
+        let music = dir.path().join("Music");
+        let inner = music.join("Albums");
+        let sibling = dir.path().join("Music2");
+        for path in [&inner, &sibling] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let file = inner.join("a.mp3");
+        std::fs::write(&file, b"").unwrap();
+
+        assert!(is_within_folder(&music, &music));
+        assert!(is_within_folder(&inner, &music));
+        assert!(is_within_folder(&file, &music));
+        assert!(!is_within_folder(&music, &inner));
+        assert!(!is_within_folder(&sibling, &music));
+        // 見つからないファイルも、パスで比べる
+        assert!(is_within_folder(
+            Path::new("/Volumes/外付け/Music/a.mp3"),
+            Path::new("/Volumes/外付け/Music")
+        ));
+
+        // シンボリックリンクを解決したパスでも比べる
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.mp3");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(is_within_folder(&link, &music));
+            assert!(!is_within_folder(&link, &sibling));
         }
     }
 

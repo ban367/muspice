@@ -152,7 +152,7 @@
             type="button"
             class="mode-choice"
             onclick={() => importPending('reference')}
-            disabled={isImporting}
+            disabled={isImporting || pending.referenceBlockedBy !== null}
           >
             <span class="mode-title">{m.importDialog.reference}</span>
             <span class="mode-hint">{m.importDialog.referenceHint}</span>
@@ -181,6 +181,11 @@
             {/if}
           </button>
         </div>
+        {#if pending.referenceBlockedBy !== null}
+          <p class="reference-blocked">
+            {m.importDialog.referenceBlocked(pending.referenceBlockedBy)}
+          </p>
+        {/if}
         {#if copyBlocker}
           <p class="message-error mt-3 mb-0">{copyBlocker}</p>
         {/if}
@@ -369,6 +374,11 @@
 
   .mode-hint {
     @apply text-xs text-text-muted;
+  }
+
+  /* 参照では取り込めない理由（コピーなら取り込めるため、エラーではなく注意の色で出す） */
+  .reference-blocked {
+    @apply mt-3 mb-0 text-xs text-warning;
   }
 
   /* コピーしなかった曲（取り込んでいない）。エラーではないため、注意の色で出す */

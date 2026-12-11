@@ -87,6 +87,9 @@ pub struct PendingFolderImport {
     /// 音楽フォルダのドライブの空き容量（バイト。取得できなければnull）
     #[specta(type = Option<specta_typescript::Number>)]
     pub free_bytes: Option<i64>,
+    /// その場から読む形（参照）では取り込めない場合の、重なる転送先デバイスの名前（取り込めるならnull。
+    /// 音楽フォルダへコピーする取り込みはできる。ADR-065）
+    pub reference_blocked_by: Option<String>,
 }
 
 /// 預かったフォルダの取り込み方
@@ -492,6 +495,11 @@ fn summarize_pending(
         music_folder: copy.folder.to_string_lossy().into_owned(),
         music_folder_exists: copy.folder.is_dir(),
         free_bytes: fs4::available_space(&copy.folder).ok().map(to_bytes),
+        reference_blocked_by: reference_blocker(
+            state,
+            files,
+            folders.iter().map(|folder| folder.path.as_path()),
+        )?,
     };
     for path in unique_sources(files, folders) {
         let size = get_file_size(path).unwrap_or(0);
@@ -532,6 +540,40 @@ fn is_in_library(
         || library_folders
             .iter()
             .any(|folder| path.starts_with(&folder.path))
+}
+
+/// 取り込む対象を、その場から読む形（参照）では取り込めない場合の、重なる転送先デバイスの名前
+///
+/// デバイスのフォルダの中のファイルと、デバイスのフォルダと重なるフォルダは、参照して取り込まない
+/// （ライブラリの曲がデバイスのフォルダの中にあると、同期がその曲のファイルを消したり動かしたりする。
+/// デバイスを含むフォルダをライブラリフォルダにすると、再スキャンがデバイス上のコピーを別の曲として
+/// 取り込む。ADR-065）。音楽フォルダへコピーする取り込みは、できる（デバイスの曲を取り込む時）。
+/// 重なりはファイルシステムを読む（リンクを解決する）ため、DBのロックの外で比べる。
+fn reference_blocker<'a>(
+    state: &AppState,
+    files: &[PathBuf],
+    mut folders: impl Iterator<Item = &'a Path>,
+) -> AppResult<Option<String>> {
+    let devices = state.with_db(|db| crate::device::find_all_devices(db))?;
+    if devices.is_empty() {
+        return Ok(None);
+    }
+    let blocker = folders
+        .find_map(|folder| crate::device::find_overlapping_device(&devices, folder))
+        .or_else(|| {
+            files
+                .iter()
+                .find_map(|file| crate::device::find_device_containing(&devices, file))
+        });
+    Ok(blocker.map(|device| device.name.clone()))
+}
+
+/// 転送先デバイスと重なるため、参照では取り込めない時のエラー
+fn reference_blocked_error(device_name: &str) -> AppError {
+    AppError::Validation(format!(
+        "転送先デバイス「{}」のフォルダと重なる場所の曲は、その場から読む形では取り込めません         （同期が、曲のファイルを消したり動かしたりするため）。音楽フォルダへコピーして取り込んでください",
+        device_name
+    ))
 }
 
 /// バイト数を、画面に渡す数にする
@@ -682,7 +724,9 @@ pub(super) fn import_targets(
 
 /// 音楽ファイルと、走査したフォルダをインポートする（同期処理）
 ///
-/// `copy`を渡した場合は、音楽フォルダへコピーしてから登録する（`import_with_copy`）。
+/// `copy`を渡した場合は、音楽フォルダへコピーしてから登録する（`import_with_copy`）。渡さない場合
+/// （参照して取り込む）に、転送先デバイスのフォルダと重なる対象があれば、何も取り込まずに`VALIDATION`
+/// （`reference_blocker`）。
 fn import_scanned(
     state: &AppState,
     files: &[PathBuf],
@@ -695,6 +739,14 @@ fn import_scanned(
     let _scan = state.lock_library_scan();
     if let Some(copy) = copy {
         return import_with_copy(state, files, folders, duplicate_action, copy, on_progress);
+    }
+    // 転送先デバイスと重なる場所は、参照では取り込まない（コピーする取り込みは、上で済んでいる）
+    if let Some(device_name) = reference_blocker(
+        state,
+        files,
+        folders.iter().map(|folder| folder.path.as_path()),
+    )? {
+        return Err(reference_blocked_error(&device_name));
     }
     let mut result = ImportResult::default();
     if !files.is_empty() {
@@ -2031,9 +2083,82 @@ mod tests {
                 music_folder: copy.folder.to_str().unwrap().to_string(),
                 music_folder_exists: true,
                 free_bytes: summary.free_bytes,
+                reference_blocked_by: None,
             }
         );
         assert!(summary.free_bytes.is_some_and(|free| free > 0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// フォルダを、転送先デバイスとして記録する
+    fn register_device(state: &AppState, name: &str, folder: &Path) {
+        state
+            .with_db(|db| {
+                crate::device::insert_device(
+                    db,
+                    &Uuid::new_v4().to_string(),
+                    name,
+                    folder.to_str().unwrap(),
+                )
+            })
+            .unwrap();
+    }
+
+    /// 転送先デバイスのフォルダの中のファイル・重なるフォルダは、参照では取り込まない（何も登録しない）
+    #[test]
+    fn test_reference_import_is_refused_for_places_overlapping_a_device() {
+        let (dir, [first, _second, album, _cover]) = fixture();
+        let state = test_state();
+        let import = |paths: &[PathBuf]| {
+            import_targets(
+                &state,
+                &ImportTargets::from_paths(paths),
+                DuplicateAction::Skip,
+                &|_| {},
+            )
+        };
+
+        // デバイスのフォルダそのもの・デバイスのフォルダの中のファイル
+        register_device(&state, "SD", &album);
+        for paths in [vec![album.clone()], vec![album.join("inside.wav")]] {
+            let error = import(&paths).unwrap_err();
+            assert!(matches!(&error, AppError::Validation(message) if message.contains("SD")));
+        }
+        // デバイスを含むフォルダ（再スキャンが、デバイス上のコピーを取り込んでしまう）
+        assert!(matches!(
+            import(std::slice::from_ref(&dir)),
+            Err(AppError::Validation(_))
+        ));
+        assert!(track_paths(&state).is_empty());
+        assert!(folder_paths(&state).is_empty());
+
+        // デバイスの外のファイルは、取り込める
+        assert_eq!(
+            import(std::slice::from_ref(&first)).unwrap().imported_count,
+            1
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// デバイスのフォルダの曲も、音楽フォルダへコピーする取り込みならできる（デバイスの上の曲は、
+    /// ライブラリの曲にならない）。取り込み方を選ぶ画面には、参照できない理由を渡す
+    #[test]
+    fn test_copy_import_from_a_device_copies_the_tracks() {
+        let (dir, [_first, _second, album, _cover]) = fixture();
+        let state = test_state();
+        let copy = music_folder(&state, &dir);
+        register_device(&state, "SD", &album);
+        let folders = [ScannedImportFolder::scan(&state, &album).unwrap()];
+
+        let summary = summarize_pending(&state, &[], &folders, &copy).unwrap();
+        assert_eq!(summary.reference_blocked_by.as_deref(), Some("SD"));
+
+        let report = import_copying(&state, &[], std::slice::from_ref(&album), &copy);
+
+        assert_eq!(report.result.copied_count, 1);
+        let target = copy.folder.join("Unknown Artist/Unknown Album/inside.wav");
+        assert_eq!(track_paths(&state), [target.to_str().unwrap()]);
+        assert!(album.join("inside.wav").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -767,6 +767,14 @@ pub(crate) fn copy_no_replace(from: &Path, to: &Path, buffer: &mut [u8]) -> io::
     written
 }
 
+/// コピーしたファイルを、ディスクへ書き出す
+///
+/// コピーの後で元を消す時（ボリュームをまたぐ移動）に、元を消す前に呼ぶ。書き出す前に電源が落ちる・
+/// ドライブが外れると、コピーが欠けたまま、元だけがなくなる。
+fn sync_file(path: &Path) -> io::Result<()> {
+    fs::File::open(path)?.sync_all()
+}
+
 /// 移動先・コピー先のフォルダを作る（なければ）
 ///
 /// @returns 作る前からあった、いちばん近いフォルダ（移せなかった時に、作ったフォルダだけを片付ける
@@ -851,7 +859,8 @@ pub fn undo_move(planned: &PlannedMove) {
 /// 移した元のファイルを消す関数（普段は`library::discard_track_file`。ゴミ箱の中の場所を返す）
 pub type Discard<'a> = dyn Fn(&Path) -> AppResult<Option<PathBuf>> + 'a;
 
-/// ボリュームをまたいで1曲を移す前半: 曲（と、同じ名前の歌詞ファイル）をコピーし、大きさを確かめる
+/// ボリュームをまたいで1曲を移す前半: 曲（と、同じ名前の歌詞ファイル）をコピーし、大きさを確かめて、
+/// ディスクへ書き出す
 ///
 /// 元は、まだ消さない（データベースを書き換えてから、`discard_originals`で消す）。移動先のフォルダは、
 /// なければ作る。曲のコピーが元と同じ大きさでなければ、コピーを消してエラーにする（どちらの失敗でも、
@@ -887,13 +896,27 @@ pub fn copy_for_move(planned: &PlannedMove, buffer: &mut [u8]) -> AppResult<Copi
             "コピーしたファイルの大きさが、元と違います".to_string(),
         ));
     }
+    // 元を消す前に、コピーをディスクへ書き出す
+    if let Err(e) = sync_file(&planned.to) {
+        fs::remove_file(&planned.to).ok();
+        cleanup();
+        return Err(AppError::Io(format!(
+            "コピーしたファイルを保存できませんでした: {}",
+            e
+        )));
+    }
     // コピーした曲は、この後でDBの場所を書き換える（元は`discard_originals`で消す）
     crate::own_writes::record(&planned.to);
 
-    let lyrics = planned
-        .lyrics
-        .as_ref()
-        .map(|(from, to)| copy_no_replace(from, to, buffer));
+    let lyrics = planned.lyrics.as_ref().map(|(from, to)| {
+        copy_no_replace(from, to, buffer).and_then(|written| {
+            // 書き出せなかった歌詞ファイルは、コピーしなかったものとして扱う（元を消さない）
+            sync_file(to).inspect_err(|_| {
+                fs::remove_file(to).ok();
+            })?;
+            Ok(written)
+        })
+    });
     Ok(CopiedMove {
         lyrics_copied: matches!(lyrics, Some(Ok(_))),
         warning: match lyrics {
@@ -961,6 +984,8 @@ pub fn discard_originals(
 /// 曲が残らず、移した曲の移動先が1つのフォルダで、そのフォルダへ移ってきた曲がすべて同じフォルダから
 /// 来た場合に、一緒に移す（アルバムのフォルダを、そのまま移した場合）。移動先に同じ名前の画像が
 /// あれば、移さない。ボリュームをまたいで移した曲のフォルダの画像は、コピーしてから元を`discard`で消す。
+/// ライブラリフォルダの外から集めた曲のフォルダの画像は、コピーするだけで、元を残す（アプリの領域では
+/// ないフォルダ（ダウンロードフォルダなど）から、曲のほかのファイルを動かさない。ADR-070）。
 /// @param moved - 移した曲
 pub fn tidy_folders(moved: &[PlannedMove], discard: &Discard<'_>) {
     // 元のフォルダ → (移動先のフォルダ, ライブラリフォルダ, コピーで移したか)。同じフォルダの中での
@@ -993,7 +1018,12 @@ pub fn tidy_folders(moved: &[PlannedMove], discard: &Discard<'_>) {
             && sources.get(to_dir).is_some_and(|from| from.len() == 1)
             && !has_audio_files(from_dir)
         {
-            move_folder_images(from_dir, to_dir, copy.then_some(discard));
+            let transfer = match (library_folder, copy) {
+                (None, _) => ImageTransfer::Copy,
+                (Some(_), true) => ImageTransfer::CopyAndDiscard(discard),
+                (Some(_), false) => ImageTransfer::Move,
+            };
+            move_folder_images(from_dir, to_dir, transfer);
         }
         if let Some(library_folder) = library_folder {
             remove_empty_folders(from_dir, library_folder);
@@ -1008,10 +1038,18 @@ fn has_audio_files(dir: &Path) -> bool {
     })
 }
 
+/// フォルダの画像の移し方
+enum ImageTransfer<'a> {
+    /// そのまま移す（同じボリュームの、ライブラリフォルダの中の移動）
+    Move,
+    /// コピーしてから、元を消す（ボリュームをまたぐ、ライブラリフォルダの中からの移動）
+    CopyAndDiscard(&'a Discard<'a>),
+    /// コピーするだけで、元を残す（ライブラリフォルダの外から集めた曲）
+    Copy,
+}
+
 /// フォルダの画像を、別のフォルダへ移す（同じ名前のファイルがあれば移さない。失敗はログに残す）
-///
-/// @param discard - ボリュームをまたぐ場合に、コピーした後で元を消す関数（Noneなら、そのまま移す）
-fn move_folder_images(from_dir: &Path, to_dir: &Path, discard: Option<&Discard<'_>>) {
+fn move_folder_images(from_dir: &Path, to_dir: &Path, transfer: ImageTransfer<'_>) {
     let mut buffer = Vec::new();
     for image in list_dir(from_dir).unwrap_or_default() {
         let Some(name) = image.file_name() else {
@@ -1021,14 +1059,19 @@ fn move_folder_images(from_dir: &Path, to_dir: &Path, discard: Option<&Discard<'
             continue;
         }
         let to = to_dir.join(name);
-        let moved = match discard {
-            None => move_no_replace(&image, &to).map_err(|e| e.to_string()),
-            Some(discard) => {
-                buffer.resize(64 * 1024, 0);
-                copy_no_replace(&image, &to, &mut buffer)
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| discard(&image).map(|_| ()).map_err(|e| e.to_string()))
-            }
+        let copy = |buffer: &mut Vec<u8>| {
+            buffer.resize(64 * 1024, 0);
+            copy_no_replace(&image, &to, buffer)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        let moved = match &transfer {
+            ImageTransfer::Move => move_no_replace(&image, &to).map_err(|e| e.to_string()),
+            ImageTransfer::CopyAndDiscard(discard) => copy(&mut buffer)
+                // 元を消す前に、コピーをディスクへ書き出す
+                .and_then(|()| sync_file(&to).map_err(|e| e.to_string()))
+                .and_then(|()| discard(&image).map(|_| ()).map_err(|e| e.to_string())),
+            ImageTransfer::Copy => copy(&mut buffer),
         };
         if let Err(e) = moved {
             log::info!("Did not move folder image: {}: {}", image.display(), e);
@@ -1888,6 +1931,43 @@ mod tests {
 
         assert!(music.join("Artist/Album/cover.jpg").is_file());
         assert!(!library.join("rip").exists());
+    }
+
+    /// ライブラリフォルダの外から集めた曲のフォルダの画像は、コピーして、元を残す（同じボリュームでも、
+    /// ボリュームをまたいでも）
+    #[test]
+    fn test_folder_images_stay_when_collecting_from_outside_library_folders() {
+        for copy in [false, true] {
+            let dir = TempDir::new();
+            let music = dir.path().join("Music");
+            fs::create_dir_all(&music).unwrap();
+            let source = dir.path().join("Downloads/a.mp3");
+            let image = dir.path().join("Downloads/cover.jpg");
+            touch(&source);
+            fs::write(&image, b"image").unwrap();
+            let mut planned = plan_into_music(&music, &music, &[track("t1", &source)], DEFAULT)
+                .moves
+                .remove(0);
+            assert_eq!(planned.library_folder, None);
+            planned.copy = copy;
+            if copy {
+                let copied = copy_for_move(&planned, &mut [0u8; 16]).unwrap();
+                discard_originals(&planned, &copied, &remove_file);
+            } else {
+                move_files(&planned).unwrap();
+            }
+
+            tidy_folders(std::slice::from_ref(&planned), &|path| {
+                panic!("the original must not be discarded: {}", path.display())
+            });
+
+            assert!(!source.exists());
+            assert_eq!(
+                fs::read(music.join("Artist/Album/cover.jpg")).unwrap(),
+                b"image"
+            );
+            assert_eq!(fs::read(&image).unwrap(), b"image");
+        }
     }
 
     #[test]

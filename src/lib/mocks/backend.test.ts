@@ -38,6 +38,16 @@ function importFolder(path: string) {
 }
 
 /**
+ * 登録済みの転送先デバイスを外す（ルートのフォルダなど、デバイスのフォルダを含むフォルダを、
+ * ライブラリフォルダ・音楽フォルダにするテストで使う。デバイスと重なるフォルダは、断られるため）
+ */
+async function removeSyncDevices(): Promise<void> {
+  for (const device of await commands.getSyncDevices()) {
+    await commands.removeSyncDevice(device.id);
+  }
+}
+
+/**
  * 取り込む曲を、音楽フォルダへコピーせずに今の場所のまま参照する（設定をオフにする）
  *
  * 音楽フォルダはいつもある（ADR-139）ため、既定の設定では、ファイルは音楽フォルダへコピーし、
@@ -2199,7 +2209,8 @@ describe('音楽フォルダへのコピー', () => {
         copyBytes: expect.any(Number),
         musicFolder: '/Users/demo/Music',
         musicFolderExists: true,
-        freeBytes: expect.any(Number)
+        freeBytes: expect.any(Number),
+        referenceBlockedBy: null
       }
     });
     // まだ取り込んでいない
@@ -2215,6 +2226,42 @@ describe('音楽フォルダへのコピー', () => {
     await expect(commands.importPendingFolders('copy', 'Skip')).rejects.toMatchObject({
       code: 'NOT_FOUND'
     });
+  });
+
+  it('転送先デバイスのフォルダは、参照では取り込めず、コピーなら取り込める', async () => {
+    // モックのデバイス「SDカード」のフォルダの中
+    const outcome = await importFolder('/Volumes/SDCARD/Music');
+    expect(outcome).toMatchObject({
+      kind: 'chooseFolderMode',
+      pending: { referenceBlockedBy: 'SDカード' }
+    });
+
+    await expect(commands.importPendingFolders('reference', 'Skip')).rejects.toMatchObject({
+      code: 'VALIDATION',
+      message: expect.stringContaining('SDカード')
+    });
+    expect(await trackPaths('/Volumes/SDCARD/')).toEqual([]);
+
+    await importFolder('/Volumes/SDCARD/Music');
+    const result = imported(await commands.importPendingFolders('copy', 'Skip'));
+    expect(result.copiedCount).toBe(6);
+    // デバイスの上の曲は、ライブラリの曲にならず、フォルダも記録しない
+    expect(await trackPaths('/Volumes/SDCARD/')).toEqual([]);
+    const folders = (await commands.getLibraryFolders()).folders.map((folder) => folder.path);
+    expect(folders).not.toContain('/Volumes/SDCARD/Music');
+  });
+
+  it('コピーしない設定では、転送先デバイスと重なるフォルダを取り込まない', async () => {
+    const settings = await commands.getSettings();
+    await commands.saveSettings({ ...settings, copyToMusicFolder: false });
+
+    // デバイスのフォルダの中と、デバイスを含むフォルダ
+    for (const folder of ['/Volumes/SDCARD/Music', '/Volumes']) {
+      await expect(importFolder(folder)).rejects.toMatchObject({ code: 'VALIDATION' });
+    }
+    expect(await trackPaths('/Volumes/SDCARD/')).toEqual([]);
+    const folders = (await commands.getLibraryFolders()).folders.map((folder) => folder.path);
+    expect(folders).not.toContain('/Volumes/SDCARD/Music');
   });
 
   it('ドロップしたフォルダも預かり、やめたら手放す', async () => {
@@ -2387,6 +2434,7 @@ describe('ライブラリフォルダ', () => {
     // インポートしたら、設定ウィンドウの一覧も読み直せるよう変更を通知する
     expect(events.map((e) => e.event)).toContain('library-changed');
 
+    await removeSyncDevices();
     await importFolder('/');
     folders = (await commands.getLibraryFolders()).folders;
     // ルートは区切り文字を残し、すべての曲を含む
@@ -2746,6 +2794,7 @@ describe('音楽フォルダ', () => {
   it('外す曲がない時は、確かめずに音楽フォルダにし、プレイリストを残す', async () => {
     const playlists = await regularPlaylistNames();
     // すべての曲を含むフォルダ（モックの曲は、どれもルートの下にある）
+    await removeSyncDevices();
     backend.setMusicFolderFileCount(0);
     backend.setFolderResult('/');
     events = [];
@@ -2759,6 +2808,19 @@ describe('音楽フォルダ', () => {
     expect(await regularPlaylistNames()).toEqual(playlists);
     // ライブラリの中身は変わらないため、再生キューは残す
     expect(events.map((e) => e.event)).not.toContain('clear-play-queue');
+  });
+
+  it('転送先デバイスのフォルダと重なるフォルダは、音楽フォルダにできない', async () => {
+    // モックのデバイス「SDカード」のフォルダそのもの・中・外側
+    for (const folder of ['/Volumes/SDCARD', '/Volumes/SDCARD/Music', '/Volumes']) {
+      backend.setFolderResult(folder);
+      await expect(commands.pickMusicFolder()).rejects.toMatchObject({ code: 'VALIDATION' });
+      await expect(commands.setMusicFolder('pick')).rejects.toMatchObject({
+        code: 'VALIDATION',
+        message: expect.stringContaining('SDカード')
+      });
+    }
+    expect(await markedPaths()).not.toContain('/Volumes/SDCARD');
   });
 
   it('今の音楽フォルダを選んだ場合は、何もしない', async () => {

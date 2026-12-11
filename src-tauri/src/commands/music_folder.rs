@@ -258,6 +258,7 @@ fn ensure_music_folder_in(state: &AppState, folder: &Path) -> AppResult<Option<S
         .ok_or_else(|| AppError::Validation("フォルダの名前を扱えません".to_string()))?;
 
     let _scan = state.lock_library_scan();
+    reject_device_overlap(state, folder)?;
     let created = create_default_folder(folder)?;
     // フォルダを読むため、DBのロックの外で求める
     let defaults = default_exclusions(folder);
@@ -315,6 +316,7 @@ pub async fn get_music_folder(app_handle: AppHandle) -> AppResult<MusicFolderInf
 ///   して登録し、中の曲を読み込む（`ImportProgress`を送る）。直下の既知のアプリのフォルダは、読み込まない
 ///   フォルダに入れる（ADR-062）
 /// - 今の音楽フォルダを選んだ場合は、何もしない
+/// - 転送先デバイスのフォルダと重なるフォルダは、音楽フォルダにできない（`VALIDATION`。ADR-065）
 ///
 /// @returns 結果（ダイアログで選ばずに閉じた場合はnull）
 #[tauri::command]
@@ -395,6 +397,8 @@ pub async fn pick_music_folder(
             .to_str()
             .map(normalize_folder_path)
             .ok_or_else(|| AppError::Validation("フォルダの名前を扱えません".to_string()))?;
+        // 音楽フォルダにできないフォルダは、選んだ時に知らせる（「適用」の時にも確かめる）
+        reject_device_overlap(app_handle.state::<AppState>().inner(), &folder)?;
         app_handle.state::<PickedMusicFolder>().hold(folder);
         Ok(Some(path))
     })
@@ -581,6 +585,22 @@ fn create_default_folder(folder: &Path) -> AppResult<bool> {
     Ok(true)
 }
 
+/// 転送先デバイスのフォルダと重なるフォルダなら、`VALIDATION`（音楽フォルダにできない）
+///
+/// デバイスのフォルダと重なる場所を音楽フォルダにすると、同期がライブラリの曲のファイルを消したり
+/// 動かしたりし、再スキャンがデバイス上のコピーを別の曲として取り込む（デバイスの登録の側の検査と
+/// 対になる。ADR-065）。重なりはファイルシステムを読む（リンクを解決する）ため、DBのロックの外で比べる。
+fn reject_device_overlap(state: &AppState, folder: &Path) -> AppResult<()> {
+    let devices = state.with_db(|db| crate::device::find_all_devices(db))?;
+    match crate::device::find_overlapping_device(&devices, folder) {
+        Some(device) => Err(AppError::Validation(format!(
+            "転送先デバイス「{}」のフォルダと重なるフォルダは、音楽フォルダにできません",
+            device.name
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// 音楽フォルダを変える前の、ライブラリの見通し
 struct ReplacementPlan {
     /// 今の音楽フォルダと同じフォルダか
@@ -630,6 +650,7 @@ fn change_music_folder(
             replaced: None,
         });
     }
+    reject_device_overlap(state, folder)?;
     let backup = match mode {
         ChangeMode::AskIfRemoving if plan.removed_track_count > 0 => {
             return Ok(MusicFolderChange::ConfirmReplace {
@@ -1410,6 +1431,52 @@ mod tests {
             }
         );
         assert_eq!(folder_paths(&state).len(), 2);
+    }
+
+    /// 転送先デバイスのフォルダと重なるフォルダ（同じ・中・外側）は、音楽フォルダにできない（起動時の
+    /// 既定の音楽フォルダも同じ。フォルダも作らない）
+    #[test]
+    fn test_folder_overlapping_a_device_cannot_be_the_music_folder() {
+        let dir = TempDir::new();
+        let device = dir.path().join("SD/Player");
+        fs::create_dir_all(device.join("Music")).unwrap();
+        write_wav(&device.join("Music/a.wav"));
+        let state = test_state();
+        state
+            .with_db(|db| {
+                crate::device::insert_device(
+                    db,
+                    "00000000-0000-4000-8000-000000000001",
+                    "SD",
+                    &path_str(&device),
+                )
+            })
+            .unwrap();
+
+        for folder in [device.clone(), device.join("Music"), dir.path().join("SD")] {
+            let result =
+                change_music_folder(&state, &folder, false, ChangeMode::AskIfRemoving, &|_| {});
+            assert!(
+                matches!(&result, Err(AppError::Validation(message)) if message.contains("SD")),
+                "{}: {:?}",
+                folder.display(),
+                result
+            );
+        }
+        let default_folder = device.join(DEFAULT_MUSIC_FOLDER_NAME);
+        assert!(matches!(
+            ensure_music_folder_in(&state, &default_folder),
+            Err(AppError::Validation(_))
+        ));
+        assert!(!default_folder.exists());
+        assert_eq!(music_folder_path(&state), None);
+        assert!(tracks(&state).is_empty());
+
+        // 重ならないフォルダは、音楽フォルダにできる
+        let other = dir.path().join("Music");
+        fs::create_dir_all(&other).unwrap();
+        change(&state, &other);
+        assert_eq!(music_folder_path(&state), Some(path_str(&other)));
     }
 
     /// 選んだフォルダは、もう一度「適用」できるよう、手放すまで持つ（選び直すと置き換える）

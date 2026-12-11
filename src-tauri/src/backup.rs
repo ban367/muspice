@@ -360,6 +360,18 @@ pub fn stage_restore(source: &Path, app_data_dir: &Path) -> AppResult<()> {
         .map_err(|e| AppError::Io(format!("復元の用意に失敗しました: {}", e)))
 }
 
+/// 用意した復元を捨てる（今のライブラリのデータを退避できなかった時。次の起動で当てない）
+///
+/// 消せなかった場合は、ログに残す（用意が残ると、次の起動で、退避していないデータを置き換える）。
+pub fn discard_staged_restore(app_data_dir: &Path) {
+    let dir = restore_dir(app_data_dir);
+    if dir.exists()
+        && let Err(e) = fs::remove_dir_all(&dir)
+    {
+        log::error!("Cannot discard the staged restore: {}", e);
+    }
+}
+
 /// 用意してある復元を当てる（起動時、DBと設定を開く前に呼ぶ）
 ///
 /// 設定を含む復元なら設定のファイルを置き換えてから、DBのファイル（と、前のDBの一時ファイル）を

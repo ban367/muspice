@@ -1441,6 +1441,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     if (libraryFolders.some((folder) => folder.isMusicFolder && folder.path === path)) {
       return { kind: 'set', path, imported: null, replaced: null };
     }
+    rejectDeviceOverlap(path);
     const kept = tracksUnder(path).length;
     const removed = tracks.length - kept;
     if (removed > 0) {
@@ -1454,6 +1455,17 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       };
     }
     return changeMusicFolder(path, false);
+  }
+
+  /** 転送先デバイスのフォルダと重なるフォルダは、音楽フォルダにできない（Rustの`reject_device_overlap`） */
+  function rejectDeviceOverlap(path: string): void {
+    const device = overlappingDevice(path);
+    if (device) {
+      fail(
+        'VALIDATION',
+        `転送先デバイス「${device.name}」のフォルダと重なるフォルダは、音楽フォルダにできません`
+      );
+    }
   }
 
   /**
@@ -1745,8 +1757,28 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       copyBytes: bytes(copied),
       musicFolder: musicFolder.path,
       musicFolderExists: musicFolder.exists,
-      freeBytes: musicFolder.exists ? musicFolderFreeBytes : null
+      freeBytes: musicFolder.exists ? musicFolderFreeBytes : null,
+      referenceBlockedBy: referenceBlocker(targets)
     };
+  }
+
+  /** フォルダと重なる転送先デバイス（Rustの`find_overlapping_device`） */
+  const overlappingDevice = (folder: string) =>
+    syncDevices.find(
+      (device) => isSameOrWithin(folder, device.path) || isSameOrWithin(device.path, folder)
+    );
+
+  /**
+   * 取り込む対象を、その場から読む形（参照）では取り込めない場合の、重なる転送先デバイスの名前
+   * （Rustの`reference_blocker`。デバイスのフォルダと重なるフォルダと、デバイスのフォルダの中のファイル）
+   */
+  function referenceBlocker(targets: MockImportTargets): string | null {
+    const device =
+      targets.folders.map(overlappingDevice).find((found) => found !== undefined) ??
+      targets.files
+        .map((file) => syncDevices.find((d) => isSameOrWithin(file.folder, d.path)))
+        .find((found) => found !== undefined);
+    return device?.name ?? null;
   }
 
   /**
@@ -1762,6 +1794,14 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     const placed = new Map<string, string>();
     let result = emptyImportResult();
     if (musicFolder === null) {
+      // 実装と同じく、転送先デバイスと重なる場所は、参照では取り込まない
+      const blocker = referenceBlocker(targets);
+      if (blocker !== null) {
+        fail(
+          'VALIDATION',
+          `転送先デバイス「${blocker}」のフォルダと重なる場所の曲は、その場から読む形では取り込めません（同期が、曲のファイルを消したり動かしたりするため）。音楽フォルダへコピーして取り込んでください`
+        );
+      }
       for (const folder of new Set(targets.files.map((file) => file.folder))) {
         const fileNames = targets.files
           .filter((file) => file.folder === folder)
@@ -3838,7 +3878,9 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     // 実装はRust側のダイアログで選ぶ。モックは`setFolderResult`のフォルダを選んだことにする
     pickMusicFolder: () => {
       if (folderResult === null) return null;
-      pickedMusicFolder = normalizeFolderPath(folderResult);
+      const path = normalizeFolderPath(folderResult);
+      rejectDeviceOverlap(path);
+      pickedMusicFolder = path;
       return pickedMusicFolder;
     },
     setMusicFolder: async (source) => {
