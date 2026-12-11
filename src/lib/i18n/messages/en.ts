@@ -903,6 +903,8 @@ export const en: Messages = {
     reference: 'Use Where It Is',
     referenceHint:
       'Keeps the folder as a library folder and reads the songs from their current location. No files are copied.',
+    referenceBlocked: (device) =>
+      `This folder overlaps the folder of the device "${device}", so it cannot be used where it is (syncing would delete or move the song files). Copy it to the music folder instead.`,
     copy: 'Copy to the Music Folder',
     copyModeHint: (path, count, size) =>
       `Copies ${plural(count, 'song', 'songs')} (${size}) into the music folder (${path}) using its format. The original files are kept.`,

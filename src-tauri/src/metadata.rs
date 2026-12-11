@@ -221,7 +221,7 @@ fn id3v2_version(file_path: &Path, file_type: FileType) -> Option<Id3v2Version> 
 /// 途中で失敗した場合は一時ファイルを消し、元のファイルはそのまま残る（ADR-074）。
 ///
 /// - 一時ファイルは、名前を`.`で始める（ライブラリの走査・フォルダの監視が読み飛ばす）。拡張子は
-///   元のまま（形式を拡張子で決める処理があるため）
+///   元のまま（形式を拡張子で決める処理があるため）。元の名前は含めず、長さを決まったものにする
 /// - 写すのは`fs::copy`（macOSのAPFSではクローンになり、大きなファイルでもすぐに終わる。権限・
 ///   拡張属性も写すため、置き換えた後も元のファイルと同じ）
 /// - シンボリックリンクは、リンクの先のファイルを置き換える（リンクは残す）
@@ -261,10 +261,11 @@ fn write_atomically(file_path: &Path, write: impl FnOnce(&Path) -> AppResult<()>
 }
 
 /// 書き換える時の一時ファイル（同じフォルダの、`.`で始まる名前。拡張子は元のまま）
+///
+/// 元の名前は含めない（名前の長さの上限（255バイト）に近い曲でも、一時ファイルを作れるように。
+/// 元の名前を含めると42バイト長くなり、日本語で70文字ほどの名前の曲に、タグを書けなくなる）。
 fn temp_path_for(path: &Path) -> PathBuf {
-    let mut name = OsString::from(".");
-    name.push(path.file_stem().unwrap_or_default());
-    name.push(format!(".muspice-{}", uuid::Uuid::new_v4().simple()));
+    let mut name = OsString::from(format!(".muspice-{}", uuid::Uuid::new_v4().simple()));
     if let Some(extension) = path.extension() {
         name.push(".");
         name.push(extension);
@@ -2245,9 +2246,26 @@ mod tests {
         let temp = temp_path_for(Path::new("/music/Album/01 Song.flac"));
         assert_eq!(temp.parent(), Some(Path::new("/music/Album")));
         let name = temp.file_name().unwrap().to_str().unwrap();
-        assert!(name.starts_with(".01 Song.muspice-"), "{name}");
+        assert!(name.starts_with(".muspice-"), "{name}");
         assert_eq!(temp.extension().and_then(|e| e.to_str()), Some("flac"));
         assert!(crate::library::is_always_skipped(temp.file_name().unwrap()));
+    }
+
+    /// 名前の長さが上限（255バイト）の曲にも、タグを書ける（一時ファイルの名前に、元の名前を含めない）
+    #[test]
+    fn test_tags_can_be_written_to_a_file_with_the_longest_name() {
+        let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 日本語（1文字3バイト）で、拡張子を含めて255バイトの名前
+        let file = dir.join(format!("{}.wav", "あ".repeat(83) + "ab"));
+        assert_eq!(file.file_name().unwrap().len(), 255);
+        write_test_wav(&file);
+
+        update_file_rating(&file, 4).unwrap();
+
+        assert_eq!(extract_all_file_info(&file).unwrap().rating, 4);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 拡張子と中身が違うファイルも、中身から形式を判定して読み書きできる

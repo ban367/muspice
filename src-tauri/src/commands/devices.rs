@@ -382,6 +382,17 @@ fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
             ))
         })?;
 
+    // ライブラリの曲がデバイスのフォルダの中にある間は、同期しない（その曲のファイルを、同期が古い
+    // コピーとして消したり、配置に合わせて動かしたりする。取り込み・音楽フォルダの側でも断るが、
+    // 前から重なっているライブラリのために、ここでも確かめる。ADR-065）
+    let on_device_count = count_tracks_on_device(&all_tracks, &root);
+    if on_device_count > 0 {
+        return Err(AppError::Validation(format!(
+            "ライブラリの曲（{}曲）が、このデバイスのフォルダの中にあるため、同期できません             （同期すると、その曲のファイルを消したり動かしたりします）。その曲を音楽フォルダへ移すか、             ライブラリから外してから、同期してください",
+            on_device_count
+        )));
+    }
+
     // 全曲を同期しない場合は、選んだプレイリストの曲だけにする
     let selected_ids: Option<HashSet<&str>> = (!device.sync_all).then(|| {
         playlists
@@ -460,6 +471,22 @@ fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
         manifest,
         plan,
     })
+}
+
+/// ファイルがデバイスのフォルダの中にある、ライブラリの曲の数
+///
+/// デバイスのフォルダは、リンクを解決したパスでも比べる（曲ごとにはファイルシステムを読まない）。
+fn count_tracks_on_device(tracks: &[TransferTrack], root: &Path) -> usize {
+    let roots = [Some(root.to_path_buf()), fs::canonicalize(root).ok()];
+    tracks
+        .iter()
+        .filter(|track| {
+            roots
+                .iter()
+                .flatten()
+                .any(|root| Path::new(&track.file_path).starts_with(root))
+        })
+        .count()
 }
 
 /// 曲を、転送する時にAACに変換するか（変換するなら、変換の設定。ADR-118）
@@ -1470,6 +1497,48 @@ mod tests {
         assert!(matches!(
             register_device(&fixture.state, &inside.join("missing"), "SD"),
             Err(AppError::NotFound(_))
+        ));
+    }
+
+    /// ライブラリの曲がデバイスのフォルダの中にある間は、同期しない（計画も立てない）
+    #[test]
+    fn test_sync_is_refused_while_library_tracks_are_on_the_device() {
+        let fixture = Fixture::new();
+        let track_id = fixture.add_track(
+            "00000000-0000-0000-0000-000000000001",
+            "Artist",
+            "Album",
+            1,
+            "One",
+        );
+        let device_id = fixture.register(true, &[]);
+        assert!(prepare_sync(&fixture.state, &device_id).is_ok());
+
+        // デバイスのフォルダの中のファイルを指す曲（検査を足す前から重なっていたライブラリ）
+        let on_device = fixture.device_root.join("Music/one.mp3");
+        fixture
+            .state
+            .with_db(|db| {
+                db.execute(
+                    "UPDATE tracks SET file_path = ?1 WHERE id = ?2",
+                    [on_device.to_str().unwrap(), track_id.as_str()],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .unwrap();
+
+        assert!(matches!(
+            prepare_sync(&fixture.state, &device_id),
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            sync_device(
+                &fixture.state,
+                &device_id,
+                &AtomicBool::new(false),
+                &mut |_| {}
+            ),
+            Err(AppError::Validation(_))
         ));
     }
 

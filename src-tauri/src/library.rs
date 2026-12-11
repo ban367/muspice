@@ -510,7 +510,8 @@ struct DiscardedTrack {
 /// 2. DBのロックの外で、ファイルを消す（`discard`。普段は`discard_track_file`。ゴミ箱へ移した場合は、
 ///    ゴミ箱の中の場所を返す）。ファイルがすでにない曲は、消せたものとして扱う
 /// 3. ファイルを消せた曲の行を、1つの短いトランザクションで削除する。削除できなかった場合は、
-///    ゴミ箱へ移したファイルを元の場所へ戻してから、エラーを返す
+///    ゴミ箱へ移したファイルを元の場所へ戻してから、エラーを返す（1で、途中の曲のパスを求められ
+///    なかった場合も同じ）
 ///
 /// トラックIDのバリデーションはコマンド層（入力境界）で実施済みであることを前提とする。
 pub fn delete_tracks_with_files(
@@ -524,10 +525,17 @@ pub fn delete_tracks_with_files(
     for track_id in track_ids {
         // 同じ曲のタグを書き換えている処理が終わるまで待ち、場所はその後に読む
         let _file = state.lock_track_file(track_id);
-        let Some(file_path) =
-            state.with_db(|db| crate::repository::try_find_file_path_by_track_id(db, track_id))?
-        else {
-            continue;
+        let file_path = match state
+            .with_db(|db| crate::repository::try_find_file_path_by_track_id(db, track_id))
+        {
+            Ok(Some(file_path)) => file_path,
+            Ok(None) => continue,
+            Err(e) => {
+                // ここまでにゴミ箱へ移したファイルを、戻してからやめる（行は消していないため、戻さないと
+                // 見つからない曲として残る）
+                restore_discarded_files(&discarded);
+                return Err(e);
+            }
         };
         let path = Path::new(&file_path);
         // リンクはたどらずに確かめる（リンクの先がなくても、リンクそのものは消す）
@@ -1054,6 +1062,33 @@ mod tests {
 
         assert!(matches!(result, Err(AppError::Database(_))));
         assert_eq!(fixture.track_ids(), ids(&["a", "b"]));
+        assert!(a.is_file());
+        assert!(b.is_file());
+        assert!(!fixture.trash_path(&a).exists());
+    }
+
+    /// 途中の曲のパスを求められなかった場合も、ゴミ箱へ移したファイルを元の場所へ戻す
+    #[test]
+    fn test_delete_tracks_with_files_restores_files_when_a_later_lookup_fails() {
+        let fixture = DeleteFixture::new();
+        let a = fixture.add_track("a", true);
+        let b = fixture.add_track("b", true);
+        // 1曲目を移した後に、曲の表を読めなくする
+        let trash = |path: &Path| {
+            let trashed = fixture.trash(path);
+            fixture
+                .state
+                .with_db(|db| {
+                    db.execute_batch("ALTER TABLE tracks RENAME TO tracks_moved")
+                        .map_err(|e| AppError::Database(e.to_string()))
+                })
+                .unwrap();
+            trashed
+        };
+
+        let result = delete_tracks_with_files(&fixture.state, &ids(&["a", "b"]), &trash);
+
+        assert!(matches!(result, Err(AppError::Database(_))));
         assert!(a.is_file());
         assert!(b.is_file());
         assert!(!fixture.trash_path(&a).exists());

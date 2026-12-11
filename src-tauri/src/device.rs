@@ -477,6 +477,33 @@ pub fn find_all_devices(conn: &Connection) -> AppResult<Vec<DeviceRecord>> {
     Ok(devices)
 }
 
+/// `folder`と重なる転送先デバイス（同じフォルダか、一方がもう一方の中にある。なければNone）
+///
+/// ライブラリフォルダ・音楽フォルダにするフォルダを確かめる。デバイスのフォルダと重なる場所を
+/// ライブラリにすると、同期がライブラリの曲のファイルを消したり動かしたりし、再スキャンがデバイス上の
+/// コピーを別の曲として取り込む（ADR-065）。ファイルシステムを読むため、DBのロックの外で呼ぶ。
+pub fn find_overlapping_device<'a>(
+    devices: &'a [DeviceRecord],
+    folder: &Path,
+) -> Option<&'a DeviceRecord> {
+    devices
+        .iter()
+        .find(|device| crate::library_folder::folders_overlap(folder, Path::new(&device.path)))
+}
+
+/// `path`（ファイルかフォルダ）を中に持つ転送先デバイス（なければNone）
+///
+/// その場から読む曲のファイルを確かめる（`find_overlapping_device`と同じ理由）。ファイルシステムを
+/// 読むため、DBのロックの外で呼ぶ。
+pub fn find_device_containing<'a>(
+    devices: &'a [DeviceRecord],
+    path: &Path,
+) -> Option<&'a DeviceRecord> {
+    devices
+        .iter()
+        .find(|device| crate::library_folder::is_within_folder(path, Path::new(&device.path)))
+}
+
 /// IDでデバイスを取得する（なければNone）
 pub fn try_find_device(conn: &Connection, device_id: &str) -> AppResult<Option<DeviceRecord>> {
     let device = conn

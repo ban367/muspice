@@ -6,7 +6,7 @@
 use super::{completed_save_path, run_blocking};
 use crate::backup::{
     BACKUP_EXTENSION, BackupKind, BackupMeta, BackupProblem, backups_dir, create_backup_in,
-    inspect_backup, settings_json, stage_restore, write_backup,
+    discard_staged_restore, inspect_backup, settings_json, stage_restore, write_backup,
 };
 use crate::error::{AppError, AppResult};
 use crate::settings::{Language, SettingsState};
@@ -264,7 +264,7 @@ fn plan_restore(path: &Path) -> RestorePlan {
 
 /// 預かっているファイル（`plan_library_restore`で選んだもの）から、ライブラリのデータを復元し、アプリを再起動する
 ///
-/// 今のDBと設定を、アプリのバックアップのフォルダへ退避してから、復元するDB（と設定）を用意し、
+/// 復元するDB（と設定）を用意し、今のDBと設定をアプリのバックアップのフォルダへ退避してから、
 /// 再起動を求める（DBは、次の起動で開く前に置き換える）。インポート・再スキャンが終わるのを待ってから行う。
 /// 預かっているファイルがなければ`NOT_FOUND`。
 #[tauri::command]
@@ -286,19 +286,11 @@ pub async fn restore_library_backup(app_handle: AppHandle) -> AppResult<()> {
                 app_version: &version,
                 settings_json: Some(&settings),
             };
-            let saved = state.with_db(|db| {
-                create_backup_in(
-                    &backups_dir(&app_data),
-                    BackupKind::BeforeRestore,
-                    db,
-                    &meta,
-                )
-            })?;
+            let saved = stage_restore_keeping_current(state.inner(), &source, &app_data, &meta)?;
             log::info!(
                 "Moved the current library aside before restoring: {}",
                 saved.display()
             );
-            stage_restore(&source, &app_data)?;
         }
         log::info!(
             "Prepared restore from backup; restarting: {}",
@@ -308,6 +300,26 @@ pub async fn restore_library_backup(app_handle: AppHandle) -> AppResult<()> {
         Ok(())
     })
     .await
+}
+
+/// 復元を用意し、今のライブラリのデータを`backups/`へ退避する（`restore_library_backup`の本体）
+///
+/// 先に復元を用意する。退避の後の世代の整理（`prune_backups`）は、いちばん古い「復元前の退避」を消す。
+/// 復元の元にそのファイルを選んだ時に、退避を先に行うと、元のファイルが消えて復元できなくなる
+/// （戻りたかった時点のバックアップを失う）。退避できなかった場合は、用意した復元を捨てる（今のデータを
+/// 残さずに、次の起動で置き換えない）。
+///
+/// @returns 退避したファイル
+fn stage_restore_keeping_current(
+    state: &AppState,
+    source: &Path,
+    app_data: &Path,
+    meta: &BackupMeta,
+) -> AppResult<PathBuf> {
+    stage_restore(source, app_data)?;
+    state
+        .with_db(|db| create_backup_in(&backups_dir(app_data), BackupKind::BeforeRestore, db, meta))
+        .inspect_err(|_| discard_staged_restore(app_data))
 }
 
 /// 預かっている復元するファイルを手放す（預かっていなければ、何もしない）
@@ -402,6 +414,76 @@ mod tests {
                 file_name: "a.muspicebackup".to_string()
             }
         );
+    }
+
+    fn meta() -> BackupMeta<'static> {
+        BackupMeta {
+            app_version: "0.1.0",
+            settings_json: None,
+        }
+    }
+
+    /// 上限まである「復元前の退避」を作る（いちばん古いものにだけ、曲が1つ入っている）。古い順に返す
+    fn saved_backups(app_data: &Path) -> Vec<PathBuf> {
+        let backups = backups_dir(app_data);
+        fs::create_dir_all(&backups).unwrap();
+        let paths: Vec<PathBuf> = (1..=BackupKind::BeforeRestore.keep())
+            .map(|day| {
+                backups.join(format!(
+                    "before-restore-202610{day:02}-120000.muspicebackup"
+                ))
+            })
+            .collect();
+        let oldest = crate::db::open_in_memory();
+        oldest
+            .execute_batch(
+                "INSERT INTO tracks (id, file_path, file_name) VALUES ('t1', '/m/a.mp3', 'a.mp3');",
+            )
+            .unwrap();
+        write_backup(&oldest, &paths[0], &meta()).unwrap();
+        for path in &paths[1..] {
+            write_backup(&crate::db::open_in_memory(), path, &meta()).unwrap();
+        }
+        paths
+    }
+
+    /// いちばん古い「復元前の退避」から復元しても、退避の後の世代の整理で、復元の元を失わない
+    #[test]
+    fn test_restoring_the_oldest_saved_backup_survives_pruning() {
+        let dir = TempDir::new();
+        let app_data = dir.path();
+        let saved_before = saved_backups(app_data);
+        let state = AppState::new(crate::db::open_in_memory());
+
+        let saved =
+            stage_restore_keeping_current(&state, &saved_before[0], app_data, &meta()).unwrap();
+
+        assert!(saved.is_file());
+        // 復元の元は、世代の整理で消える。復元は、その前に用意してある
+        assert!(!saved_before[0].exists());
+        assert!(crate::backup::apply_staged_restore(app_data).unwrap());
+        let restored = Connection::open(app_data.join("muspice.db")).unwrap();
+        let tracks: i64 = restored
+            .query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(tracks, 1);
+    }
+
+    /// 今のライブラリのデータを退避できなかった時は、用意した復元を捨てる（次の起動で置き換えない）
+    #[test]
+    fn test_staged_restore_is_discarded_when_the_current_library_cannot_be_saved() {
+        let dir = TempDir::new();
+        let app_data = dir.path();
+        let backup = dir.path().join("a.muspicebackup");
+        write_backup(&crate::db::open_in_memory(), &backup, &meta()).unwrap();
+        // バックアップのフォルダの場所にファイルがあり、退避を書けない
+        fs::write(backups_dir(app_data), "").unwrap();
+        let state = AppState::new(crate::db::open_in_memory());
+
+        assert!(stage_restore_keeping_current(&state, &backup, app_data, &meta()).is_err());
+
+        assert!(backup.is_file());
+        assert!(!crate::backup::apply_staged_restore(app_data).unwrap());
     }
 
     /// 預かったファイルは、取り出すと手放す

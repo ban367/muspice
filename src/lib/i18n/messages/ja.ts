@@ -960,6 +960,9 @@ export const ja = {
     reference: '今の場所のまま参照する',
     referenceHint:
       'フォルダをライブラリフォルダとして登録し、曲は今の場所から読みます。ファイルはコピーしません。',
+    /** 転送先デバイスのフォルダと重なるため、参照では取り込めない */
+    referenceBlocked: (device: string) =>
+      `転送先デバイス「${device}」のフォルダと重なるため、今の場所のままでは取り込めません（同期が、曲のファイルを消したり動かしたりするため）。音楽フォルダへコピーして取り込んでください。`,
     copy: '音楽フォルダへコピーする',
     copyModeHint: (path: string, count: number, size: string) =>
       `${count}曲（${size}）を音楽フォルダ（${path}）へ書式どおりにコピーします。元のファイルは残します。`,

@@ -155,6 +155,7 @@ fn relink_to_file(state: &AppState, track_id: &str, path: &Path) -> AppResult<Tr
             "選んだファイルは、対応している音楽ファイルではありません".to_string(),
         ));
     }
+    reject_file_on_device(state, path)?;
     let file = create_track_from_file(path)?;
     let modified_at = get_file_modified_at(path);
 
@@ -173,6 +174,21 @@ fn relink_to_file(state: &AppState, track_id: &str, path: &Path) -> AppResult<Tr
         crate::repository::relink_track_to_file(db, track_id, &file, modified_at)?;
         crate::repository::find_track_by_id(db, track_id)
     })
+}
+
+/// 転送先デバイスのフォルダの中のファイルなら、`VALIDATION`（結び付けない）
+///
+/// ライブラリの曲がデバイスのフォルダの中にあると、同期がその曲のファイルを消したり動かしたりする
+/// （取り込みと同じ。ADR-065）。リンクを解決するため、DBのロックの外で比べる。
+fn reject_file_on_device(state: &AppState, path: &Path) -> AppResult<()> {
+    let devices = state.with_db(|db| crate::device::find_all_devices(db))?;
+    match crate::device::find_device_containing(&devices, path) {
+        Some(device) => Err(AppError::Validation(format!(
+            "転送先デバイス「{}」のフォルダの中のファイルには、結び付けられません",
+            device.name
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// ファイルが、ほかの曲としてライブラリに登録されているか
@@ -203,6 +219,16 @@ fn search_folder(state: &AppState, folder: &Path) -> AppResult<MissingTrackSearc
         });
     }
 
+    // 転送先デバイスのフォルダの中は探さない（デバイス上のコピーに結び付けない。ADR-065）。デバイスを
+    // 含むフォルダは探せるが、デバイスの中のファイルは候補にしない
+    let devices = state.with_db(|db| crate::device::find_all_devices(db))?;
+    if let Some(device) = crate::device::find_device_containing(&devices, folder) {
+        return Err(AppError::Validation(format!(
+            "転送先デバイス「{}」のフォルダの中からは、探せません",
+            device.name
+        )));
+    }
+
     let scanned = scan_directory(folder, &ScanExclusions::default())?;
     let mut index = MissingTrackIndex::new(missing);
     let mut found = Vec::new();
@@ -223,6 +249,9 @@ fn search_folder(state: &AppState, folder: &Path) -> AppResult<MissingTrackSearc
             continue;
         };
         if !index.has_size(size) {
+            continue;
+        }
+        if crate::device::find_device_containing(&devices, path).is_some() {
             continue;
         }
         // 読めないファイルは、候補にしない
@@ -401,6 +430,53 @@ mod tests {
         // 見つからない曲がなければ、フォルダを読まない
         let again = search_folder(&state, Path::new("/nonexistent")).unwrap();
         assert_eq!(again.relinked_count, 0);
+    }
+
+    /// 転送先デバイスのフォルダの中のファイル（デバイス上のコピー）には、結び付けない
+    #[test]
+    fn test_files_on_a_device_are_not_relinked() {
+        let dir = TempDir::new();
+        let old = dir.path().join("old").join("曲.wav");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        write_wav(&old, 800);
+        let (state, track_id) = state_with_missing_track(&old);
+        // デバイス上のコピー（更新日時と大きさが同じ）
+        let device = dir.path().join("SD").join("Player");
+        let on_device = device.join("Music").join("曲.wav");
+        fs::create_dir_all(on_device.parent().unwrap()).unwrap();
+        fs::rename(&old, &on_device).unwrap();
+        state
+            .with_db(|db| {
+                crate::device::insert_device(
+                    db,
+                    "00000000-0000-4000-8000-000000000001",
+                    "SD",
+                    device.to_str().unwrap(),
+                )
+            })
+            .unwrap();
+
+        assert!(matches!(
+            relink_to_file(&state, &track_id, &on_device),
+            Err(AppError::Validation(message)) if message.contains("SD")
+        ));
+        // デバイスのフォルダの中からは探せない。デバイスを含むフォルダは探せるが、中のファイルは候補にしない
+        assert!(matches!(
+            search_folder(&state, &device.join("Music")),
+            Err(AppError::Validation(_))
+        ));
+        let result = search_folder(&state, &dir.path().join("SD")).unwrap();
+        assert_eq!(
+            result,
+            MissingTrackSearchResult {
+                relinked_count: 0,
+                remaining_count: 1
+            }
+        );
+        let track = state
+            .with_db(|db| crate::repository::find_track_by_id(db, &track_id))
+            .unwrap();
+        assert!(track.is_missing);
     }
 
     /// CUEシートの曲は、移した先のCUEシートの曲に結び付け、音声ファイルの場所も変える
