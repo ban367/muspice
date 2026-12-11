@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+// @ts-expect-error node:url is a nodejs module
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
@@ -100,7 +102,21 @@ export default defineConfig(async () => ({
     execArgv: ['--no-experimental-webstorage']
   },
   // テスト時はsvelte本体もクライアント用（browser条件）を読み込む（サーバー用では$effectが動かない）
-  resolve: isVitest ? { conditions: ['browser'] } : undefined,
+  //
+  // Svelte 5.60からは、コンパイルした`.svelte`が、読み込まれた時にDOMの操作の準備をする
+  // （`svelte/internal/init-operations`。`window`・`document`を使う）。テストはNodeの環境でDOMがなく、
+  // コンポーネントを描画もしないため、Svelteがブラウザでない環境に使う「何もしない」モジュールを読ませる
+  // （`.svelte`を含む依存（`@tanstack/svelte-query`）を読み込むだけで落ちるのを防ぐ）
+  resolve: isVitest
+    ? {
+        conditions: ['browser'],
+        alias: {
+          'svelte/internal/init-operations': fileURLToPath(
+            new URL('./node_modules/svelte/src/internal/server/init-operations.js', import.meta.url)
+          )
+        }
+      }
+    : undefined,
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
