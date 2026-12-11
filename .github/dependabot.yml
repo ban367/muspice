@@ -15,6 +15,14 @@ updates:
     labels:
       - 'dependencies'
       - 'npm'
+    # コミットとPRの題名を、規約（Conventional Commits）の形にする（`build(deps): …`）
+    commit-message:
+      prefix: 'build'
+      include: 'scope'
+    # 公開から7日たった版だけを上げる（公開の直後に乗っ取りが見つかる版を、取り込まない。セキュリティの
+    # 更新には掛からない）
+    cooldown:
+      default-days: 7
     # minor/patchは1つのPRにまとめる（メジャー更新は個別PRで影響を確認する）
     groups:
       npm-minor-patch:
@@ -42,6 +50,14 @@ updates:
     labels:
       - 'dependencies'
       - 'rust'
+    # コミットとPRの題名を、規約（Conventional Commits）の形にする（`build(deps): …`）
+    commit-message:
+      prefix: 'build'
+      include: 'scope'
+    # 公開から7日たった版だけを上げる（公開の直後に乗っ取りが見つかる版を、取り込まない。セキュリティの
+    # 更新には掛からない）
+    cooldown:
+      default-days: 7
     # 間接の依存（Cargo.lockにだけあるクレート）も上げる。既定は、Cargo.tomlに書いた直接の依存だけで、
     # yankedになった版や古い版がCargo.lockに残り続けるため（ADR-124）。npmは間接の依存に対応していない
     allow:
@@ -49,7 +65,22 @@ updates:
     # minor/patchは1つのPRにまとめる（間接の依存も同じグループに入る）
     # 注意: 0.x系クレートのminor更新（例: lofty 0.24→0.25）は破壊的変更を含みうるが、
     # semver上はminorとして同じグループに入る。CIが落ちた場合はグループから外して個別に対応する
+    # Tauriとその土台（ウィンドウ・WebView・メニュー・トレイ）は、別のPRにする。非推奨になったAPIで
+    # clippyが落ちると、同じPRのほかの更新（yankedの版の解消を含む）も止まるため（#535）。
+    # 複数のグループに当てはまる依存は、先に書いたグループに入る
     groups:
+      tauri:
+        patterns:
+          - 'tauri'
+          - 'tauri-*'
+          - 'wry'
+          - 'tao'
+          - 'tao-*'
+          - 'muda'
+          - 'tray-icon'
+        update-types:
+          - 'minor'
+          - 'patch'
       cargo-minor-patch:
         update-types:
           - 'minor'
@@ -75,6 +106,14 @@ updates:
     labels:
       - 'dependencies'
       - 'rust'
+    # コミットとPRの題名を、規約（Conventional Commits）の形にする（`build(deps): …`）
+    commit-message:
+      prefix: 'build'
+      include: 'scope'
+    # 公開から7日たった版だけを上げる（公開の直後に乗っ取りが見つかる版を、取り込まない。セキュリティの
+    # 更新には掛からない）
+    cooldown:
+      default-days: 7
 
   # GitHub Actionsの更新
   - package-ecosystem: 'github-actions'
@@ -90,6 +129,14 @@ updates:
     labels:
       - 'dependencies'
       - 'ci'
+    # コミットとPRの題名を、規約（Conventional Commits）の形にする（`build(deps): …`）
+    commit-message:
+      prefix: 'build'
+      include: 'scope'
+    # 公開から7日たった版だけを上げる（公開の直後に乗っ取りが見つかる版を、取り込まない。セキュリティの
+    # 更新には掛からない）
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:

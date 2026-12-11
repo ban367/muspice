@@ -30,7 +30,11 @@
 ```text
 scripts/
 ├── third-party-licenses.mjs  # 依存ライブラリのライセンスの一覧を作る（Rustは`cargo metadata`、npmはバンドルに入ったモジュールから。受け入れるライセンスの検査も行う。ADR-091）
-└── spdx/                     # ライセンスの文が入っていない依存を補う、標準のライセンス文
+├── spdx/                     # ライセンスの文が入っていない依存を補う、標準のライセンス文
+├── npm-audit.mjs             # npmの依存の脆弱性の監査（`audit.yml`が実行する。受容済みのアドバイザリを除いて判定する）
+├── report-audit-failure.mjs  # 定期の監査が失敗した時に、Issueで知らせる（`audit.yml`が実行する）
+├── check-node-version.mjs    # `.node-version`が、同じメジャーの最新の版より遅れていないかを確かめ、Issueで知らせる（`node-version.yml`が実行する。ADR-124）
+└── github-issues.mjs         # ワークフローがIssueを立てる時の共通の処理（`gh`の実行・ワークフローが立てたIssueかの判定）
 ```
 
 ```text
@@ -479,6 +483,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - テストは対象と同じディレクトリに `*.test.ts` として置き、Node環境で実行する。テスト内で`$state`・`$effect`などのRunesを使う場合は `*.svelte.test.ts` にする
   - テストの環境には`localStorage`がない（Node.js 25以降のグローバルの`localStorage`は、`vite.config.js`の`test.execArgv`の`--no-experimental-webstorage`で無効にする。有効のままだと`undefined`を返して警告を出す）。保存を確かめるテストは、メモリ上の実装に差し替える
   - Svelteはアプリと同じクライアント向けにコンパイルする（`vitest.environment.ts`の環境と、Vitest実行時の`resolve.conditions: ['browser']`）。組み込みの`node`環境ではサーバー向けになり、`$effect`が実行されない
+  - コンパイルした`.svelte`は、読み込まれた時にDOMの操作の準備をする（Svelte 5.60から。`svelte/internal/init-operations`が`window`・`document`を使う）。テストにはDOMがなく、コンポーネントを描画もしないため、Vitestの実行時だけ、Svelteがブラウザでない環境に使う「何もしない」モジュールに差し替える（`vite.config.js`の`resolve.alias`。`.svelte`を含む依存（`@tanstack/svelte-query`）を読み込むテストが、`window is not defined`で落ちるのを防ぐ）
   - コンポーネント内の判定ロジックはテストしやすいよう `#lib/utils` の純粋関数へ切り出す（例: `selection.ts`、`listNavigation.ts`）
 - 変更前後で最低限以下を確認する
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）

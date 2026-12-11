@@ -63,6 +63,31 @@ export function judgeAdvisories(advisories, accepted) {
   };
 }
 
+/**
+ * `npm audit --json`の結果として読める形かを確かめる（読めなければ、理由を投げる）
+ *
+ * 形の違うJSON（エラーの知らせ・版の違う形式など）を「脆弱性なし」として通さない。`vulnerabilities`が
+ * ない結果を0件として扱うと、監査が動いていなくても成功になる。
+ * @param {unknown} report
+ */
+export function assertAuditReport(report) {
+  const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!isObject(report)) {
+    throw new Error('npm audit returned something other than a report');
+  }
+  if (report.error) {
+    throw new Error(`npm audit failed: ${JSON.stringify(report.error)}`);
+  }
+  if (report.auditReportVersion !== 2) {
+    throw new Error(
+      `Unsupported npm audit report version: ${JSON.stringify(report.auditReportVersion)}`
+    );
+  }
+  if (!isObject(report.vulnerabilities)) {
+    throw new Error('The npm audit report has no vulnerabilities list');
+  }
+}
+
 function describe(advisory) {
   return `${advisory.severity} ${advisory.name} ${advisory.range}: ${advisory.title} (${advisory.url})`;
 }
@@ -77,8 +102,11 @@ function main() {
     console.error(result.stdout, result.stderr);
     throw new Error('Could not read the output of npm audit');
   }
-  if (report.error) {
-    throw new Error(`npm audit failed: ${JSON.stringify(report.error)}`);
+  try {
+    assertAuditReport(report);
+  } catch (error) {
+    console.error(result.stdout, result.stderr);
+    throw error;
   }
 
   const { failing, accepted, stale } = judgeAdvisories(

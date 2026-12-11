@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ACCEPTED_ADVISORIES, collectAdvisories, judgeAdvisories } from './npm-audit.mjs';
+import {
+  ACCEPTED_ADVISORIES,
+  assertAuditReport,
+  collectAdvisories,
+  judgeAdvisories
+} from './npm-audit.mjs';
 
 /** `npm audit --json`のアドバイザリ */
 function advisory(id, name, severity) {
@@ -61,5 +66,29 @@ describe('judgeAdvisories', () => {
     for (const id of ACCEPTED_ADVISORIES.keys()) {
       expect(id).toMatch(/^GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/);
     }
+  });
+});
+
+describe('assertAuditReport', () => {
+  it('npm auditの結果（版2・脆弱性の一覧がある）は通す', () => {
+    expect(() => assertAuditReport({ auditReportVersion: 2, vulnerabilities: {} })).not.toThrow();
+    expect(() => assertAuditReport({ auditReportVersion: 2, ...report })).not.toThrow();
+  });
+
+  it('形の違う結果は、脆弱性なしとして通さない', () => {
+    expect(() => assertAuditReport({ message: 'something went wrong' })).toThrow(/version/);
+    expect(() => assertAuditReport({ auditReportVersion: 2 })).toThrow(/vulnerabilities/);
+    expect(() => assertAuditReport({ auditReportVersion: 2, vulnerabilities: [] })).toThrow(
+      /vulnerabilities/
+    );
+    expect(() => assertAuditReport({ auditReportVersion: 3, vulnerabilities: {} })).toThrow(
+      /version/
+    );
+    expect(() => assertAuditReport(null)).toThrow();
+    expect(() => assertAuditReport([])).toThrow();
+  });
+
+  it('エラーの知らせは、内容を添えて失敗にする', () => {
+    expect(() => assertAuditReport({ error: { code: 'ENOLOCK' } })).toThrow(/ENOLOCK/);
   });
 });

@@ -230,8 +230,7 @@ fn apply_on_main_thread<R: Runtime>(app: &AppHandle<R>, enabled: bool, language:
         .and_then(|guard| guard.clone());
     let built = build_menu(app, &labels, now_playing.as_ref()).and_then(|(menu, now, toggle)| {
         let icon = TrayIconBuilder::with_id(TRAY_ID)
-            .icon(tray_icon())
-            .icon_as_template(true)
+            .icon_templated(tray_icon())
             .tooltip("Muspice")
             .menu(&menu)
             .show_menu_on_left_click(true)
