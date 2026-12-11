@@ -929,6 +929,16 @@ pub fn plan_rescan(disk_files: Vec<DiskFile>, tracks: Vec<TrackFileState>) -> Re
     plan
 }
 
+/// 再スキャンで追加するファイルから、ライブラリから削除した曲を除く（ADR-141）
+///
+/// 削除した曲（`removed`の場所）は、ファイルがあっても読み込み直さない（設定の一覧から戻せる）。
+/// 登録済みの曲の場所は、記録にない（`repository::insert_track`が外す）ため、追加するファイルだけを見る。
+pub fn skip_removed(plan: &mut RescanPlan, removed: &HashSet<String>) {
+    if !removed.is_empty() {
+        plan.to_add.retain(|file| !removed.contains(&file.path));
+    }
+}
+
 /// どのライブラリフォルダにも属さない曲（ファイルを選ぶ・ドロップ・「このアプリで開く」で、コピーせずに
 /// 取り込んだ曲など）だけにする
 pub fn outside_tracks(
@@ -1849,6 +1859,26 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
         assert_eq!(plan.to_mark_missing, ["gone"]);
         assert!(plan.to_restore.is_empty());
         assert!(!plan.missing_skipped);
+    }
+
+    /// ライブラリから削除した曲は、ファイルがあっても、再スキャンで追加しない（ほかの処理は変えない）
+    #[test]
+    fn test_skip_removed_drops_removed_tracks_from_the_files_to_add() {
+        let mut plan = plan_rescan(
+            vec![
+                disk("/m/new.mp3", 100, 10),
+                disk("/m/removed.mp3", 200, 20),
+                disk("/m/touched.mp3", 400, 41),
+            ],
+            vec![track("touched", "/m/touched.mp3", 400, Some(40))],
+        );
+        let removed = HashSet::from(["/m/removed.mp3".to_string(), "/m/other.mp3".to_string()]);
+
+        skip_removed(&mut plan, &removed);
+
+        let paths = |files: &[DiskFile]| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+        assert_eq!(paths(&plan.to_add), ["/m/new.mp3"]);
+        assert_eq!(paths(&plan.to_update), ["/m/touched.mp3"]);
     }
 
     #[test]

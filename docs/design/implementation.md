@@ -81,6 +81,7 @@ src-tauri/src/
 │   ├── music_folder.rs    # 音楽フォルダ（新しい曲を置く宛先）の設定と、書式の例（ADR-068）
 │   ├── organize.rs        # ファイルの整理（計画の取得・実行・中止。ADR-052・ADR-070）
 │   ├── playback.rs        # 再生エンジンのコマンド
+│   ├── removed_tracks.rs  # ライブラリから削除した曲の一覧と、ライブラリへ戻す操作（ADR-141）
 │   ├── player.rs
 │   ├── playlist_cmd.rs
 │   ├── settings.rs
@@ -106,6 +107,7 @@ src-tauri/src/
 ├── error.rs
 ├── events.rs
 ├── file_organize.rs       # ファイルの整理（書式の解釈・計画・上書きしない移動とコピー・フォルダの片付け。ADR-052・音楽フォルダへ集める。ADR-070）
+├── removed_tracks.rs      # ライブラリから削除した曲の記録（SQL。再スキャン・フォルダの取り込みで読み込み直さない。ADR-141）
 ├── repository.rs
 ├── search_text.rs         # 検索用の文字列の正規化（全文検索の表のトリガーが使うSQLの関数）
 ├── library.rs
@@ -413,7 +415,7 @@ src-tauri/src/
 - ファイルI/O・タグ解析・大量のDB書き込みなど重い同期処理は `commands::run_blocking` で実行する（asyncコマンド内で直接行うと非同期ランタイムのワーカーを占有する）。状態が必要な場合は `AppHandle` を受け取り、クロージャ内で `app.state::<AppState>()` から取得する
   - 軽いDB操作（1回の問い合わせで終わるもの。全曲の取得でも5万曲で約0.13秒）は、asyncの本体で`with_db`を呼んでよい（`run_blocking`へ移すスレッドの切り替えを省く）。DBのロックを長く持つ処理（バックアップの`VACUUM INTO`・インポートのまとめた書き込み）の間は、`with_db`を呼んだコマンドがロックを待ち、その間ワーカー（CPUのコア数）を1つ塞ぐ。待つ間に画面が取得を続けて呼ぶと、ほかのasyncのコマンドも遅れる。ロックを長く持つ処理を足す時は、画面がその間に取得を繰り返さないか（進捗のイベントのたびに取り直さないか）を確かめる
   - DBを使わない短い処理（`cancel_*`など、預かったものを手放すだけ）は、asyncにしない同期のコマンドにする（メインスレッドで動くため、ワーカーが塞がっていても待たない）。同期のコマンドも、ほかと同じく`AppResult<T>`を返す（バインディングの形をそろえる）
-- トラック関連のSQLは `repository.rs`、プレイリスト関連のSQLは `playlist.rs`、オートプレイリストのSQLは `smart_playlist/`（表の読み書きは`mod.rs`、条件から作るSQLは`rules.rs`）、ライブラリフォルダの記録のSQLは `library_folder.rs`、転送先デバイスの記録のSQLは `device.rs` に集約する（コマンド層に生SQLを書かない）
+- トラック関連のSQLは `repository.rs`、プレイリスト関連のSQLは `playlist.rs`、オートプレイリストのSQLは `smart_playlist/`（表の読み書きは`mod.rs`、条件から作るSQLは`rules.rs`）、ライブラリフォルダの記録のSQLは `library_folder.rs`、ライブラリから削除した曲の記録のSQLは `removed_tracks.rs`、転送先デバイスの記録のSQLは `device.rs` に集約する（コマンド層に生SQLを書かない）
 - オートプレイリストの条件からSQLを作る時は、項目・比べ方を列挙型から決まった式へ対応させ、値はすべてプレースホルダーで渡す（入力した文字列をSQLへ埋め込まない）。項目を足す時は、Rustの列挙型（`TextField`など）と、フロントの`#lib/utils/smartPlaylist`の`RULE_FIELDS`、モックの`#lib/mocks/smartPlaylist`に足す
 - ログは `log` クレートのマクロ（`log::info!` / `log::warn!` / `log::error!`）で出力する。`lib.rs` の `log_plugin()` が `tauri-plugin-log` を `log` のロガーとして登録しており、Tauriや依存クレートのログも同じ出力先に記録される
   - プラグインのJS API（`log:default` 等）はcapabilityに追加しない。WebViewからログを書き込ませない（ADR-005）

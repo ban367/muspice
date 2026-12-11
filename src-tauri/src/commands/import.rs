@@ -619,6 +619,8 @@ pub(crate) struct ScannedImportFolder {
     pub path: PathBuf,
     exclusions: ImportExclusions,
     scanned: ScannedFolder,
+    /// フォルダの中にあったが、ライブラリから削除した曲のため、取り込む曲から除いた数（ADR-141）
+    removed_skipped: usize,
 }
 
 impl ScannedImportFolder {
@@ -638,11 +640,30 @@ impl ScannedImportFolder {
             None => ImportExclusions::default(),
         };
         let scanned = scan_directory(path, &exclusions.scan)?;
-        Ok(Self {
+        let removed = state.with_db(|db| crate::removed_tracks::find_paths(db))?;
+        Ok(Self::new(path, exclusions, scanned, &removed))
+    }
+
+    /// 走査した結果から、ライブラリから削除した曲（`removed`の場所）を除いて作る
+    ///
+    /// フォルダの取り込みは、再スキャンと同じく、削除した曲を読み込み直さない（ADR-141。ファイルを
+    /// 選んで取り込んだ曲は、利用者が選んだものとして取り込む）。
+    fn new(
+        path: &Path,
+        exclusions: ImportExclusions,
+        mut scanned: ScannedFolder,
+        removed: &HashSet<String>,
+    ) -> Self {
+        let found = scanned.audio_files.len();
+        scanned
+            .audio_files
+            .retain(|file| !file.to_str().is_some_and(|file| removed.contains(file)));
+        Self {
             path: path.to_path_buf(),
             exclusions,
+            removed_skipped: found - scanned.audio_files.len(),
             scanned,
-        })
+        }
     }
 
     /// ほかのライブラリフォルダがないものとして、新しく登録するフォルダを走査する
@@ -650,7 +671,7 @@ impl ScannedImportFolder {
     /// 音楽フォルダを変えてライブラリを置き換える時に、何かを消す前に呼ぶ（ADR-086）。ほかの
     /// ライブラリフォルダの記録は置き換えで消すため、読み込まないフォルダは、直下の既知のアプリの
     /// フォルダ（`default_exclusions`）だけにする。フォルダを読めなければエラー。
-    pub(super) fn scan_as_only_folder(path: &Path) -> AppResult<Self> {
+    pub(super) fn scan_as_only_folder(state: &AppState, path: &Path) -> AppResult<Self> {
         let exclusions = match path.to_str() {
             Some(folder_path) => crate::library_folder::new_folder_exclusions(
                 folder_path,
@@ -659,11 +680,8 @@ impl ScannedImportFolder {
             None => ImportExclusions::default(),
         };
         let scanned = scan_directory(path, &exclusions.scan)?;
-        Ok(Self {
-            path: path.to_path_buf(),
-            exclusions,
-            scanned,
-        })
+        let removed = state.with_db(|db| crate::removed_tracks::find_paths(db))?;
+        Ok(Self::new(path, exclusions, scanned, &removed))
     }
 
     /// 新しく登録する時に記録する、読み込まないフォルダ（フォルダからの相対パス）
@@ -738,7 +756,12 @@ fn import_scanned(
     // 自動の再スキャンと同じファイルを同時に登録しないよう、終わるまで待ってから始める
     let _scan = state.lock_library_scan();
     if let Some(copy) = copy {
-        return import_with_copy(state, files, folders, duplicate_action, copy, on_progress);
+        let mut run = import_with_copy(state, files, folders, duplicate_action, copy, on_progress)?;
+        if let ImportRun::Imported(report) = &mut run {
+            let skipped: usize = folders.iter().map(|folder| folder.removed_skipped).sum();
+            report.result.removed_skipped_count = to_count(skipped)?;
+        }
+        return Ok(run);
     }
     // 転送先デバイスと重なる場所は、参照では取り込まない（コピーする取り込みは、上で済んでいる）
     if let Some(device_name) = reference_blocker(
@@ -1066,6 +1089,7 @@ pub(super) fn import_scanned_folder(
     let unreadable = folder.scanned.unreadable_dir_errors();
     result.error_count += to_count(unreadable.len())?;
     result.errors.extend(unreadable);
+    result.removed_skipped_count = to_count(folder.removed_skipped)?;
 
     // インポートしたフォルダをライブラリフォルダとして記録する（再スキャンの対象になる）
     let register = || {
@@ -1093,7 +1117,10 @@ pub(super) fn import_scanned_folder(
 }
 
 /// 音楽ファイルの一覧を、ライブラリへ登録する（同期処理。フォルダ・ファイルのインポートで共通）
-fn import_audio_files(
+///
+/// 渡したファイルは、ライブラリから削除した曲でも登録する（登録すると、記録から外れる。ADR-141）。
+/// 削除した曲を読み込まないフォルダの取り込みは、渡す前に除く（`ScannedImportFolder`）。
+pub(super) fn import_audio_files(
     audio_files: &[PathBuf],
     duplicate_action: DuplicateAction,
     state: &AppState,
@@ -1638,6 +1665,57 @@ mod tests {
             [album.join("inside.wav").to_str().unwrap()]
         );
         assert_eq!(folder_paths(&state), [album.to_str().unwrap()]);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ライブラリから削除した曲は、フォルダの取り込みでは読み込み直さず、数を知らせる。ファイルを
+    /// 選んで取り込めば、取り込む（記録も外れる）
+    #[test]
+    fn test_importing_a_folder_skips_tracks_removed_from_the_library() {
+        let (dir, [_first, _second, album, _cover]) = fixture();
+        let state = test_state();
+        let targets = ImportTargets::from_paths(std::slice::from_ref(&album));
+        import_targets(&state, &targets, DuplicateAction::Skip, &|_| {}).unwrap();
+        let ids: Vec<String> = state
+            .with_db(|db| crate::repository::find_all_tracks(db))
+            .unwrap()
+            .into_iter()
+            .map(|track| track.id)
+            .collect();
+        state
+            .with_db(|db| crate::library::remove_tracks(db, &ids, &|_| true))
+            .unwrap();
+
+        let result = import_targets(&state, &targets, DuplicateAction::Skip, &|_| {}).unwrap();
+
+        assert_eq!(
+            (result.imported_count, result.removed_skipped_count),
+            (0, 1)
+        );
+        assert!(track_paths(&state).is_empty());
+
+        // 音楽フォルダへコピーする取り込みでも、読み込み直さない
+        let copy = music_folder(&state, &dir);
+        let report = import_copying(&state, &[], std::slice::from_ref(&album), &copy);
+        assert_eq!(
+            (
+                report.result.copied_count,
+                report.result.removed_skipped_count
+            ),
+            (0, 1)
+        );
+
+        // ファイルを選んだ時は、利用者が選んだものとして取り込む
+        let file = album.join("inside.wav");
+        let picked = ImportTargets::from_paths(std::slice::from_ref(&file));
+        let result = import_targets(&state, &picked, DuplicateAction::Skip, &|_| {}).unwrap();
+        assert_eq!(result.imported_count, 1);
+        assert_eq!(track_paths(&state), [file.to_str().unwrap()]);
+        let removed = state
+            .with_db(|db| crate::removed_tracks::find_paths(db))
+            .unwrap();
+        assert!(removed.is_empty());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -2374,6 +2374,99 @@ describe('見つからない曲', () => {
   });
 });
 
+describe('ライブラリから削除した曲', () => {
+  beforeEach(referenceImports);
+
+  /** フォルダを取り込み、中の曲（その場所の曲）を返す */
+  async function importAlbum() {
+    await importFolder('/Volumes/Backup/Album');
+    const tracks = (await commands.getAllTracks()).filter((track) =>
+      track.filePath.startsWith('/Volumes/Backup/Album/')
+    );
+    expect(tracks).toHaveLength(6);
+    return tracks;
+  }
+
+  it('「ライブラリから削除」した曲を記録し、フォルダの取り込みでは読み込み直さない', async () => {
+    const [first, second] = await importAlbum();
+    await commands.deleteTracksCommand([first.id, second.id]);
+
+    const removed = await commands.getRemovedTracks();
+    expect(removed.map((track) => track.filePath).sort()).toEqual(
+      [first.filePath, second.filePath].sort()
+    );
+    expect(removed[0]).toMatchObject({ title: expect.any(String), removedAt: expect.any(String) });
+
+    const outcome = await importFolder('/Volumes/Backup/Album');
+    expect(outcome).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 0, skippedCount: 4, removedSkippedCount: 2 }
+    });
+    const left = (await commands.getAllTracks()).filter((track) =>
+      track.filePath.startsWith('/Volumes/Backup/Album/')
+    );
+    expect(left).toHaveLength(4);
+  });
+
+  it('「戻す」と、新しい曲として登録し、記録を外して、ライブラリの変更を通知する', async () => {
+    const [first] = await importAlbum();
+    await commands.deleteTracksCommand([first.id]);
+    const [removed] = await commands.getRemovedTracks();
+    events = [];
+
+    const result = await commands.restoreRemovedTracks([removed.id]);
+
+    expect(result).toEqual({ restoredCount: 1, missingCount: 0, errorCount: 0, errors: [] });
+    expect(await commands.getRemovedTracks()).toEqual([]);
+    const restored = (await commands.getAllTracks()).find(
+      (track) => track.filePath === first.filePath
+    );
+    expect(restored).toMatchObject({ title: first.title, playCount: 0 });
+    expect(restored?.id).not.toBe(first.id);
+    expect(events.map((e) => e.event)).toContain('library-changed');
+    // 記録のないIDは、何もしない
+    expect((await commands.restoreRemovedTracks([removed.id])).restoredCount).toBe(0);
+    await expect(commands.restoreRemovedTracks([])).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(commands.restoreRemovedTracks(['x'])).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+  });
+
+  it('ファイルを選んで取り込んだ曲は、削除した曲でも取り込み、記録を外す', async () => {
+    expect(await commands.importFiles('Skip')).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 2 }
+    });
+    const tracks = (await commands.getAllTracks()).filter((track) =>
+      track.filePath.startsWith('/Users/mock/Downloads/')
+    );
+    await commands.deleteTracksCommand(tracks.map((track) => track.id));
+    expect(await commands.getRemovedTracks()).toHaveLength(2);
+
+    const again = await commands.importFiles('Skip');
+
+    expect(again).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 2, removedSkippedCount: 0 }
+    });
+    expect(await commands.getRemovedTracks()).toEqual([]);
+  });
+
+  it('ファイルも消す削除は、ファイルが残るCUEシートの曲だけを記録する', async () => {
+    backend.addCueAlbum();
+    const tracks = await commands.getAllTracks();
+    const cueTrack = tracks.find((track) => track.cue !== null);
+    const fileTrack = tracks.find((track) => track.cue === null && !track.isMissing);
+    if (!cueTrack || !fileTrack) throw new Error('fixture tracks not found');
+
+    await commands.deleteTracksWithFilesCommand([cueTrack.id, fileTrack.id]);
+
+    expect((await commands.getRemovedTracks()).map((track) => track.filePath)).toEqual([
+      cueTrack.filePath
+    ]);
+  });
+});
+
 describe('ライブラリの書き出し', () => {
   it('選んだ場所へ書き出し、曲数とプレイリスト数を返す（選ばなければnull）', async () => {
     backend.setFolderResult(null);

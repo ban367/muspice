@@ -36,6 +36,9 @@ pub struct ImportResult {
     pub copied_count: u32,
     /// 音楽フォルダへコピーしなかった曲（コピー先に同じ名前のファイルがあるなど。取り込んでいない）
     pub not_copied: Vec<crate::music_folder_copy::NotCopied>,
+    /// フォルダの中にあったが、ライブラリから削除した曲のため、取り込まなかった数（設定の「ライブラリ」の
+    /// 一覧から戻せる。ADR-141）
+    pub removed_skipped_count: u32,
 }
 
 impl ImportResult {
@@ -48,6 +51,7 @@ impl ImportResult {
         self.errors.extend(other.errors);
         self.copied_count += other.copied_count;
         self.not_copied.extend(other.not_copied);
+        self.removed_skipped_count += other.removed_skipped_count;
     }
 }
 
@@ -444,28 +448,45 @@ pub(crate) fn to_count(value: usize) -> AppResult<u32> {
         .map_err(|_| AppError::Database(format!("件数が扱える範囲を超えました: {}", value)))
 }
 
-/// トラックをデータベースから削除（ライブラリからのみ削除）
+/// トラックをライブラリから外し、削除した曲として記録する（「ライブラリから削除」。ファイルは残す）
+///
+/// 記録した曲の場所は、再スキャン・フォルダの監視・フォルダの取り込みで読み込まない（記録がないと、
+/// ライブラリフォルダの中の曲は、次の起動・再スキャンで新しい曲として戻る。ADR-141）。`should_record`が
+/// trueを返した場所の曲だけを記録する（ファイルも消す削除では、ファイルが残るCUEシートの曲だけ）。
+/// 記録と削除は、1つのトランザクションで行う。見つからないトラックは飛ばす。
 ///
 /// トラックIDのバリデーションはコマンド層（入力境界）で実施済みであることを前提とする。
-pub fn delete_tracks(conn: &Connection, track_ids: &[String]) -> AppResult<u32> {
+pub fn remove_tracks(
+    conn: &Connection,
+    track_ids: &[String],
+    should_record: &dyn Fn(&str) -> bool,
+) -> AppResult<u32> {
     if track_ids.is_empty() {
         return Ok(0);
     }
-
-    // トランザクションを使用して一括削除
     let tx = conn
         .unchecked_transaction()
         .map_err(db_error("トランザクションの開始"))?;
 
+    let removed: Vec<crate::removed_tracks::RemovedTrackSource> =
+        crate::repository::find_tracks_by_ids(&tx, track_ids)?
+            .into_values()
+            .filter(|track| should_record(&track.file_path))
+            .map(|track| crate::removed_tracks::RemovedTrackSource {
+                file_path: track.file_path,
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+            })
+            .collect();
     let mut deleted_count: usize = 0;
-
     for track_id in track_ids {
         deleted_count += crate::repository::delete_track(&tx, track_id)?;
     }
+    crate::removed_tracks::record(&tx, &removed, &crate::datetime::now_rfc3339())?;
 
     tx.commit()
         .map_err(db_error("トランザクションのコミット"))?;
-
     to_count(deleted_count)
 }
 
@@ -509,7 +530,8 @@ struct DiscardedTrack {
 ///    中でファイルのパスを求める（見つからないトラックは飛ばす）
 /// 2. DBのロックの外で、ファイルを消す（`discard`。普段は`discard_track_file`。ゴミ箱へ移した場合は、
 ///    ゴミ箱の中の場所を返す）。ファイルがすでにない曲は、消せたものとして扱う
-/// 3. ファイルを消せた曲の行を、1つの短いトランザクションで削除する。削除できなかった場合は、
+/// 3. ファイルを消せた曲の行を、1つの短いトランザクションで削除する（CUEシートの曲は、ファイルが
+///    残るため、削除した曲として記録する）。削除できなかった場合は、
 ///    ゴミ箱へ移したファイルを元の場所へ戻してから、エラーを返す（1で、途中の曲のパスを求められ
 ///    なかった場合も同じ）
 ///
@@ -561,7 +583,11 @@ pub fn delete_tracks_with_files(
         .iter()
         .map(|track| track.track_id.clone())
         .collect();
-    if let Err(e) = state.with_db(|db| delete_tracks(db, &ids)) {
+    // CUEシートの曲は、ファイル（CUEシートと音声ファイル）が残るため、削除した曲として記録する
+    // （記録しないと、次の再スキャンで戻る。ADR-123・ADR-141）
+    if let Err(e) =
+        state.with_db(|db| remove_tracks(db, &ids, &|path| crate::cue::is_virtual(path)))
+    {
         restore_discarded_files(&discarded);
         return Err(e);
     }
@@ -1065,6 +1091,59 @@ mod tests {
         assert!(a.is_file());
         assert!(b.is_file());
         assert!(!fixture.trash_path(&a).exists());
+    }
+
+    fn removed_paths(state: &AppState) -> Vec<String> {
+        let mut paths: Vec<String> = state
+            .with_db(|db| crate::removed_tracks::find_paths(db))
+            .unwrap()
+            .into_iter()
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    /// 「ライブラリから削除」は、曲を外して、その場所を削除した曲として記録する（ファイルは残す）
+    #[test]
+    fn test_remove_tracks_records_the_removed_tracks() {
+        let fixture = DeleteFixture::new();
+        let a = fixture.add_track("a", true);
+        fixture.add_track("b", true);
+
+        let removed = fixture
+            .state
+            .with_db(|db| remove_tracks(db, &ids(&["a", "unknown"]), &|_| true))
+            .unwrap();
+
+        assert_eq!(removed, 1);
+        assert_eq!(fixture.track_ids(), ids(&["b"]));
+        assert!(a.is_file());
+        assert_eq!(removed_paths(&fixture.state), [a.to_str().unwrap()]);
+    }
+
+    /// ファイルも消す削除は、ファイルが残るCUEシートの曲だけを、削除した曲として記録する
+    #[test]
+    fn test_delete_tracks_with_files_records_only_cue_sheet_tracks() {
+        let fixture = DeleteFixture::new();
+        fixture.add_track("a", true);
+        let cue_path = format!("{}#01", fixture.dir.path().join("album.cue").display());
+        fixture
+            .state
+            .with_db(|db| {
+                db.execute(
+                    "INSERT INTO tracks (id, file_path, file_name) VALUES ('c', ?1, 'album.cue')",
+                    [&cue_path],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .unwrap();
+        let trash = |path: &Path| fixture.trash(path);
+
+        let result = delete_tracks_with_files(&fixture.state, &ids(&["a", "c"]), &trash).unwrap();
+
+        assert_eq!(result.success_count, 2);
+        assert!(fixture.track_ids().is_empty());
+        assert_eq!(removed_paths(&fixture.state), [cue_path]);
     }
 
     /// 途中の曲のパスを求められなかった場合も、ゴミ箱へ移したファイルを元の場所へ戻す

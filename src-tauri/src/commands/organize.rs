@@ -836,7 +836,9 @@ mod tests {
         file_organize::move_files(planned).unwrap();
         // ファイルを移した後に、曲がライブラリから外された
         state
-            .with_db(|db| crate::library::delete_tracks(db, std::slice::from_ref(&track_id)))
+            .with_db(|db| {
+                crate::library::remove_tracks(db, std::slice::from_ref(&track_id), &|_| false)
+            })
             .unwrap();
 
         let outcomes = record_moves(&state, &[planned]).unwrap();
@@ -950,7 +952,9 @@ mod tests {
         plan.moves[0].copy = true;
         // 計画を立てた後に、曲がライブラリから外された
         state
-            .with_db(|db| crate::library::delete_tracks(db, std::slice::from_ref(&track_id)))
+            .with_db(|db| {
+                crate::library::remove_tracks(db, std::slice::from_ref(&track_id), &|_| false)
+            })
             .unwrap();
 
         let result = execute_plan(

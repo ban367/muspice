@@ -2,7 +2,7 @@
 
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::library::{DeleteResult, delete_tracks, delete_tracks_with_files, discard_track_file};
+use crate::library::{DeleteResult, delete_tracks_with_files, discard_track_file, remove_tracks};
 use crate::models::{AlbumGroup, AlbumSummary, ArtistSummary, GenreSummary, Track};
 use crate::state::AppState;
 use crate::validation::validate_track_id;
@@ -114,7 +114,9 @@ pub async fn get_genre_tracks(genre: String, state: State<'_, AppState>) -> AppR
 }
 
 /// トラックをライブラリから削除（データベースのみ）
-/// ファイルは削除せず、データベースからのみ削除
+///
+/// ファイルは削除せず、データベースからのみ削除する。削除した曲の場所は記録し、再スキャン・フォルダの
+/// 取り込みで読み込み直さない（`get_removed_tracks`の一覧から、`restore_removed_tracks`で戻せる。ADR-141）。
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_tracks_command(
@@ -132,7 +134,7 @@ pub async fn delete_tracks_command(
         validate_track_id(track_id)?;
     }
 
-    state.with_db(|db| delete_tracks(db, &track_ids))
+    state.with_db(|db| remove_tracks(db, &track_ids, &|_| true))
 }
 
 /// 曲と一緒に削除するファイルを、ゴミ箱へ移すか（macOSだけ。ほかのOSでは完全に削除する）

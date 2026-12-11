@@ -772,7 +772,10 @@ pub(crate) fn rescan_folder(
             !scanned.is_in_unreadable_dir(path) && !exclusions.skips(folder_path, path)
         })
         .collect();
-    let plan = plan_rescan(disk_files, tracks);
+    let mut plan = plan_rescan(disk_files, tracks);
+    // ライブラリから削除した曲は、読み込み直さない（ADR-141。設定の一覧から戻せる）
+    let removed = state.with_db(|db| crate::removed_tracks::find_paths(db))?;
+    crate::library_folder::skip_removed(&mut plan, &removed);
 
     let unreadable = scanned.unreadable_dir_errors();
     let mut result = RescanResult {

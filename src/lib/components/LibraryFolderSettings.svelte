@@ -27,11 +27,13 @@
     useRescanLibraryFolderMutation,
     useRescanOutsideTracksMutation
   } from '#lib/queries/libraryFolders.js';
+  import { useRemovedTracksQuery } from '#lib/queries/removedTracks.js';
   import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
   import type { FolderExclusion, LibraryFolder, RescanResult } from '#lib/types/models.js';
   import { Modal } from '#lib/components/ui/index.js';
   import LibraryFolderExclusionsDialog from './LibraryFolderExclusionsDialog.svelte';
   import LibraryFolderRelocationDialog from './LibraryFolderRelocationDialog.svelte';
+  import RemovedTracksDialog from './RemovedTracksDialog.svelte';
   import MusicFolderSettings from './MusicFolderSettings.svelte';
   import type { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
   import { formatDateTime } from '#lib/utils/format.js';
@@ -49,6 +51,7 @@
   let { musicFolder, children }: Props = $props();
 
   const foldersQuery = useLibraryFoldersQuery();
+  const removedTracksQuery = useRemovedTracksQuery();
   const rescanMutation = useRescanLibraryFolderMutation();
   const rescanOutsideMutation = useRescanOutsideTracksMutation();
   const removeMutation = useRemoveLibraryFolderMutation();
@@ -91,6 +94,10 @@
 
   /** 見つからない曲の削除を確認中か */
   let isConfirmingRemoveMissing = $state(false);
+
+  /** ライブラリから削除した曲（再スキャンで読み込み直さない曲）と、その一覧を開いているか */
+  const removedTracks = $derived(removedTracksQuery.data ?? []);
+  let isRemovedTracksOpen = $state(false);
   const missingTrackCount = $derived(foldersQuery.data?.missingTrackCount ?? 0);
 
   const folders = $derived(foldersQuery.data?.folders ?? []);
@@ -110,6 +117,7 @@
     const invalidate = () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.libraryFolders });
       void queryClient.invalidateQueries({ queryKey: queryKeys.musicFolder });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.removedTracks });
     };
     const unlistenChanged = events.libraryChanged.listen(invalidate);
     // ウィンドウに戻ったら読み直す（外付けドライブの接続などを反映する。TanStack Queryの
@@ -418,7 +426,29 @@
       </button>
     </div>
   {/if}
+
+  {#if removedTracks.length > 0}
+    <div class="missing-tracks">
+      <p class="setting-description">
+        {m.removedTracks.summary(removedTracks.length)}
+      </p>
+      <button
+        type="button"
+        class="btn-secondary text-xs shrink-0"
+        onclick={() => (isRemovedTracksOpen = true)}
+      >
+        {m.removedTracks.show}
+      </button>
+    </div>
+  {/if}
 </section>
+
+<RemovedTracksDialog
+  open={isRemovedTracksOpen}
+  tracks={removedTracks}
+  {isScanning}
+  onClose={() => (isRemovedTracksOpen = false)}
+/>
 
 <LibraryFolderRelocationDialog
   target={relocationTarget}

@@ -281,6 +281,15 @@
             </span>
           </div>
         {/if}
+        {#if importResult.removedSkippedCount > 0}
+          <!-- フォルダの中にあったが、ライブラリから削除した曲のため、取り込まなかった -->
+          <div class="result-stat">
+            <span class="text-text-secondary">{m.importDialog.removedSkipped}</span>
+            <span class="font-semibold text-text-primary">
+              {m.common.itemCount(importResult.removedSkippedCount)}
+            </span>
+          </div>
+        {/if}
         <div class="result-stat">
           <span class="text-text-secondary">{m.importDialog.errors}</span>
           <span class="font-semibold text-error-light">

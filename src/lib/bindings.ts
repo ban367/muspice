@@ -229,6 +229,16 @@ foundCount: number } |
 	/**  まだ見つからない曲の数 */
 	remainingCount: number,
 } | null>("find_missing_tracks_in_folder"),
+	/**  ライブラリから削除した曲の一覧（新しく削除した順） */
+	getRemovedTracks: () => __TAURI_INVOKE<RemovedTrack[]>("get_removed_tracks"),
+	/**
+	 *  ライブラリから削除した曲を、ライブラリへ戻す
+	 * 
+	 *  記録を外し、ファイルを読んで登録する（新しい曲として登録する。再生回数・お気に入り・プレイリストへの
+	 *  登録は、削除した時に失われている）。ファイルが見つからない曲は、記録だけを外す。戻した曲があれば
+	 *  `LibraryChanged`を送る。
+	 */
+	restoreRemovedTracks: (ids: string[]) => __TAURI_INVOKE<RestoreRemovedResult>("restore_removed_tracks", { ids }),
 	/**
 	 *  読み込まないフォルダを選ぶダイアログを開き、ライブラリフォルダの除外の一覧へ足す
 	 * 
@@ -1147,7 +1157,9 @@ includesSettings: boolean } |
 	getPlayHistory: () => __TAURI_INVOKE<PlayHistoryEntry[]>("get_play_history"),
 	/**
 	 *  トラックをライブラリから削除（データベースのみ）
-	 *  ファイルは削除せず、データベースからのみ削除
+	 * 
+	 *  ファイルは削除せず、データベースからのみ削除する。削除した曲の場所は記録し、再スキャン・フォルダの
+	 *  取り込みで読み込み直さない（`get_removed_tracks`の一覧から、`restore_removed_tracks`で戻せる。ADR-141）。
 	 */
 	deleteTracksCommand: (trackIds: string[]) => __TAURI_INVOKE<number>("delete_tracks_command", { trackIds }),
 	/**
@@ -1680,6 +1692,11 @@ export type ImportResult = {
 	copiedCount: number,
 	/**  音楽フォルダへコピーしなかった曲（コピー先に同じ名前のファイルがあるなど。取り込んでいない） */
 	notCopied: NotCopied[],
+	/**
+	 *  フォルダの中にあったが、ライブラリから削除した曲のため、取り込まなかった数（設定の「ライブラリ」の
+	 *  一覧から戻せる。ADR-141）
+	 */
+	removedSkippedCount: number,
 };
 
 /**  タグを保存した後に、音楽フォルダの曲を移し直した結果（ADR-071） */
@@ -2388,6 +2405,18 @@ export type RelocationResult = {
 	rescan: RescanResult | null,
 };
 
+/**  ライブラリから削除した曲（画面に出す） */
+export type RemovedTrack = {
+	id: string,
+	/**  曲のファイルの場所（CUEシートの曲は、CUEシートの場所と曲の番号） */
+	filePath: string,
+	title: string | null,
+	artist: string | null,
+	album: string | null,
+	/**  削除した日時（RFC 3339） */
+	removedAt: string,
+};
+
 /**  リピートの設定 */
 export type RepeatMode = 
 /**  リピートしない */
@@ -2444,6 +2473,17 @@ includesSettings: boolean } |
 { kind: "damaged"; fileName: string } | 
 /**  新しい版のアプリが作った、この版では復元できないバックアップ */
 { kind: "newerFormat"; fileName: string };
+
+/**  削除した曲を、ライブラリへ戻した結果 */
+export type RestoreRemovedResult = {
+	/**  ライブラリへ戻した曲の数（戻す前に、ほかの操作で登録されていた曲を含む） */
+	restoredCount: number,
+	/**  ファイルが見つからなかった曲の数（記録は外す。ファイルが戻れば、再スキャンで読み込む） */
+	missingCount: number,
+	/**  ファイルを読めなかった曲の数と、その内容 */
+	errorCount: number,
+	errors: string[],
+};
 
 /**  復元する再生状態 */
 export type RestoredPlaybackState = {

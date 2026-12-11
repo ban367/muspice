@@ -716,7 +716,10 @@ fn apply_change(
     let scanned = if is_registered {
         None
     } else {
-        Some(ScannedImportFolder::scan_as_only_folder(Path::new(path))?)
+        Some(ScannedImportFolder::scan_as_only_folder(
+            state,
+            Path::new(path),
+        )?)
     };
     let exclusions = scanned
         .as_ref()
