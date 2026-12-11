@@ -84,20 +84,39 @@ describe('findNodeUpdate', () => {
 });
 
 describe('findOpenIssue', () => {
+  const bot = { login: 'app/github-actions', is_bot: true };
   const issues = [
-    { number: 1, title: 'Node.js 26 LTS への更新' },
-    { number: 2, title: 'Node.js を 22.30.0 に上げる' },
-    { number: 3, title: 'Node.js を 24.22.3 に上げる' }
+    { number: 1, title: 'Node.js 26 LTS への更新', author: bot },
+    { number: 2, title: 'Node.js を 22.30.0 に上げる', author: bot },
+    // ほかの人が立てた、同じ題名のIssue（ワークフローのIssueより前にあっても、選ばない）
+    {
+      number: 3,
+      title: 'Node.js を 24.22.9 に上げる',
+      author: { login: 'someone', is_bot: false }
+    },
+    { number: 4, title: 'Node.js を 24.22.3 に上げる', author: bot }
   ];
 
   it('同じメジャーの版を上げるIssueを返す', () => {
-    expect(findOpenIssue(issues, 24)?.number).toBe(3);
+    expect(findOpenIssue(issues, 24)?.number).toBe(4);
     expect(findOpenIssue(issues, 22)?.number).toBe(2);
   });
 
   it('なければnull', () => {
     expect(findOpenIssue(issues, 26)).toBeNull();
     expect(findOpenIssue([], 24)).toBeNull();
+  });
+
+  it('ワークフローが立てたIssueでなければ、対象にしない', () => {
+    const others = [
+      {
+        number: 1,
+        title: 'Node.js を 24.22.3 に上げる',
+        author: { login: 'someone', is_bot: false }
+      },
+      { number: 2, title: 'Node.js を 24.22.3 に上げる' }
+    ];
+    expect(findOpenIssue(others, 24)).toBeNull();
   });
 });
 

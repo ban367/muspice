@@ -67,8 +67,13 @@
 
 ### 依存関係の脆弱性監視
 
-- `.github/workflows/audit.yml` が毎週と、lockfile・`audit.yml` を変更するPRで `npm audit`（moderate以上で失敗）と `cargo-audit`（脆弱性と、unmaintained・unsound・yankedの警告で失敗。`--deny warnings`。ADR-124）を実行する。下の表の受容済みのアドバイザリは、Rustは`audit.yml` の `--ignore`、npmは`scripts/npm-audit.mjs`の`ACCEPTED_ADVISORIES`に書いて除く（`npm audit`には指定して除く仕組みがないため、`npm audit --json`の結果をスクリプトで判定する。表を変えたら、どちらも合わせる。受容済みでもう出ていないものは、スクリプトが知らせる）
+- `.github/workflows/audit.yml` が毎週と、lockfile・`audit.yml` を変更するPRで `npm audit`（moderate以上で失敗）と `cargo-audit`（脆弱性と、unmaintained・unsound・yankedの警告で失敗。`--deny warnings`。ADR-124）を実行する。下の表の受容済みのアドバイザリは、Rustは`audit.yml` の `--ignore`、npmは`scripts/npm-audit.mjs`の`ACCEPTED_ADVISORIES`に書いて除く（`npm audit`には指定して除く仕組みがないため、`npm audit --json`の結果をスクリプトで判定する。表を変えたら、どちらも合わせる。受容済みでもう出ていないものは、スクリプトが知らせる）。スクリプトは、結果が`npm audit`の報告の形（`auditReportVersion`が2で、`vulnerabilities`がある）でなければ失敗にする（形の違う出力を、脆弱性なしとして通さない）
+- 定期実行・手動の実行で監査が失敗したら、`scripts/report-audit-failure.mjs`がIssueを立てる（ban367をアサインし、`dependencies`のラベルを付ける。開いているIssueがあれば、実行ごとにコメントを足す。直ったら人が閉じる）。失敗が続くと、新しく公開されたアドバイザリが埋もれるため（2026-12-07から、気づかれないまま失敗していた。#535）。PRでの失敗は、PRのチェックで分かるため、Issueにしない
 - Dependabotはminor/patchをエコシステムごとに1つのPRへまとめる（メジャー更新は個別PR）。GitHub Actionsだけは、メジャー更新も含めてすべてを1つのPRへまとめる（`dependabot.yml`の`github-actions`のグループに`update-types`を書かない。Actionsのメジャー更新は、使い方が変わらないことが多いため）。毎週月曜 09:00（Asia/Tokyo）に実行し、PRにはban367をアサインして `dependencies` とエコシステムのラベル（`npm`・`rust`・`ci`）を付ける。Rustのツールチェーン（`rust-toolchain.toml`）も、同じ曜日・時刻に上げる（ラベルは `rust`。ADR-060）
+- cargoのminor/patchのうち、Tauriとその土台（`tauri`・`tauri-*`・`wry`・`tao`・`muda`・`tray-icon`）は、別のグループ（別のPR）にする。Tauriの更新で非推奨になったAPIがclippyで落ちると、同じPRのほかの更新（yankedの版の解消を含む）も止まるため（#535）
+- Dependabotは、公開から7日たった版だけを上げる（`dependabot.yml`の`cooldown`。公開の直後に乗っ取りが見つかる版を取り込まない。セキュリティの更新には掛からない）。コミットとPRの題名は、規約の形（`build(deps): …`）にする（`commit-message`）
+- ワークフローが立てるIssue（Node.jsの版・監査の失敗）は、開いているIssueを題名で探す時に、作者がGitHub Actionsのものだけを対象にする（`scripts/github-issues.mjs`の`isWorkflowIssue`。公開のリポジトリでは誰でも同じ題名のIssueを立てられるため、他人のIssueを書き換えたり、追跡済みとみなしたりしない）
+- ワークフローの`actions/checkout`は、`persist-credentials: false`にする（チェックアウトの後にgitで通信しないため、トークンを残さない）
 - cargoは、間接の依存（`Cargo.lock`にだけあるクレート）も上げる（`dependabot.yml`の`allow`に`dependency-type: all`。既定は`Cargo.toml`に書いた直接の依存だけで、yankedの版や古い版が`Cargo.lock`に残り続けた。ADR-124）。yankedの版はアドバイザリのIDがなく`--ignore`で除けないため、`cargo-audit`で落ちたら`Cargo.lock`を上げて直す。npmは、Dependabotが間接の依存に対応していないため、直接の依存だけを上げる（間接の依存の脆弱性は、`npm audit`と`overrides`で扱う）
 - Node.jsの版（`.node-version`）はDependabotの対象外のため、`.github/workflows/node-version.yml`が毎週、同じメジャーの最新の版と比べ、遅れていればIssueを立てる（ban367をアサインし、`dependencies`のラベルを付ける。同じメジャーのIssueが開いていれば、題名と本文を新しい版に書き換える。新しいメジャーのLTSは知らせるだけ。ADR-124）
 - 不具合のある版は、`.github/dependabot.yml` の `ignore` でその版だけを飛ばす（現在は lofty 0.25.5。MP4のタグがちょうど8バイト縮むと書き込みでpanicするため、0.25.4に留める（[lofty-rs#758](https://github.com/Serial-ATA/lofty-rs/issues/758)。修正はマージ済みで未リリース）。次の版が出たら外す）

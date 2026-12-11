@@ -4,6 +4,7 @@ name: Security Audit
 # - 毎週の定期実行で、コード変更がなくても新たに公開されたアドバイザリを検知する
 # - lockfileを変更するPRでも実行し、脆弱なバージョンの混入を防ぐ
 # - このファイルを変更するPRでも実行し、受容済みの一覧（--ignore）の変更を確かめる
+# - 定期実行・手動の実行が失敗したら、Issueで知らせる（PRの失敗は、PRのチェックで分かる）
 # 受容済みのアドバイザリは docs/design/non-functional.md を参照
 
 on:
@@ -30,6 +31,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # チェックアウトの後にgitで通信しないため、トークンを`.git/config`に残さない
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -47,6 +51,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # チェックアウトの後にgitで通信しないため、トークンを`.git/config`に残さない
+          persist-credentials: false
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
@@ -69,3 +76,35 @@ jobs:
           --ignore RUSTSEC-2026-0371
           --ignore RUSTSEC-2026-0372
           --ignore RUSTSEC-2026-0543
+
+  # 定期実行・手動の実行の失敗を、Issueで知らせる（開いているIssueがあれば、コメントを足す）
+  # 失敗が続くと、新しく公開されたアドバイザリが埋もれるため
+  report:
+    name: Report audit failure
+    needs: [npm, cargo]
+    if: ${{ failure() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Issueを立てる・コメントするため
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # チェックアウトの後にgitで通信しないため、トークンを`.git/config`に残さない
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: '.node-version'
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Issueはリポジトリの持ち主（ban367）にアサインする
+          ISSUE_ASSIGNEE: ${{ github.repository_owner }}
+          AUDIT_RESULTS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/report-audit-failure.mjs

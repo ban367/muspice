@@ -7,9 +7,9 @@
 //
 // 依存のパッケージを使わない（`npm ci`をせずに動かす）。
 
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { gh, isWorkflowIssue } from './github-issues.mjs';
 
 const INDEX_URL = 'https://nodejs.org/dist/index.json';
 
@@ -87,12 +87,16 @@ export function issueTitle(version) {
 
 /**
  * 開いているIssueから、同じメジャーの版を上げるIssue（このスクリプトが立てたもの）を探す
- * @param {{ number: number, title: string }[]} issues
+ *
+ * ワークフローが立てたIssueだけを対象にする（`isWorkflowIssue`）。公開のリポジトリでは、誰でも同じ題名の
+ * Issueを立てられる。作者を見ないと、そのIssueを「追跡済み」とみなして本物を立てなかったり、他人の
+ * Issueの題名と本文を書き換えたりする。
+ * @param {{ number: number, title: string, author?: { login?: string, is_bot?: boolean } }[]} issues
  * @param {number} major
  */
 export function findOpenIssue(issues, major) {
   const pattern = new RegExp(`^Node\\.js を ${major}\\.\\d+\\.\\d+ に上げる$`);
-  return issues.find((issue) => pattern.test(issue.title)) ?? null;
+  return issues.find((issue) => isWorkflowIssue(issue) && pattern.test(issue.title)) ?? null;
 }
 
 /**
@@ -138,23 +142,13 @@ export function issueBody(current, update) {
   return lines.join('\n');
 }
 
-/** ghコマンドを実行して、標準出力を返す */
-function gh(args) {
-  const result = spawnSync('gh', args, { encoding: 'utf8' });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`gh ${args.slice(0, 2).join(' ')} failed: ${result.stderr}`);
-  }
-  return result.stdout;
-}
-
 /** 遅れを知らせるIssueを立てる（同じメジャーのIssueが開いていれば、題名と本文を書き換える） */
 function reportIssue(current, update) {
   if (!update.latest) return;
   const title = issueTitle(update.latest.version);
   const body = issueBody(current, update);
   const issues = JSON.parse(
-    gh(['issue', 'list', '--state', 'open', '--limit', '200', '--json', 'number,title'])
+    gh(['issue', 'list', '--state', 'open', '--limit', '200', '--json', 'number,title,author'])
   );
   const existing = findOpenIssue(issues, parseVersion(update.latest.version)?.[0] ?? -1);
   if (existing?.title === title) {
