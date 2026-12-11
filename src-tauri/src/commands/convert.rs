@@ -830,7 +830,9 @@ mod tests {
             // 変換している間に、曲がライブラリから外された
             fixture
                 .state
-                .with_db(|db| crate::library::delete_tracks(db, std::slice::from_ref(&id)))
+                .with_db(|db| {
+                    crate::library::remove_tracks(db, std::slice::from_ref(&id), &|_| false)
+                })
                 .unwrap();
             let temp_dir = fixture.path("temp");
             let cancelled = AtomicBool::new(false);

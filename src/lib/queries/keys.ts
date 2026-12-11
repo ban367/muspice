@@ -112,6 +112,8 @@ export const queryKeys = {
   libraryFolders: ['libraryFolders'] as const,
   /** 音楽フォルダ（新しい曲を置く宛先）と、OSの音楽フォルダ */
   musicFolder: ['musicFolder'] as const,
+  /** ライブラリから削除した曲（ファイルは残して、ライブラリからだけ外した曲） */
+  removedTracks: ['removedTracks'] as const,
 
   /** 転送先デバイス（SDカードなどのフォルダ） */
   syncDevices: ['syncDevices'] as const,

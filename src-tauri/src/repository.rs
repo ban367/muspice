@@ -1066,6 +1066,8 @@ pub fn update_track_metadata_partial(
 /// トラックを新規挿入
 ///
 /// `file_modified_at`はファイルの更新日時（UNIX時間の秒）。再スキャンで変更の検出に使う。
+/// 登録した場所は、ライブラリから削除した曲の記録（`removed_tracks`）から外す。再スキャン・フォルダの
+/// 取り込みは、記録のある場所を読み込まないため、ここへ来るのは、利用者が選んで取り込んだ・戻した曲。
 pub fn insert_track(
     conn: &Connection,
     track: &Track,
@@ -1125,7 +1127,8 @@ pub fn insert_track(
         ],
     )
     .map_err(db_error("トラックの保存"))?;
-    Ok(())
+    // 登録した場所は、ライブラリから削除した曲の記録から外す（ADR-141）
+    crate::removed_tracks::forget_path(conn, &track.file_path)
 }
 
 /// file_pathをキーに既存トラックを、ファイルから読んだ内容で更新する
@@ -1451,7 +1454,8 @@ pub fn relink_track(
             track_id
         )));
     }
-    Ok(())
+    // 曲の場所になった所は、ライブラリから削除した曲の記録から外す（ADR-141）
+    crate::removed_tracks::forget_path(conn, file_path)
 }
 
 /// 見つからない曲を、利用者が選んだファイルに結び付ける（「ファイルの場所を指定」。ADR-117）
@@ -1494,7 +1498,7 @@ pub fn relink_track_to_file(
             track_id
         )));
     }
-    Ok(())
+    crate::removed_tracks::forget_path(conn, &file.file_path)
 }
 
 /// 見つかる曲（見つからない曲を除く）のファイルの場所をすべて取得する

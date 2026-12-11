@@ -56,6 +56,7 @@ import type {
   PlayHistoryEntry,
   Playlist,
   PlaylistFolder,
+  RemovedTrack,
   RescanResult,
   Settings,
   SmartPlaylist,
@@ -702,6 +703,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   );
   // 再生履歴（新しい順）
   let playHistory: PlayHistoryEntry[] = createFixturePlayHistory(tracks, Date.now());
+  /** ライブラリから削除した曲（フォルダの取り込みで、読み込み直さない。Rustの`removed_tracks`） */
+  let removedTracks: RemovedTrack[] = [];
   let nowPlaying: NowPlayingUpdate | null = null;
   // ファイルのタグだけにある項目（作曲者・コメント・歌詞など。トラックID → 値）
   const fileOnlyTags = new Map<string, Metadata>();
@@ -1117,6 +1120,36 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     trackIds.forEach(validateTrackId);
   }
 
+  /** 削除した曲として記録されている場所か */
+  const isRemovedPath = (filePath: string) =>
+    removedTracks.some((removed) => removed.filePath === filePath);
+
+  /** 曲を登録した場所を、削除した曲の記録から外す（Rustの`removed_tracks::forget_path`） */
+  function forgetRemovedPath(filePath: string): void {
+    removedTracks = removedTracks.filter((removed) => removed.filePath !== filePath);
+  }
+
+  /**
+   * 曲をライブラリから外し、削除した曲として記録する（Rustの`library::remove_tracks`）
+   * @param shouldRecord - 記録する曲か（ファイルも消す削除では、ファイルが残るCUEシートの曲だけ）
+   */
+  function removeAndRecordTracks(trackIds: string[], shouldRecord: (track: Track) => boolean) {
+    const targets = new Set(trackIds);
+    const removedAt = now();
+    for (const track of tracks.filter((t) => targets.has(t.id) && shouldRecord(t))) {
+      forgetRemovedPath(track.filePath);
+      removedTracks.push({
+        id: crypto.randomUUID(),
+        filePath: track.filePath,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        removedAt
+      });
+    }
+    return removeTracks(trackIds);
+  }
+
   function removeTracks(trackIds: string[]): number {
     const targets = new Set(trackIds);
     const before = tracks.length;
@@ -1515,7 +1548,12 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       markMusicFolder(registered);
       change = { kind: 'set', path, imported: null, replaced };
     } else {
-      const imported = await importAudioFiles(path, mockFileNames(musicFolderFileCount), 'Skip');
+      const imported = await importAudioFiles(
+        path,
+        mockFileNames(musicFolderFileCount),
+        'Skip',
+        true
+      );
       markMusicFolder(registerLibraryFolder(path)!);
       change = { kind: 'set', path, imported, replaced };
     }
@@ -1579,12 +1617,18 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   async function importAudioFiles(
     folder: string,
     fileNames: string[],
-    duplicateAction: DuplicateAction
+    duplicateAction: DuplicateAction,
+    // フォルダの取り込みか（ライブラリから削除した曲を読み込み直さない。ファイルを選んだ時は取り込む）
+    skipRemoved = false
   ): Promise<ImportResult> {
     const result = emptyImportResult();
 
     for (const [index, fileName] of fileNames.entries()) {
       const filePath = `${folderPrefix(folder)}${fileName}`;
+      if (skipRemoved && isRemovedPath(filePath)) {
+        result.removedSkippedCount++;
+        continue;
+      }
       options.emit('importProgress', {
         phase: 'reading',
         current: index + 1,
@@ -1603,6 +1647,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
         existing.updatedAt = now();
       } else {
         tracks.push(mockTrack(folder, fileName, index));
+        // 登録した場所は、削除した曲の記録から外す
+        forgetRemovedPath(filePath);
       }
       result.importedCount++;
     }
@@ -1617,7 +1663,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     errorCount: 0,
     errors: [],
     copiedCount: 0,
-    notCopied: []
+    notCopied: [],
+    removedSkippedCount: 0
   });
 
   /**
@@ -1696,12 +1743,21 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     tracks.some((track) => track.filePath === filePath) ||
     libraryFolders.some((folder) => isSameOrWithin(filePath, folder.path));
 
-  /** 取り込む曲（ファイルと、フォルダの中の曲。フォルダは`IMPORT_FILE_COUNT`曲あることにする） */
+  /** フォルダの中の曲（`IMPORT_FILE_COUNT`曲あることにする） */
+  const folderSources = (targets: MockImportTargets) =>
+    targets.folders.flatMap((folder) =>
+      mockFileNames(IMPORT_FILE_COUNT).map((fileName) => ({ folder, fileName }))
+    );
+  const isRemovedSource = (source: { folder: string; fileName: string }) =>
+    isRemovedPath(`${folderPrefix(source.folder)}${source.fileName}`);
+
+  /**
+   * 取り込む曲（ファイルと、フォルダの中の曲）。フォルダの中の、ライブラリから削除した曲は除く
+   * （Rustの`ScannedImportFolder`と同じ）
+   */
   const importSources = (targets: MockImportTargets) => [
     ...targets.files,
-    ...targets.folders.flatMap((folder) =>
-      mockFileNames(IMPORT_FILE_COUNT).map((fileName) => ({ folder, fileName }))
-    )
+    ...folderSources(targets).filter((source) => !isRemovedSource(source))
   ];
 
   /**
@@ -1811,7 +1867,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       for (const folder of targets.folders) {
         mergeImportResult(
           result,
-          await importAudioFiles(folder, mockFileNames(IMPORT_FILE_COUNT), duplicateAction)
+          await importAudioFiles(folder, mockFileNames(IMPORT_FILE_COUNT), duplicateAction, true)
         );
         // Rustと同じく、フォルダをライブラリフォルダとして記録する
         registerLibraryFolder(folder);
@@ -1828,6 +1884,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       );
       if (copied.kind !== 'imported') return { outcome: copied, placed };
       result = copied.result;
+      result.removedSkippedCount = folderSources(targets).filter(isRemovedSource).length;
     }
     options.emit('libraryChanged', null);
     return { outcome: { kind: 'imported', result }, placed };
@@ -1841,6 +1898,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     result.errors.push(...other.errors);
     result.copiedCount += other.copiedCount;
     result.notCopied.push(...other.notCopied);
+    result.removedSkippedCount += other.removedSkippedCount;
   }
 
   /**
@@ -3692,14 +3750,51 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
         .sort((a, b) => b.playCount - a.playCount || compareAsc(b.lastPlayedAt, a.lastPlayedAt))
         .slice(0, limit ?? DEFAULT_STATS_LIMIT),
     getPlayHistory: () => playHistory,
+    // ファイルは残すため、削除した曲として記録する（フォルダの取り込みで、読み込み直さない）
     deleteTracksCommand: (trackIds) => {
       validateTrackIdsForDeletion(trackIds);
-      return removeTracks(trackIds);
+      return removeAndRecordTracks(trackIds, () => true);
     },
-    // 実ファイルは存在しないため、削除は常に成功したものとして扱う
+    // 実ファイルは存在しないため、削除は常に成功したものとして扱う。CUEシートの曲は、ファイルが残るため、
+    // 削除した曲として記録する
     deleteTracksWithFilesCommand: (trackIds) => {
       validateTrackIdsForDeletion(trackIds);
-      return { successCount: removeTracks(trackIds), failedCount: 0, failedTracks: [] };
+      return {
+        successCount: removeAndRecordTracks(trackIds, (track) => track.cue !== null),
+        failedCount: 0,
+        failedTracks: []
+      };
+    },
+    // 新しく削除した順（同じ日時なら、場所の順）
+    getRemovedTracks: () =>
+      [...removedTracks].sort(
+        (a, b) => compareAsc(b.removedAt, a.removedAt) || compareAsc(a.filePath, b.filePath)
+      ),
+    // 実ファイルは存在しないため、どの曲もファイルがあるものとして、新しい曲として登録する
+    restoreRemovedTracks: (ids) => {
+      if (ids.length === 0) fail('VALIDATION', '戻す曲が指定されていません');
+      for (const id of ids) {
+        if (!UUID_PATTERN.test(id)) fail('VALIDATION', '不正な記録ID形式です');
+      }
+      const targets = removedTracks.filter((removed) => ids.includes(removed.id));
+      removedTracks = removedTracks.filter((removed) => !ids.includes(removed.id));
+      let restoredCount = 0;
+      for (const [index, removed] of targets.entries()) {
+        const separator = removed.filePath.lastIndexOf('/');
+        const folder = removed.filePath.slice(0, separator);
+        const fileName = removed.filePath.slice(separator + 1);
+        if (!tracks.some((track) => track.filePath === removed.filePath)) {
+          tracks.push({
+            ...mockTrack(folder, fileName, index),
+            title: removed.title,
+            artist: removed.artist,
+            album: removed.album
+          });
+        }
+        restoredCount++;
+      }
+      if (restoredCount > 0) options.emit('libraryChanged', null);
+      return { restoredCount, missingCount: 0, errorCount: 0, errors: [] };
     },
     // macOSと同じく、ファイルはゴミ箱へ移すものとして扱う
     canMoveToTrash: () => true,

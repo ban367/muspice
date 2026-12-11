@@ -159,6 +159,8 @@ export const en: Messages = {
     saveSettings: 'Saving settings',
     openProjectPage: 'Opening the page',
     fetchLibraryFolders: 'Loading library folders',
+    fetchRemovedTracks: 'Loading removed tracks',
+    restoreRemovedTracks: 'Restoring removed tracks',
     rescanLibraryFolder: 'Rescanning',
     rescanOutsideTracks: 'Checking tracks outside library folders',
     removeLibraryFolder: 'Removing the library folder',
@@ -857,12 +859,34 @@ export const en: Messages = {
     noFolders: 'No folders'
   },
 
+  removedTracks: {
+    title: 'Tracks Removed from the Library',
+    summary: (count) =>
+      `${plural(count, 'track was', 'tracks were')} removed from the library (the files are kept). Rescans and folder imports do not add them again.`,
+    show: 'Show...',
+    hint: 'These tracks were removed from the library while keeping their files. Rescans and folder imports do not add them again.',
+    restoreHint:
+      'Restore adds a track back as a new track (play counts, favorites and playlists are not restored). Importing the file itself also brings it back.',
+    empty: 'No tracks were removed from the library',
+    restore: 'Restore',
+    restoreAll: 'Restore All',
+    restored: (count) => `Restored ${plural(count, 'track', 'tracks')} to the library.`,
+    restoreMissing: (count) =>
+      `${plural(count, 'track was', 'tracks were')} dropped from the list because the file was not found.`,
+    restoreErrors: (count) => `${plural(count, 'track', 'tracks')} could not be read.`
+  },
+
   deleteDialog: {
     title: 'Delete Tracks',
     confirm: { before: 'Delete "', after: '"?' },
     confirmMany: { before: 'Delete ', after: '?' },
     fromLibrary: 'Remove from library',
-    fromLibraryHint: 'The files are kept',
+    fromLibraryHint:
+      'The files are kept and rescans will not add them again (restore them from Library in Settings)',
+    cueOnly:
+      'Cue sheet tracks are removed from the library without deleting their files (the cue sheet and the audio file).',
+    cueMixed: (count) =>
+      `${plural(count, 'cue sheet track is', 'cue sheet tracks are')} removed from the library without deleting the files (the cue sheet and the audio file), even when you choose to delete the files.`,
     withFiles: 'Also permanently delete the files',
     withFilesHint: 'This cannot be undone',
     moveFilesToTrash: 'Also move the files to the Trash',
@@ -882,6 +906,7 @@ export const en: Messages = {
     imported: 'Imported:',
     skipped: 'Skipped:',
     relinked: 'Relinked moved files:',
+    removedSkipped: 'Removed from the library (not imported):',
     copied: 'Copied to the music folder:',
     errors: 'Errors:',
     errorDetails: 'Error details:',

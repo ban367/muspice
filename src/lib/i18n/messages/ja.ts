@@ -170,6 +170,8 @@ export const ja = {
     saveSettings: '設定の保存',
     openProjectPage: 'ページを開く',
     fetchLibraryFolders: 'ライブラリフォルダの取得',
+    fetchRemovedTracks: '削除した曲の取得',
+    restoreRemovedTracks: '削除した曲を戻す操作',
     rescanLibraryFolder: '再スキャン',
     rescanOutsideTracks: 'ライブラリフォルダの外の曲の確認',
     removeLibraryFolder: 'ライブラリフォルダの削除',
@@ -911,13 +913,38 @@ export const ja = {
     noFolders: 'フォルダがありません'
   },
 
+  /** ライブラリから削除した曲（設定の「ライブラリ」） */
+  removedTracks: {
+    title: 'ライブラリから削除した曲',
+    summary: (count: number) =>
+      `ライブラリから削除した曲が${count}曲あります（ファイルは残っています）。再スキャン・フォルダのインポートでは、読み込み直しません。`,
+    show: '一覧...',
+    hint: 'ファイルを残して、ライブラリから削除した曲です。再スキャン・フォルダのインポートでは、読み込み直しません。',
+    restoreHint:
+      '「戻す」を押すと、新しい曲としてライブラリへ登録します（再生回数・お気に入り・プレイリストへの登録は戻りません）。ファイルを選んでインポートしても戻せます。',
+    empty: 'ライブラリから削除した曲はありません',
+    restore: '戻す',
+    restoreAll: 'すべて戻す',
+    restored: (count: number) => `${count}曲をライブラリへ戻しました。`,
+    restoreMissing: (count: number) =>
+      `${count}曲はファイルが見つからなかったため、一覧から外しました。`,
+    restoreErrors: (count: number) => `${count}曲はファイルを読み込めませんでした。`
+  },
+
   deleteDialog: {
     title: 'トラックの削除',
     /** 確認文（太字にする曲名・曲数の前後） */
     confirm: { before: '「', after: '」を削除しますか？' },
     confirmMany: { before: '', after: 'を削除しますか？' },
     fromLibrary: 'ライブラリから削除',
-    fromLibraryHint: 'ファイルはそのまま残ります',
+    fromLibraryHint:
+      'ファイルはそのまま残ります。再スキャンしても読み込み直しません（設定の「ライブラリ」から戻せます）',
+    /** CUEシートの曲だけを選んだ時（ファイルも消す方法は出さない） */
+    cueOnly:
+      'CUEシートの曲は、ファイル（CUEシートと音声ファイル）を消さずに、ライブラリから削除します。',
+    /** CUEシートの曲が混ざっている時 */
+    cueMixed: (count: number) =>
+      `CUEシートの曲（${count}曲）は、ファイルも消す方法を選んでも、ファイル（CUEシートと音声ファイル）を消さずに、ライブラリから削除します。`,
     withFiles: 'ファイルも完全に削除',
     withFilesHint: 'この操作は取り消せません',
     /** ファイルをゴミ箱へ移せる環境（macOS）での、ファイルも削除する方法 */
@@ -938,6 +965,8 @@ export const ja = {
     imported: 'インポート成功:',
     skipped: 'スキップ:',
     relinked: '移動したファイルの引き継ぎ:',
+    /** フォルダの中にあったが、ライブラリから削除した曲のため、取り込まなかった数 */
+    removedSkipped: 'ライブラリから削除した曲（取り込まない）:',
     copied: '音楽フォルダへのコピー:',
     errors: 'エラー:',
     errorDetails: 'エラー詳細:',

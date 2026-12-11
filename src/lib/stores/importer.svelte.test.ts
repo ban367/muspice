@@ -43,7 +43,8 @@ const RESULT: ImportResult = {
   errorCount: 0,
   errors: [],
   copiedCount: 0,
-  notCopied: []
+  notCopied: [],
+  removedSkippedCount: 0
 };
 const IMPORTED: ImportOutcome = { kind: 'imported', result: RESULT };
 

@@ -26,6 +26,7 @@ mod organize;
 mod playback;
 mod player;
 mod playlist_cmd;
+mod removed_tracks;
 mod settings;
 mod smart_playlist_cmd;
 mod stats;
@@ -52,6 +53,8 @@ pub use library_folders::{
 };
 // 見つからない曲の場所の指定と、フォルダから探して結び付け直す（ADR-117）
 pub use missing_tracks::{find_missing_tracks_in_folder, locate_track_file};
+// ライブラリから削除した曲の一覧と、ライブラリへ戻す操作（ADR-141）
+pub use removed_tracks::{get_removed_tracks, restore_removed_tracks};
 // 自動の再スキャン（`library_sync`）が使う
 pub(crate) use library_folders::{rescan_folder, rescan_outside};
 

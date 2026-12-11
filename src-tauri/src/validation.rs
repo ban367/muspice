@@ -129,6 +129,11 @@ pub fn validate_playlist_folder_id(id: &str) -> AppResult<()> {
     validate_track_id(id).map_err(|_| AppError::Validation("不正なフォルダID形式です".to_string()))
 }
 
+/// ライブラリから削除した曲の記録のIDをバリデーション（UUID形式）
+pub fn validate_removed_track_id(id: &str) -> AppResult<()> {
+    validate_track_id(id).map_err(|_| AppError::Validation("不正な記録ID形式です".to_string()))
+}
+
 /// 文字列の長さをバリデーション
 pub fn validate_string_length(
     value: &Option<String>,

@@ -20,6 +20,7 @@ const imported = (counts: Partial<ImportResult>): ImportResult => ({
   errors: [],
   copiedCount: 0,
   notCopied: [],
+  removedSkippedCount: 0,
   ...counts
 });
 

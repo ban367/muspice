@@ -264,6 +264,17 @@ fn schema_sql() -> String {
             FOREIGN KEY (folder_id) REFERENCES library_folders(id) ON DELETE CASCADE
         );
 
+        -- ライブラリから削除した曲（ファイルは残して、ライブラリからだけ外した曲の場所。再スキャン・
+        -- フォルダの取り込みで、読み込み直さない。ADR-141）。title・artist・albumは、一覧に出すための写し
+        CREATE TABLE IF NOT EXISTS removed_tracks (
+            id TEXT PRIMARY KEY NOT NULL,
+            file_path TEXT UNIQUE NOT NULL,
+            title TEXT,
+            artist TEXT,
+            album TEXT,
+            removed_at TEXT NOT NULL
+        );
+
         -- 転送先デバイス（SDカードなどのフォルダ。同期する対象をデバイスごとに記録する）。
         -- デバイス上のファイルの一覧は、デバイス側の管理ファイルに記録する（`device_manifest`）。
         -- 列の既定値は、新しく登録するデバイスの設定（配置の書式はADR-111、歌詞ファイル・フォルダの
@@ -739,6 +750,7 @@ mod tests {
             "play_history",
             "library_folders",
             "library_folder_exclusions",
+            "removed_tracks",
             "sync_devices",
             "sync_device_playlists",
             "smart_playlists",

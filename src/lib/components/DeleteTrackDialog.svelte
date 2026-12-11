@@ -33,6 +33,9 @@
   // トラック数
   const trackCount = $derived(tracks.length);
 
+  // CUEシートの曲（ファイルは消さず、ライブラリから削除するだけ。ADR-123）
+  const cueTrackCount = $derived(tracks.filter((track) => track.cue !== null).length);
+
   // トラック名（単一の場合のみ表示）
   const trackName = $derived(trackCount === 1 ? tracks[0].title || tracks[0].fileName : null);
 
@@ -135,32 +138,43 @@
       </div>
     </button>
 
-    <!-- ファイルも削除（ゴミ箱へ移すか、完全に削除する） -->
-    <button class="option option-danger" onclick={handleDeleteWithFiles} disabled={isDeleting}>
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        class="w-5 h-5"
-      >
-        <path d="M3 6h18" />
-        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-      </svg>
-      <div class="text-left">
-        <div class="font-medium">
-          {movesToTrash ? m.deleteDialog.moveFilesToTrash : m.deleteDialog.withFiles}
+    {#if cueTrackCount < trackCount}
+      <!-- ファイルも削除（ゴミ箱へ移すか、完全に削除する） -->
+      <button class="option option-danger" onclick={handleDeleteWithFiles} disabled={isDeleting}>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="w-5 h-5"
+        >
+          <path d="M3 6h18" />
+          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        </svg>
+        <div class="text-left">
+          <div class="font-medium">
+            {movesToTrash ? m.deleteDialog.moveFilesToTrash : m.deleteDialog.withFiles}
+          </div>
+          <div class="text-xs opacity-60">
+            {movesToTrash ? m.deleteDialog.moveFilesToTrashHint : m.deleteDialog.withFilesHint}
+          </div>
         </div>
-        <div class="text-xs opacity-60">
-          {movesToTrash ? m.deleteDialog.moveFilesToTrashHint : m.deleteDialog.withFilesHint}
-        </div>
-      </div>
-    </button>
+      </button>
+    {/if}
   </div>
+
+  {#if cueTrackCount > 0}
+    <!-- CUEシートの曲は、ファイル（CUEシートと音声ファイル）を消さない -->
+    <p class="cue-note">
+      {cueTrackCount === trackCount
+        ? m.deleteDialog.cueOnly
+        : m.deleteDialog.cueMixed(cueTrackCount)}
+    </p>
+  {/if}
 
   {#if isDeleting}
     <div class="flex items-center justify-center gap-2 mt-4 text-sm opacity-60">
@@ -178,6 +192,10 @@
 
 <style>
   @reference "../../app.css";
+
+  .cue-note {
+    @apply mt-3 mb-0 text-xs text-text-muted;
+  }
 
   /* 削除の方法を選ぶボタン（枠線だけ。ポインターを乗せると塗りつぶす） */
   .option {
