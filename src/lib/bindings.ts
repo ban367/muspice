@@ -166,6 +166,13 @@ foundCount: number } |
 	 */
 	rescanOutsideTracks: () => __TAURI_INVOKE<RescanResult>("rescan_outside_tracks"),
 	/**
+	 *  実行中の再スキャン（`rescan_library_folder`・`rescan_outside_tracks`）を中止する
+	 * 
+	 *  次のファイルの前で止まる（それまでに読み込んだ曲は残る）。結果の`cancelled`がtrueになり、スキャンの
+	 *  日時は記録しない（残りは、次の再スキャンで読み込む）。実行中でなければ、何もしない。
+	 */
+	cancelLibraryRescan: () => __TAURI_INVOKE<null>("cancel_library_rescan"),
+	/**
 	 *  見つからない曲（ファイルが見つからなくなったトラック）を、すべてライブラリから外す
 	 * 
 	 *  外したトラック数を返す。ファイルには触れない。
@@ -292,6 +299,11 @@ foundCount: number } |
 	errors: string[],
 	/**  音楽ファイルが1件も見つからなかったため、見つからない曲にしなかった */
 	missingSkipped: boolean,
+	/**
+	 *  利用者が途中で中止したか（`cancel_library_rescan`。それまでに読み込んだ分は残り、残りは次の
+	 *  再スキャンで読み込む）
+	 */
+	cancelled: boolean,
 } | null>("remove_library_folder_exclusion", { exclusionId }),
 	/**
 	 *  音楽フォルダの設定と、既定の音楽フォルダ（候補）を取得
@@ -2464,6 +2476,11 @@ export type RescanResult = {
 	errors: string[],
 	/**  音楽ファイルが1件も見つからなかったため、見つからない曲にしなかった */
 	missingSkipped: boolean,
+	/**
+	 *  利用者が途中で中止したか（`cancel_library_rescan`。それまでに読み込んだ分は残り、残りは次の
+	 *  再スキャンで読み込む）
+	 */
+	cancelled: boolean,
 };
 
 /**  復元するファイルを選んだ結果 */

@@ -1553,6 +1553,13 @@ export const ja = {
       changes.length > 0
         ? `再スキャンしました（${changes.join('・')}）`
         : '再スキャンしました（変更はありませんでした）',
+    /** 再スキャンの中止（次のファイルの前で止める。残りは、次の再スキャンで読み込む） */
+    cancelRescan: '中止',
+    cancellingRescan: '中止しています...',
+    rescanCancelled: (changes: string[]) =>
+      changes.length > 0
+        ? `再スキャンを中止しました（${changes.join('・')}）。残りは、次の再スキャンで読み込みます`
+        : '再スキャンを中止しました。残りは、次の再スキャンで読み込みます',
     added: (count: number) => `追加 ${count}曲`,
     updated: (count: number) => `更新 ${count}曲`,
     relinked: (count: number) => `移動 ${count}曲`,

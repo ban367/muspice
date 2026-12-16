@@ -113,6 +113,16 @@ export function useRelocateLibraryFolderMutation() {
   }));
 }
 
+/**
+ * 実行中の再スキャン（設定の画面から始めたもの）を中止する
+ *
+ * 次のファイルの前で止まり、再スキャンの結果の`cancelled`がtrueになる（結果は、再スキャンの
+ * ミューテーションが返す）。
+ */
+export function cancelLibraryRescan(): Promise<null> {
+  return withErrorToast(m.operations.rescanLibraryFolder, () => commands.cancelLibraryRescan());
+}
+
 /** 預かっている付け替え先を手放す（付け替えをやめた時。失敗しても画面は続ける） */
 export function cancelLibraryFolderRelocation(): void {
   commands.cancelLibraryFolderRelocation().catch((error: unknown) => {

@@ -12,6 +12,7 @@ function result(overrides: Partial<RescanResult> = {}): RescanResult {
     errorCount: 0,
     errors: [],
     missingSkipped: false,
+    cancelled: false,
     ...overrides
   };
 }
@@ -31,7 +32,8 @@ describe('sumRescanResults', () => {
       missingCount: 4,
       restoredCount: 2,
       errorCount: 1,
-      missingSkippedPaths: ['/b']
+      missingSkippedPaths: ['/b'],
+      cancelled: false
     });
   });
 });
@@ -55,5 +57,19 @@ describe('describeRescan', () => {
     expect(describeRescan(sumRescanResults([{ path: '/a', result: result() }]))).toBe(
       '再スキャンしました（変更はありませんでした）'
     );
+  });
+
+  it('中止した時は、その旨と、そこまでの変更を書く', () => {
+    const stopped = sumRescanResults([
+      { path: '/a', result: result({ addedCount: 2 }) },
+      { path: '/b', result: result({ cancelled: true }) }
+    ]);
+    expect(stopped.cancelled).toBe(true);
+    expect(describeRescan(stopped)).toBe(
+      '再スキャンを中止しました（追加 2曲）。残りは、次の再スキャンで読み込みます'
+    );
+    expect(
+      describeRescan(sumRescanResults([{ path: '/a', result: result({ cancelled: true }) }]))
+    ).toBe('再スキャンを中止しました。残りは、次の再スキャンで読み込みます');
   });
 });

@@ -3,6 +3,7 @@
 
 use super::import::create_track_from_file;
 use super::{pick_folder, run_blocking};
+use crate::cancel_scope::{CancelFlag, is_cancelled};
 use crate::error::{AppError, AppResult};
 use crate::events::{LibraryChanged, LibraryScanProgress};
 use crate::library::{modified_at_of, scan_directory, to_count};
@@ -643,9 +644,29 @@ pub async fn rescan_library_folder(
 
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
+        // 設定の画面から始めた再スキャンは、`cancel_library_rescan`で中止できる
+        let _cancel = app_handle.state::<RescanCancel>().0.begin();
         rescan_folder(&folder_id, state.inner(), &app_handle, true)
     })
     .await
+}
+
+/// 設定の画面から始めた再スキャンの中止（Tauriの管理状態）
+///
+/// 中止の印は、その再スキャンを実行しているスレッドにだけ見せる（`cancel_scope`）。自動の再スキャン
+/// （起動時・定期・監視）と、場所の付け替え・読み込まないフォルダを外した後の再スキャンは、止めない。
+#[derive(Default)]
+pub struct RescanCancel(CancelFlag);
+
+/// 実行中の再スキャン（`rescan_library_folder`・`rescan_outside_tracks`）を中止する
+///
+/// 次のファイルの前で止まる（それまでに読み込んだ曲は残る）。結果の`cancelled`がtrueになり、スキャンの
+/// 日時は記録しない（残りは、次の再スキャンで読み込む）。実行中でなければ、何もしない。
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_library_rescan(cancel: tauri::State<'_, RescanCancel>) -> AppResult<()> {
+    cancel.0.request();
+    Ok(())
 }
 
 /// どのライブラリフォルダにも属さない曲のファイルを確かめ、変更をライブラリに反映する（ADR-084）
@@ -657,6 +678,7 @@ pub async fn rescan_library_folder(
 pub async fn rescan_outside_tracks(app_handle: AppHandle) -> AppResult<RescanResult> {
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
+        let _cancel = app_handle.state::<RescanCancel>().0.begin();
         rescan_outside(state.inner(), &app_handle)
     })
     .await
@@ -682,9 +704,11 @@ pub(crate) fn rescan_outside(state: &AppState, app_handle: &AppHandle) -> AppRes
     );
 
     let mut result = RescanResult::default();
-    let outcome = record_file_states(state, &plan, &mut result).and_then(|newly_missing| {
-        read_and_write_tracks(&plan, state, None, newly_missing, &mut result)
-    });
+    let outcome = record_file_states(state, &plan, &mut result)
+        .and_then(|newly_missing| {
+            read_and_write_tracks(&plan, state, None, newly_missing, &mut result)
+        })
+        .map(|_| ());
     if result.updated_count > 0
         || result.missing_count > 0
         || result.restored_count > 0
@@ -741,6 +765,13 @@ pub(crate) fn rescan_folder(
     report_progress: bool,
 ) -> AppResult<RescanResult> {
     let _scan = state.lock_library_scan();
+    // ほかの処理が終わるのを待っている間に中止された場合は、何もしない
+    if is_cancelled() {
+        return Ok(RescanResult {
+            cancelled: true,
+            ..RescanResult::default()
+        });
+    }
     let folder = state.with_db(|db| find_folder(db, folder_id))?;
     let folder_path = Path::new(&folder.path);
     if !folder_path.is_dir() {
@@ -794,8 +825,13 @@ pub(crate) fn rescan_folder(
         .and_then(|newly_missing| {
             read_and_write_tracks(&plan, state, progress, newly_missing, &mut result)
         })
-        // 4. スキャン日時を記録する（途中で失敗した場合は記録しない）
-        .and_then(|()| state.with_db(|db| crate::library_folder::mark_scanned(db, &folder.id)));
+        // 4. スキャン日時を記録する（途中で失敗した・中止した場合は記録しない）
+        .and_then(|cancelled| {
+            if cancelled {
+                return Ok(());
+            }
+            state.with_db(|db| crate::library_folder::mark_scanned(db, &folder.id))
+        });
 
     // 失敗した場合も、それまでに書き込んだバッチはライブラリに反映されているため、通知する
     log::info!(
@@ -876,13 +912,17 @@ enum WriteAction {
 /// `progress`を渡すと、ファイルごとに`LibraryScanProgress`を送る。
 /// `newly_missing`は、今回の再スキャンで見つからない曲にしたトラックのID
 /// （結び付けた分を、結果の「見つからない曲にした数」から除くために使う）。
+///
+/// 中止を頼まれたら（`cancel_library_rescan`。中止できる再スキャンの時だけ）、次のファイルの前で止まる。
+/// そこまでに読んだ曲は書き込み、`result.cancelled`をtrueにする。
+/// @returns 中止したか
 fn read_and_write_tracks(
     plan: &RescanPlan,
     state: &AppState,
     progress: Option<&AppHandle>,
     mut newly_missing: HashSet<String>,
     result: &mut RescanResult,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     // (ファイル, 新規か)
     let files: Vec<(&DiskFile, bool)> = plan
         .to_add
@@ -904,6 +944,10 @@ fn read_and_write_tracks(
         let mut pending: Vec<(Track, WriteAction, Option<i64>)> = Vec::new();
 
         for (file, is_new) in chunk {
+            if is_cancelled() {
+                result.cancelled = true;
+                break;
+            }
             let path = Path::new(&file.path);
             processed += 1;
             if let Some(app_handle) = progress {
@@ -941,6 +985,9 @@ fn read_and_write_tracks(
         }
 
         if pending.is_empty() {
+            if result.cancelled {
+                break;
+            }
             continue;
         }
 
@@ -978,9 +1025,12 @@ fn read_and_write_tracks(
             }
             Ok(())
         })?;
+        if result.cancelled {
+            break;
+        }
     }
 
-    Ok(())
+    Ok(result.cancelled)
 }
 
 /// ライブラリが変わったことを他のウィンドウに知らせる
@@ -1002,6 +1052,61 @@ mod tests {
 
     fn path_str(path: &Path) -> String {
         path.to_str().unwrap().to_string()
+    }
+
+    /// テスト用の音楽ファイル（タグのない無音のWAV）を作る
+    fn write_wav(path: &Path) {
+        let data_len: u32 = 1600;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&8000u32.to_le_bytes());
+        bytes.extend_from_slice(&16000u32.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        bytes.extend(std::iter::repeat_n(0u8, data_len as usize));
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// 中止を頼まれた再スキャンは、次のファイルを読まずに止まる。中止できる再スキャンの外（自動の
+    /// 再スキャンなど）では、中止の印を見ない
+    #[test]
+    fn test_cancelled_rescan_reads_no_more_files() {
+        let dir = TempDir::new();
+        let files = [dir.path().join("a.wav"), dir.path().join("b.wav")];
+        for file in &files {
+            write_wav(file);
+        }
+        let state = test_state();
+        let plan = RescanPlan {
+            to_add: files.iter().filter_map(|file| disk_file_of(file)).collect(),
+            ..RescanPlan::default()
+        };
+        let cancel = RescanCancel::default();
+
+        let scope = cancel.0.begin();
+        cancel.0.request();
+        let mut result = RescanResult::default();
+        let cancelled =
+            read_and_write_tracks(&plan, &state, None, HashSet::new(), &mut result).unwrap();
+        drop(scope);
+
+        assert!(cancelled && result.cancelled);
+        assert_eq!(result.added_count, 0);
+
+        // 中止の印が立ったままでも、中止できる再スキャンの外では止まらない
+        cancel.0.request();
+        let mut result = RescanResult::default();
+        let cancelled =
+            read_and_write_tracks(&plan, &state, None, HashSet::new(), &mut result).unwrap();
+        assert!(!cancelled && !result.cancelled);
+        assert_eq!(result.added_count, 2);
     }
 
     /// 曲を入れる（パスだけ。ファイルは作らない）
