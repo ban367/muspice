@@ -10,6 +10,8 @@
 import { untrack } from 'svelte';
 import { AI_SHUFFLE_EXCLUSION_WINDOW, commands } from '#lib/bindings.js';
 import type { QueueEntry } from '#lib/utils/playQueue.js';
+import { m } from '#lib/i18n/i18n.svelte.js';
+import { handleError } from './error.svelte.js';
 import {
   aiShuffleExcludedTrackIds,
   aiShuffleTarget,
@@ -26,6 +28,8 @@ import {
 export function watchAiShuffle(): () => void {
   /** 最後に始めた選曲の番号（選んでいる間に次の選曲を始めたら、前の結果は使わない） */
   let latestRequest = 0;
+  /** 選曲の失敗を知らせたか（曲が変わるたびに同じ通知を出さない。選べたら、また知らせる） */
+  let hasNotifiedFailure = false;
 
   async function fill(entry: QueueEntry): Promise<void> {
     const request = ++latestRequest;
@@ -34,11 +38,18 @@ export function watchAiShuffle(): () => void {
         entry.track.id,
         aiShuffleExcludedTrackIds(AI_SHUFFLE_EXCLUSION_WINDOW)
       );
+      hasNotifiedFailure = false;
       // 選んでいる間に状況が変わっていたら、`queueAiShuffleTrack`が足さずに戻る
       if (request === latestRequest && track) queueAiShuffleTrack(track, entry.entryId);
     } catch (error) {
-      // 足せなくても、再生は続ける（キューのその後ろの曲へ進む）
-      console.error('Failed to pick a track for AI shuffle:', error);
+      // 足せなくても、再生は続ける（キューのその後ろの曲へ進む）。黙って止まったように見えないよう、
+      // 続けて失敗している間は、最初の1回だけ知らせる
+      if (hasNotifiedFailure) {
+        console.error('Failed to pick a track for AI shuffle:', error);
+      } else {
+        hasNotifiedFailure = true;
+        handleError(error, m.operations.pickAiShuffleTrack);
+      }
     }
   }
 

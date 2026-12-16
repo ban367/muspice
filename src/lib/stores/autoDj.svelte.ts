@@ -11,6 +11,8 @@ import { commands } from '#lib/bindings.js';
 import { tracksQueryOptions } from '#lib/queries/tracks.js';
 import type { Track } from '#lib/types/models.js';
 import { AUTO_DJ_BATCH_SIZE, pickAutoDjTracks } from '#lib/utils/autoDj.js';
+import { m } from '#lib/i18n/i18n.svelte.js';
+import { handleError, showWarning } from './error.svelte.js';
 import { addToQueue, player } from './player.svelte.js';
 import { playbackAids } from './playbackAids.svelte.js';
 
@@ -83,6 +85,19 @@ export function watchAutoDj(options: AutoDjOptions): () => void {
     return options.queryClient.fetchQuery(tracksQueryOptions());
   }
 
+  /**
+   * 足せなかったことを知らせた、曲の元（同じ元で、同じ通知を繰り返さない。足せたら、また知らせる）
+   * （`undefined`は、知らせていない）
+   */
+  let notifiedSource: AutoDjSource | null | undefined = undefined;
+
+  /** 足せなかったことを、曲の元ごとに1回だけ知らせる */
+  function notifyOnce(source: AutoDjSource | null, notify: () => void): void {
+    if (notifiedSource !== undefined && sameSource(notifiedSource, source)) return;
+    notifiedSource = source;
+    notify();
+  }
+
   async function fill(): Promise<void> {
     const source = options.source();
     if (isFilling || source === undefined) return;
@@ -97,10 +112,21 @@ export function watchAutoDj(options: AutoDjOptions): () => void {
 
       const queue = player.playQueue.map((entry) => entry.track);
       const picked = pickAutoDjTracks(candidates, queue, AUTO_DJ_BATCH_SIZE);
-      if (picked.length > 0) addToQueue(picked);
+      if (picked.length > 0) {
+        notifiedSource = undefined;
+        addToQueue(picked);
+      } else if (candidates.length === 0) {
+        // 曲を選ぶ元が空（曲のないプレイリストなど）。黙ってキューの終わりで止まらないよう、知らせる
+        notifyOnce(source, () => showWarning(m.playbackAids.autoDjNoTracks));
+      }
     } catch (error) {
-      // 足せなくても、再生は続ける（キューの終わりで止まる）
-      console.error('Failed to fetch Auto DJ tracks:', error);
+      // 足せなくても、再生は続ける（キューの終わりで止まる）。黙って止まらないよう、知らせる。
+      // ライブラリ全体の取得の失敗は、曲の一覧のクエリが知らせる（`withErrorToast`）ため、重ねない
+      if (source === null) {
+        console.error('Failed to fetch Auto DJ tracks:', error);
+      } else {
+        notifyOnce(source, () => handleError(error, m.operations.fillAutoDj));
+      }
     } finally {
       isFilling = false;
       // 曲の元が変わっていたら、新しい元で足し直す

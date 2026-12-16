@@ -171,6 +171,8 @@ export const ja = {
     openProjectPage: 'ページを開く',
     fetchLibraryFolders: 'ライブラリフォルダの取得',
     fetchRemovedTracks: '削除した曲の取得',
+    pickAiShuffleTrack: 'AIシャッフルの選曲',
+    fillAutoDj: 'Auto DJの選曲',
     restoreRemovedTracks: '削除した曲を戻す操作',
     rescanLibraryFolder: '再スキャン',
     rescanOutsideTracks: 'ライブラリフォルダの外の曲の確認',
@@ -459,7 +461,9 @@ export const ja = {
     autoDj: 'Auto DJ',
     autoDjHint: '再生キューの最後の曲になったら、曲を足して再生を続けます。',
     autoDjSource: '曲を選ぶ元',
-    autoDjLibrary: 'ライブラリ全体'
+    autoDjLibrary: 'ライブラリ全体',
+    /** Auto DJの、曲を選ぶ元に曲がない */
+    autoDjNoTracks: 'Auto DJ: 曲を選ぶ元に曲がないため、曲を足せません'
   },
 
   equalizer: {
@@ -752,7 +756,9 @@ export const ja = {
     moved: (count: number) => `${count}曲のファイルを整理しました`,
     partiallyFailed: (moved: number, failed: number) =>
       `${moved}曲を整理しました（${failed}曲は移せませんでした）`,
-    allFailed: (reason: string) => `ファイルを移せませんでした: ${reason}`
+    allFailed: (reason: string) => `ファイルを移せませんでした: ${reason}`,
+    /** 一部を移せなかった・注意のある結果の画面 */
+    resultTitle: 'ファイルの整理の結果'
   },
   tagTools: {
     title: (count: number) => `タグの一括ツール（${count}曲）`,
@@ -799,6 +805,8 @@ export const ja = {
     partiallyFailed: (updated: number, failed: number) =>
       `${updated}曲を書き換えました（${failed}曲はファイルに書き込めませんでした）`,
     allFailed: (reason: string) => `ファイルに書き込めませんでした: ${reason}`,
+    /** 一部の曲に書き込めなかった結果の画面 */
+    resultTitle: 'タグの書き込みの結果',
     errors: {
       emptyPattern: '書式を入力してください',
       noPlaceholder: '書式に、項目（%title% など）を入れてください',
@@ -931,8 +939,15 @@ export const ja = {
     restoreErrors: (count: number) => `${count}曲はファイルを読み込めませんでした。`
   },
 
+  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除） */
+  operationFailures: {
+    listLabel: (count: number) => `できなかった曲と理由（${count}件）`
+  },
+
   deleteDialog: {
     title: 'トラックの削除',
+    /** ファイルを消せなかった曲がある結果の画面 */
+    resultTitle: '削除の結果',
     /** 確認文（太字にする曲名・曲数の前後） */
     confirm: { before: '「', after: '」を削除しますか？' },
     confirmMany: { before: '', after: 'を削除しますか？' },

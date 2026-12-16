@@ -37,6 +37,7 @@
   import { formatFileSize } from '#lib/utils/format.js';
   import { showSuccess, showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { Modal } from '#lib/components/ui/index.js';
+  import OperationFailuresDialog from './OperationFailuresDialog.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -134,6 +135,8 @@
   const organizeMutation = useOrganizeFilesMutation();
   const isApplying = $derived(organizeMutation.isPending);
   let applyError = $state<string | null>(null);
+  /** 一部を移せなかった・注意のある結果（閉じるまで、できた数と理由の一覧を出す） */
+  let failure = $state.raw<{ summary: string; errors: string[] } | null>(null);
   /** 整理の進み具合（届くまではnull） */
   let progress = $state.raw<OrganizeProgress | null>(null);
   let isCancelling = $state(false);
@@ -155,6 +158,14 @@
       const result = await organizeMutation.mutateAsync({ trackIds, template, destination });
       if (!isCollecting) saveOrganizeTemplate(template);
       if (result.cancelled) {
+        // 中止の前に移せなかった曲があれば、理由を読めるよう、結果を出す
+        if (result.errors.length > 0) {
+          failure = {
+            summary: m.fileOrganize.cancelled(result.movedCount),
+            errors: result.errors
+          };
+          return;
+        }
         showWarning(m.fileOrganize.cancelled(result.movedCount));
         onClose();
         return;
@@ -166,11 +177,19 @@
         void loadPlan(template, destination);
         return;
       }
-      if (result.failedCount > 0) {
-        showWarning(m.fileOrganize.partiallyFailed(result.movedCount, result.failedCount));
-      } else {
-        showSuccess(m.fileOrganize.moved(result.movedCount));
+      // 移せなかった曲・注意（歌詞ファイルを移せなかった・元を消せなかった）がある時は、閉じずに、
+      // 理由の一覧を出す（通知は数秒で消え、どの曲かを読めない）
+      if (result.errors.length > 0) {
+        failure = {
+          summary:
+            result.failedCount > 0
+              ? m.fileOrganize.partiallyFailed(result.movedCount, result.failedCount)
+              : m.fileOrganize.moved(result.movedCount),
+          errors: result.errors
+        };
+        return;
       }
+      showSuccess(m.fileOrganize.moved(result.movedCount));
       onClose();
     } catch (e) {
       applyError = toErrorMessage(e);
@@ -192,8 +211,17 @@
   }
 </script>
 
+{#if failure}
+  <OperationFailuresDialog
+    title={m.fileOrganize.resultTitle}
+    summary={failure.summary}
+    errors={failure.errors}
+    {onClose}
+  />
+{/if}
+
 <Modal
-  open
+  open={failure === null}
   {onClose}
   title={m.fileOrganize.title(trackIds.length)}
   dismissible={!isApplying}

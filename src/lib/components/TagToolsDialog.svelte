@@ -24,8 +24,9 @@
     type TextToolField,
     type ToolResult
   } from '#lib/utils/tagTools.js';
-  import { showSuccess, showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
+  import { showSuccess, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { Modal, TabPanel, Tabs } from '#lib/components/ui/index.js';
+  import OperationFailuresDialog from './OperationFailuresDialog.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -102,6 +103,8 @@
   const applyMutation = useApplyMetadataChangesMutation();
   const isApplying = $derived(applyMutation.isPending);
   let applyError = $state<string | null>(null);
+  /** 一部の曲に書き込めなかった結果（閉じるまで、できた数と理由の一覧を出す） */
+  let failure = $state.raw<{ summary: string; errors: string[] } | null>(null);
 
   function toggleField(field: TextToolField, checked: boolean) {
     replaceFields = checked
@@ -118,11 +121,18 @@
         applyError = m.tagTools.allFailed(applied.errors[0] ?? '');
         return;
       }
-      if (applied.failedCount > 0) {
-        showWarning(m.tagTools.partiallyFailed(applied.updatedCount, applied.failedCount));
-      } else {
-        showSuccess(m.tagTools.applied(applied.updatedCount));
+      // 書き込めなかった曲がある時は、閉じずに、理由の一覧を出す
+      if (applied.failedCount > 0 || applied.errors.length > 0) {
+        failure = {
+          summary:
+            applied.failedCount > 0
+              ? m.tagTools.partiallyFailed(applied.updatedCount, applied.failedCount)
+              : m.tagTools.applied(applied.updatedCount),
+          errors: applied.errors
+        };
+        return;
       }
+      showSuccess(m.tagTools.applied(applied.updatedCount));
       onClose();
     } catch (e) {
       applyError = toErrorMessage(e);
@@ -130,8 +140,17 @@
   }
 </script>
 
+{#if failure}
+  <OperationFailuresDialog
+    title={m.tagTools.resultTitle}
+    summary={failure.summary}
+    errors={failure.errors}
+    {onClose}
+  />
+{/if}
+
 <Modal
-  open
+  open={failure === null}
   {onClose}
   title={m.tagTools.title(targets.length)}
   dismissible={!isApplying}
