@@ -35,12 +35,12 @@ mod track_editor;
 mod tracks;
 
 // インポート関連
+pub use import::{
+    ImportCancel, PendingImport, cancel_import, cancel_pending_import, import_dropped_files,
+    import_files, import_folder, import_pending_folders, take_opened_files,
+};
 pub(crate) use import::{
     ImportRun, ImportTargets, ScannedImportFolder, copy_destination, import_and_notify,
-};
-pub use import::{
-    PendingImport, cancel_pending_import, import_dropped_files, import_files, import_folder,
-    import_pending_folders, take_opened_files,
 };
 
 // ライブラリフォルダ（インポートしたフォルダ）の一覧・削除・場所の付け替え・再スキャン・

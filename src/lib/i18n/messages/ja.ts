@@ -962,6 +962,19 @@ export const ja = {
     copying: (current: number, total: number) => `音楽フォルダへコピー中... (${current}/${total})`,
     scanning: 'スキャン中...',
     completed: 'インポート完了',
+    /** インポートの中止（次の曲の前で止める） */
+    cancel: '中止',
+    cancelling: '中止しています...',
+    continueInBackground: 'バックグラウンドで続ける',
+    cancelledTitle: 'インポートを中止しました',
+    cancelledHint:
+      'ここまでに取り込んだ曲は、ライブラリに残ります。もう一度インポートすると、続きから取り込みます。',
+    /** ダイアログを閉じている間に終わった時の通知 */
+    backgroundDone: (count: number) => `インポートが終わりました（${count}曲を取り込みました）`,
+    backgroundCancelled: (count: number) =>
+      `インポートを中止しました（${count}曲は取り込みました）`,
+    alreadyImporting:
+      'インポートの実行中です。終わってから（または中止してから）、もう一度インポートしてください',
     imported: 'インポート成功:',
     skipped: 'スキップ:',
     relinked: '移動したファイルの引き継ぎ:',

@@ -33,9 +33,11 @@ use crate::state::AppState;
 use crate::track_relink::MissingTrackIndex;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use uuid::Uuid;
@@ -146,6 +148,53 @@ impl PendingImport {
     fn take(&self) -> Option<PendingTargets> {
         self.0.lock().ok().and_then(|mut pending| pending.take())
     }
+}
+
+thread_local! {
+    /// このスレッドで実行している取り込みの、中止の印（中止できる取り込みを実行している間だけある）
+    static ACTIVE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// インポートダイアログから始めた取り込みの中止（Tauriの管理状態）
+///
+/// 中止の印は、取り込みを実行しているスレッドにだけ見せる（`begin`が返す`ImportCancelScope`がある間）。
+/// 取り込みの処理（`import_audio_files`など）は、ほかの操作（形式の変換の後の登録・削除した曲を戻す・
+/// 「このアプリで開く」・音楽フォルダの変更）も使う。それらは、利用者が「中止」を押しても止めない
+/// （押した時に、別のスレッドで動いているだけの処理を、途中で打ち切らない）。
+#[derive(Default)]
+pub struct ImportCancel(Arc<AtomicBool>);
+
+impl ImportCancel {
+    /// 中止できる取り込みを、今のスレッドで始める（前の中止の印は消す。返した値を破棄するまでの間、
+    /// このスレッドの取り込みの処理が、中止の印を確かめる）
+    fn begin(&self) -> ImportCancelScope {
+        self.0.store(false, Ordering::SeqCst);
+        ACTIVE_CANCEL.with_borrow_mut(|active| *active = Some(Arc::clone(&self.0)));
+        ImportCancelScope(())
+    }
+
+    /// 実行中の取り込みを、次の曲の前で止めさせる
+    fn request(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// 中止できる取り込みを実行している間、持っておく値（破棄すると、このスレッドから中止の印を外す）
+struct ImportCancelScope(());
+
+impl Drop for ImportCancelScope {
+    fn drop(&mut self) {
+        ACTIVE_CANCEL.with_borrow_mut(|active| *active = None);
+    }
+}
+
+/// 今のスレッドの取り込みが、中止を頼まれたか（中止できる取り込みでなければfalse）
+fn is_import_cancelled() -> bool {
+    ACTIVE_CANCEL.with_borrow(|active| {
+        active
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    })
 }
 
 /// フォルダを選ぶダイアログを開き、選んだフォルダの音楽ファイルをインポートする
@@ -276,6 +325,7 @@ pub async fn import_pending_folders(
                     })?,
             ),
         };
+        let cancel = app_handle.state::<ImportCancel>().begin();
         let outcome = run_import(
             &app_handle,
             &targets.files,
@@ -283,6 +333,7 @@ pub async fn import_pending_folders(
             duplicate_action,
             copy.as_ref(),
         );
+        drop(cancel);
         // 失敗した場合は手放す（画面も、預かったものはなくなったとして扱う）
         if matches!(
             outcome,
@@ -293,6 +344,18 @@ pub async fn import_pending_folders(
         outcome
     })
     .await
+}
+
+/// 実行中の取り込み（インポートダイアログから始めたもの）を中止する
+///
+/// 次の曲の前で止まる（読んでいる・コピーしている途中の曲は、終わらせる）。それまでに取り込んだ曲は
+/// 残り、結果の`cancelled`がtrueになる。参照して取り込んでいたフォルダは、ライブラリフォルダとして
+/// 記録しない（記録すると、次の再スキャンが残りを取り込み、中止にならない）。実行中でなければ、何もしない。
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_import(cancel: tauri::State<'_, ImportCancel>) -> AppResult<()> {
+    cancel.request();
+    Ok(())
 }
 
 /// 預かっているフォルダの取り込みをやめる（預かっていなければ、何もしない）
@@ -329,6 +392,8 @@ fn start_import(
             "インポートできる音楽ファイルがありません".to_string(),
         ));
     }
+    // ここから先の取り込みは、`cancel_import`で中止できる
+    let _cancel = app_handle.state::<ImportCancel>().begin();
     let state = app_handle.state::<AppState>();
     let copy = copy_destination(&state, app_handle)?;
     let folders = targets
@@ -781,6 +846,10 @@ fn import_scanned(
         )?);
     }
     for folder in folders {
+        // 中止した後のフォルダは、取り込まない
+        if result.cancelled {
+            break;
+        }
         let (folder_result, _) = import_scanned_folder(
             folder,
             duplicate_action,
@@ -844,6 +913,14 @@ fn import_with_copy(
         .map_err(|_| AppError::Validation("ファイル数が多すぎます".to_string()))?;
     let mut sources = Vec::with_capacity(to_copy.len());
     for (index, path) in (1..).zip(&to_copy) {
+        // コピーの前に中止した場合は、何もコピーしない（曲を読んだだけで、取り込んでいない）
+        if is_import_cancelled() {
+            result.cancelled = true;
+            return Ok(ImportRun::Imported(ImportReport {
+                result,
+                placed: HashMap::new(),
+            }));
+        }
         on_progress(ImportProgress {
             phase: ImportPhase::Reading,
             current: index,
@@ -895,10 +972,11 @@ fn import_with_copy(
         )?);
     }
 
-    // 4. コピーして登録する
+    // 4. コピーして登録する（3の途中で中止した場合は、コピーしない）
     let mut buffer = vec![0u8; COPY_BUFFER_SIZE];
+    let copies: &[PlannedCopy] = if result.cancelled { &[] } else { &plan.copies };
     let (copied, failure) =
-        copy_and_register(&plan.copies, &copy.folder, state, on_progress, &mut result)?;
+        copy_and_register(copies, &copy.folder, state, on_progress, &mut result)?;
     for planned in &copied {
         placed.insert(planned.source.clone(), planned.target.clone());
     }
@@ -950,6 +1028,11 @@ fn copy_and_register<'a>(
         //    ファイルの更新日時）
         let mut pending: Vec<(&PlannedCopy, bool, Track, ImportAction, Option<i64>)> = Vec::new();
         for planned in chunk {
+            // 中止を頼まれたら、次の曲はコピーしない（ここまでにコピーした曲は、登録する）
+            if is_import_cancelled() {
+                result.cancelled = true;
+                break;
+            }
             processed += 1;
             on_progress(ImportProgress {
                 phase: ImportPhase::Copying,
@@ -989,6 +1072,9 @@ fn copy_and_register<'a>(
             pending.push((planned, copied.lyrics_copied, track, action, modified_at));
         }
         if pending.is_empty() {
+            if result.cancelled {
+                break;
+            }
             continue;
         }
 
@@ -1039,6 +1125,9 @@ fn copy_and_register<'a>(
             processed,
             total
         );
+        if result.cancelled {
+            break;
+        }
     }
     Ok((registered, None))
 }
@@ -1103,6 +1192,9 @@ pub(super) fn import_scanned_folder(
     };
     let folder_id = match registration {
         FolderRegistration::Always => register()?,
+        // 中止した取り込みのフォルダは、記録しない（記録すると、次の再スキャンが残りを取り込む。
+        // 取り込んだ曲は、フォルダの外の曲として残り、もう一度取り込めば、続きから取り込む）
+        FolderRegistration::IfTracksFound if result.cancelled => None,
         // 記録に失敗してもインポート自体は成功しているため、結果は返す
         FolderRegistration::IfTracksFound if !audio_files.is_empty() => {
             register().unwrap_or_else(|e| {
@@ -1131,6 +1223,8 @@ pub(super) fn import_audio_files(
     let mut relinked_count = 0;
     let mut error_count = 0;
     let mut errors = Vec::new();
+    // 中止を頼まれて、途中でやめたか（`cancel_import`。中止できる取り込みの時だけ）
+    let mut cancelled = false;
 
     // バッチサイズ（一度にコミットするファイル数）
     const BATCH_SIZE: usize = 50;
@@ -1165,6 +1259,11 @@ pub(super) fn import_audio_files(
         let mut found_paths: Vec<String> = Vec::new();
 
         for file_path in chunk {
+            // 中止を頼まれたら、次のファイルは読まない（ここまでに読んだ曲は、下で登録する）
+            if is_import_cancelled() {
+                cancelled = true;
+                break;
+            }
             let file_path_str = file_path
                 .to_str()
                 .ok_or_else(|| AppError::Io("ファイルパスの変換に失敗しました".to_string()))?;
@@ -1208,6 +1307,9 @@ pub(super) fn import_audio_files(
         }
 
         if pending.is_empty() && found_paths.is_empty() {
+            if cancelled {
+                break;
+            }
             continue;
         }
 
@@ -1257,6 +1359,9 @@ pub(super) fn import_audio_files(
             processed_count,
             total_files
         );
+        if cancelled {
+            break;
+        }
     }
 
     // 同じパスのファイルが差し替わった可能性があるため、アルバムアートを読み直させる
@@ -1270,6 +1375,7 @@ pub(super) fn import_audio_files(
         relinked_count,
         error_count,
         errors,
+        cancelled,
         ..ImportResult::default()
     })
 }
@@ -2165,6 +2271,109 @@ mod tests {
             }
         );
         assert!(summary.free_bytes.is_some_and(|free| free > 0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 中止を頼むと、次の曲の前で止まる。読んだ曲は登録し、フォルダはライブラリフォルダとして記録しない
+    #[test]
+    fn test_cancelling_a_reference_import_keeps_what_was_read_and_skips_the_folder() {
+        let (dir, _) = fixture();
+        let state = test_state();
+        let cancel = ImportCancel::default();
+        let targets = ImportTargets::from_paths(std::slice::from_ref(&dir));
+
+        let scope = cancel.begin();
+        let result = import_targets(&state, &targets, DuplicateAction::Skip, &|event| {
+            // 1曲目を読み始めた時に、中止を頼む
+            if event.current == 1 {
+                cancel.request();
+            }
+        })
+        .unwrap();
+        drop(scope);
+
+        assert!(result.cancelled);
+        assert_eq!(result.imported_count, 1);
+        assert_eq!(track_paths(&state).len(), 1);
+        assert!(folder_paths(&state).is_empty());
+
+        // 中止できる取り込みの外では、中止の印を見ない（前の中止が、次の取り込みを止めない）
+        let again = import_targets(&state, &targets, DuplicateAction::Skip, &|_| {}).unwrap();
+        assert!(!again.cancelled);
+        assert_eq!((again.imported_count, again.skipped_count), (2, 1));
+        assert_eq!(folder_paths(&state), [dir.to_str().unwrap()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// コピーの途中で中止を頼むと、コピーした曲だけを登録して止まる
+    #[test]
+    fn test_cancelling_a_copy_import_keeps_the_copied_tracks() {
+        let (dir, [first, second, _album, _cover]) = fixture();
+        let state = test_state();
+        let copy = music_folder(&state, &dir);
+        let cancel = ImportCancel::default();
+        let folders: [ScannedImportFolder; 0] = [];
+
+        let scope = cancel.begin();
+        let ImportRun::Imported(report) = import_scanned(
+            &state,
+            &[first.clone(), second.clone()],
+            &folders,
+            DuplicateAction::Skip,
+            Some(&copy),
+            &|event| {
+                // 1曲目をコピーし始めた時に、中止を頼む
+                if event.phase == ImportPhase::Copying && event.current == 1 {
+                    cancel.request();
+                }
+            },
+        )
+        .unwrap() else {
+            panic!("取り込んでいない");
+        };
+        drop(scope);
+
+        assert!(report.result.cancelled);
+        assert_eq!(
+            (report.result.imported_count, report.result.copied_count),
+            (1, 1)
+        );
+        assert_eq!(track_paths(&state).len(), 1);
+        assert!(first.is_file() && second.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 曲を読んでいる間（コピーの前）に中止を頼むと、何もコピーしない
+    #[test]
+    fn test_cancelling_a_copy_import_while_reading_copies_nothing() {
+        let (dir, [first, second, _album, _cover]) = fixture();
+        let state = test_state();
+        let copy = music_folder(&state, &dir);
+        let cancel = ImportCancel::default();
+        let folders: [ScannedImportFolder; 0] = [];
+
+        let scope = cancel.begin();
+        let ImportRun::Imported(report) = import_scanned(
+            &state,
+            &[first, second],
+            &folders,
+            DuplicateAction::Skip,
+            Some(&copy),
+            &|event| {
+                if event.phase == ImportPhase::Reading && event.current == 1 {
+                    cancel.request();
+                }
+            },
+        )
+        .unwrap() else {
+            panic!("取り込んでいない");
+        };
+        drop(scope);
+
+        assert!(report.result.cancelled);
+        assert_eq!(report.result.imported_count, 0);
+        assert!(track_paths(&state).is_empty());
+        assert_eq!(std::fs::read_dir(&copy.folder).unwrap().count(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

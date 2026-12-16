@@ -912,6 +912,21 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   let organizeCancelled = false;
   /** 参照するかコピーするかを選ぶまで預かっている取り込み（Rustの`PendingImport`） */
   let pendingImport: MockImportTargets | null = null;
+  /**
+   * 中止できる取り込み（インポートダイアログから始めたもの）を実行中か、中止を頼まれたか
+   * （Rustの`ImportCancel`。音楽フォルダの変更など、ほかの取り込みは、中止の印を見ない）
+   */
+  let importCancel = { active: false, requested: false };
+  const isImportCancelled = () => importCancel.active && importCancel.requested;
+  /** 中止できる取り込みとして実行する（Rustの`ImportCancel::begin`） */
+  async function cancellableImport<T>(run: () => Promise<T>): Promise<T> {
+    importCancel = { active: true, requested: false };
+    try {
+      return await run();
+    } finally {
+      importCancel.active = false;
+    }
+  }
   /** 音楽フォルダへコピーした曲（コピー先 → 元のファイル。同じファイルをもう一度取り込んだかの判定に使う） */
   const copiedFrom = new Map<string, string>();
   // 書き出したファイルの場所（もう一度同じ場所へ書き出すと、同じ名前のファイルがあることになる）
@@ -1624,6 +1639,11 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     const result = emptyImportResult();
 
     for (const [index, fileName] of fileNames.entries()) {
+      // 中止を頼まれたら、次のファイルは読まない
+      if (isImportCancelled()) {
+        result.cancelled = true;
+        break;
+      }
       const filePath = `${folderPrefix(folder)}${fileName}`;
       if (skipRemoved && isRemovedPath(filePath)) {
         result.removedSkippedCount++;
@@ -1664,7 +1684,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     errors: [],
     copiedCount: 0,
     notCopied: [],
-    removedSkippedCount: 0
+    removedSkippedCount: 0,
+    cancelled: false
   });
 
   /**
@@ -1766,7 +1787,14 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
    * 取り込む曲を音楽フォルダへコピーする設定で、ライブラリフォルダの外のフォルダがあれば、取り込まずに
    * 預かる（コピーする曲がなければ、選ばせずに参照する）。
    */
-  async function startImport(
+  function startImport(
+    targets: MockImportTargets,
+    duplicateAction: DuplicateAction
+  ): Promise<ImportOutcome> {
+    return cancellableImport(() => startCancellableImport(targets, duplicateAction));
+  }
+
+  async function startCancellableImport(
     targets: MockImportTargets,
     duplicateAction: DuplicateAction
   ): Promise<ImportOutcome> {
@@ -1865,12 +1893,17 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
         mergeImportResult(result, await importAudioFiles(folder, fileNames, duplicateAction));
       }
       for (const folder of targets.folders) {
-        mergeImportResult(
-          result,
-          await importAudioFiles(folder, mockFileNames(IMPORT_FILE_COUNT), duplicateAction, true)
+        // 中止した後のフォルダは、取り込まない
+        if (result.cancelled) break;
+        const imported = await importAudioFiles(
+          folder,
+          mockFileNames(IMPORT_FILE_COUNT),
+          duplicateAction,
+          true
         );
-        // Rustと同じく、フォルダをライブラリフォルダとして記録する
-        registerLibraryFolder(folder);
+        mergeImportResult(result, imported);
+        // Rustと同じく、フォルダをライブラリフォルダとして記録する（中止したフォルダは、記録しない）
+        if (!imported.cancelled) registerLibraryFolder(folder);
       }
     } else {
       if (!musicFolder.exists) {
@@ -1899,6 +1932,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     result.copiedCount += other.copiedCount;
     result.notCopied.push(...other.notCopied);
     result.removedSkippedCount += other.removedSkippedCount;
+    result.cancelled ||= other.cancelled;
   }
 
   /**
@@ -1925,6 +1959,11 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       return false;
     });
     for (const [index, { folder, fileName }] of toCopy.entries()) {
+      // コピーの前に中止した場合は、何もコピーしない
+      if (isImportCancelled()) {
+        result.cancelled = true;
+        return { kind: 'imported', result };
+      }
       options.emit('importProgress', {
         phase: 'reading',
         current: index + 1,
@@ -1984,6 +2023,11 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       mergeImportResult(result, await importAudioFiles(folder, fileNames, duplicateAction));
     }
     for (const [index, { track, target }] of copies.entries()) {
+      // 中止を頼まれたら、次の曲はコピーしない（コピーした曲は残る）
+      if (isImportCancelled()) {
+        result.cancelled = true;
+        break;
+      }
       options.emit('importProgress', {
         phase: 'copying',
         current: index + 1,
@@ -2022,7 +2066,9 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       musicFolder = libraryFolders.find((folder) => folder.isMusicFolder) ?? null;
       if (!musicFolder) fail('NOT_FOUND', '音楽フォルダが設定されていません');
     }
-    const { outcome } = await runImport(targets, duplicateAction, musicFolder);
+    const { outcome } = await cancellableImport(() =>
+      runImport(targets, duplicateAction, musicFolder)
+    );
     // 預かり直す（その間に新しく預かったものは置き換えない）
     if (outcome.kind !== 'imported') pendingImport ??= targets;
     return outcome;
@@ -2820,6 +2866,11 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     importPendingFolders,
     cancelPendingImport: () => {
       pendingImport = null;
+      return null;
+    },
+    // 実行中の取り込みを、次の曲の前で止めさせる（実行中でなければ、何も起きない）
+    cancelImport: () => {
+      importCancel.requested = true;
       return null;
     },
     takeOpenedFiles: () => {

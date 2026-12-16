@@ -50,11 +50,17 @@
     return null;
   });
 
+  // ダイアログを開いたら（サイドバーのボタン・メニューから開き直した時を含む）、バックグラウンドで
+  // 続けている扱いをやめる（終わった時に、結果をダイアログに出す）
+  $effect(() => {
+    if (ui.isImportDialogOpen) importer.inBackground = false;
+  });
+
   // 成功したら、少し待ってからダイアログを閉じる（その間に次のインポートが始まったら、閉じない）。
-  // エラー・コピーしなかった曲がある場合は、読めるよう閉じない
+  // エラー・コピーしなかった曲がある場合と、中止した場合は、読めるよう閉じない
   $effect(() => {
     const result = importer.result;
-    if (!result || result.errorCount > 0 || result.notCopied.length > 0) return;
+    if (!result || result.errorCount > 0 || result.notCopied.length > 0 || result.cancelled) return;
     const timer = setTimeout(() => {
       if (importer.result === result) closeDialog();
     }, CLOSE_DELAY_MS);
@@ -90,8 +96,14 @@
 
   /**
    * ダイアログを閉じる（預かったフォルダがあれば、取り込みをやめる）
+   *
+   * インポート中は、インポートを続けたまま閉じる（終わったら、結果を通知で知らせる）。
    */
   function closeDialog() {
+    if (importer.isImporting) {
+      importer.continueInBackground();
+      return;
+    }
     ui.isImportDialogOpen = false;
     importer.reset();
     if (onClose) {
@@ -104,7 +116,6 @@
   open={ui.isImportDialogOpen}
   onClose={closeDialog}
   title={m.importDialog.title}
-  dismissible={!isImporting}
   class="max-w-xl"
 >
   {#if !importResult}
@@ -220,7 +231,9 @@
     {#if isImporting}
       <div class="mt-6">
         <p class="text-center text-text-secondary mb-2">
-          {#if importer.totalFiles === 0}
+          {#if importer.isCancelling}
+            {m.importDialog.cancelling}
+          {:else if importer.totalFiles === 0}
             {m.importDialog.scanning}
           {:else if importer.phase === 'copying'}
             {m.importDialog.copying(importer.processedFiles, importer.totalFiles)}
@@ -249,7 +262,12 @@
   {:else}
     <!-- インポート結果 -->
     <div class="text-center">
-      <h4 class="text-xl font-semibold text-secondary m-0 mb-6">{m.importDialog.completed}</h4>
+      {#if importResult.cancelled}
+        <h4 class="text-xl font-semibold text-warning m-0 mb-2">{m.importDialog.cancelledTitle}</h4>
+        <p class="text-sm text-text-secondary m-0 mb-6">{m.importDialog.cancelledHint}</p>
+      {:else}
+        <h4 class="text-xl font-semibold text-secondary m-0 mb-6">{m.importDialog.completed}</h4>
+      {/if}
       <div class="flex flex-col gap-3 mb-6">
         <div class="result-stat">
           <span class="text-text-secondary">{m.importDialog.imported}</span>
@@ -323,8 +341,22 @@
   {/if}
 
   {#snippet footer()}
-    {#if !importResult}
-      <button onclick={closeDialog} disabled={isImporting} class="btn-secondary">
+    {#if isImporting}
+      <!-- インポート中: 中止するか、続けたまま閉じる -->
+      {#if importer.canCancel}
+        <button
+          onclick={() => importer.cancel()}
+          disabled={importer.isCancelling}
+          class="btn-secondary mr-auto"
+        >
+          {m.importDialog.cancel}
+        </button>
+      {/if}
+      <button onclick={closeDialog} class="btn-primary" data-autofocus>
+        {m.importDialog.continueInBackground}
+      </button>
+    {:else if !importResult}
+      <button onclick={closeDialog} class="btn-secondary">
         {m.common.cancel}
       </button>
     {:else}
