@@ -39,6 +39,8 @@ pub struct ImportResult {
     /// フォルダの中にあったが、ライブラリから削除した曲のため、取り込まなかった数（設定の「ライブラリ」の
     /// 一覧から戻せる。ADR-141）
     pub removed_skipped_count: u32,
+    /// 利用者が途中で中止したか（`cancel_import`。それまでに取り込んだ曲は、残る）
+    pub cancelled: bool,
 }
 
 impl ImportResult {
@@ -52,6 +54,7 @@ impl ImportResult {
         self.copied_count += other.copied_count;
         self.not_copied.extend(other.not_copied);
         self.removed_skipped_count += other.removed_skipped_count;
+        self.cancelled |= other.cancelled;
     }
 }
 

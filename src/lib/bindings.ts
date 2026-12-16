@@ -69,6 +69,14 @@ export const commands = {
 	/**  預かっているフォルダの取り込みをやめる（預かっていなければ、何もしない） */
 	cancelPendingImport: () => __TAURI_INVOKE<null>("cancel_pending_import"),
 	/**
+	 *  実行中の取り込み（インポートダイアログから始めたもの）を中止する
+	 * 
+	 *  次の曲の前で止まる（読んでいる・コピーしている途中の曲は、終わらせる）。それまでに取り込んだ曲は
+	 *  残り、結果の`cancelled`がtrueになる。参照して取り込んでいたフォルダは、ライブラリフォルダとして
+	 *  記録しない（記録すると、次の再スキャンが残りを取り込み、中止にならない）。実行中でなければ、何もしない。
+	 */
+	cancelImport: () => __TAURI_INVOKE<null>("cancel_import"),
+	/**
 	 *  「このアプリで開く」などで開かれ、インポートが済んだ曲を受け取る（受け取った分は、手放す）
 	 * 
 	 *  フロントエンドは、起動した時と、`TracksOpened`が届いた時に呼び、受け取った曲を再生する。
@@ -1697,6 +1705,8 @@ export type ImportResult = {
 	 *  一覧から戻せる。ADR-141）
 	 */
 	removedSkippedCount: number,
+	/**  利用者が途中で中止したか（`cancel_import`。それまでに取り込んだ曲は、残る） */
+	cancelled: boolean,
 };
 
 /**  タグを保存した後に、音楽フォルダの曲を移し直した結果（ADR-071） */

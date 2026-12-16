@@ -903,6 +903,17 @@ export const en: Messages = {
     copying: (current, total) => `Copying to the music folder... (${current}/${total})`,
     scanning: 'Scanning...',
     completed: 'Import Complete',
+    cancel: 'Stop',
+    cancelling: 'Stopping...',
+    continueInBackground: 'Continue in Background',
+    cancelledTitle: 'Import Stopped',
+    cancelledHint:
+      'The songs imported so far stay in the library. Importing again continues with the rest.',
+    backgroundDone: (count) => `Import finished (${plural(count, 'song', 'songs')} imported)`,
+    backgroundCancelled: (count) =>
+      `Import stopped (${plural(count, 'song was', 'songs were')} imported)`,
+    alreadyImporting:
+      'An import is in progress. Wait for it to finish (or stop it) before importing again',
     imported: 'Imported:',
     skipped: 'Skipped:',
     relinked: 'Relinked moved files:',

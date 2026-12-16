@@ -18,6 +18,7 @@ vi.mock('#lib/bindings.js', () => ({
     importDroppedFiles: vi.fn(),
     importPendingFolders: vi.fn(),
     cancelPendingImport: vi.fn(async () => {}),
+    cancelImport: vi.fn(async () => null),
     setMusicFolder: vi.fn(),
     cancelMusicFolderChange: vi.fn(async () => null)
   },
@@ -44,7 +45,8 @@ const RESULT: ImportResult = {
   errors: [],
   copiedCount: 0,
   notCopied: [],
-  removedSkippedCount: 0
+  removedSkippedCount: 0,
+  cancelled: false
 };
 const IMPORTED: ImportOutcome = { kind: 'imported', result: RESULT };
 
@@ -246,6 +248,9 @@ describe('importer', () => {
 
     await importer.importDropped(['a.flac']);
     expect(commands.importDroppedFiles).not.toHaveBeenCalled();
+    // 黙って捨てずに、実行中であることを知らせる
+    expect(notifications.items.map((n) => n.type)).toEqual(['warning']);
+    expect(notifications.items[0].message).toContain('インポートの実行中');
     // 途中では、表示を消さない
     importer.reset();
     expect(importer.isImporting).toBe(true);
@@ -350,5 +355,104 @@ describe('importer', () => {
 
     finish(IMPORTED);
     await running;
+  });
+
+  /** 終わるのを待つインポートを始める（フォルダを選ぶインポート） */
+  function startPendingImport() {
+    let finish!: (outcome: ImportOutcome) => void;
+    vi.mocked(commands.importFolder).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const running = importer.importFolder();
+    return { running, finish };
+  }
+
+  it('インポートを中止すると、Rust側へ頼み、止まるまで中止中にする', async () => {
+    const { running, finish } = startPendingImport();
+    await flush();
+    expect(importer.canCancel).toBe(true);
+
+    await importer.cancel();
+    await importer.cancel();
+    expect(commands.cancelImport).toHaveBeenCalledTimes(1);
+    expect(importer.isCancelling).toBe(true);
+
+    finish({ kind: 'imported', result: { ...RESULT, cancelled: true } });
+    await running;
+    expect(importer.isCancelling).toBe(false);
+    expect(importer.canCancel).toBe(false);
+    expect(importer.result?.cancelled).toBe(true);
+    expect(ui.isImportDialogOpen).toBe(true);
+  });
+
+  it('音楽フォルダを選んだ時の読み込みは、中止できない', async () => {
+    let finish!: (change: null) => void;
+    vi.mocked(commands.setMusicFolder).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const running = importer.setMusicFolder('default');
+    await flush();
+
+    expect(importer.canCancel).toBe(false);
+    await importer.cancel();
+    expect(commands.cancelImport).not.toHaveBeenCalled();
+
+    finish(null);
+    await running;
+  });
+
+  it('ダイアログを閉じても続け、進み具合では開かず、終わったら通知で知らせる', async () => {
+    const { running, finish } = startPendingImport();
+    await flush();
+
+    importer.continueInBackground();
+    expect(ui.isImportDialogOpen).toBe(false);
+    expect(importer.isImporting).toBe(true);
+    for (const listener of listeners) {
+      listener(progressEvent(1, 4, 'a.flac'));
+    }
+    expect(ui.isImportDialogOpen).toBe(false);
+    expect(importer.processedFiles).toBe(1);
+
+    finish(IMPORTED);
+    await running;
+    expect(ui.isImportDialogOpen).toBe(false);
+    expect(importer.result).toBeNull();
+    expect(notifications.items.map((n) => [n.type, n.message])).toEqual([
+      ['info', 'インポートが終わりました（2曲を取り込みました）']
+    ]);
+  });
+
+  it('閉じている間に終わっても、読めなかったファイルがあれば、ダイアログを開いて結果を出す', async () => {
+    const { running, finish } = startPendingImport();
+    await flush();
+    importer.continueInBackground();
+
+    const result = { ...RESULT, errorCount: 1, errors: ['a.flac: 読めません'] };
+    finish({ kind: 'imported', result });
+    await running;
+
+    expect(ui.isImportDialogOpen).toBe(true);
+    expect(importer.result).toEqual(result);
+    expect(notifications.items).toEqual([]);
+  });
+
+  it('閉じている間に失敗したら、ダイアログを開いてエラーを出す', async () => {
+    vi.mocked(commands.importFolder).mockImplementation(async () => {
+      await flush();
+      throw new Error('読み取りに失敗しました');
+    });
+    const running = importer.importFolder();
+    await flush();
+    importer.continueInBackground();
+
+    await running;
+
+    expect(ui.isImportDialogOpen).toBe(true);
+    expect(importer.errorMessage).toContain('読み取りに失敗しました');
   });
 });

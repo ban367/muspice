@@ -2374,6 +2374,72 @@ describe('見つからない曲', () => {
   });
 });
 
+describe('インポートの中止', () => {
+  /** 取り込みの`steps`回目の待ちで、中止を頼むバックエンドに差し替える */
+  function cancelAfter(steps: number) {
+    let count = 0;
+    backend = createMockBackend({
+      emit: (event, payload) => events.push({ event: MOCK_EVENT_NAMES[event], payload }),
+      sleep: async () => {
+        count += 1;
+        if (count === steps) await commands.cancelImport();
+      }
+    });
+    mockIPC((cmd, payload) => backend.invoke(cmd, payload as Record<string, unknown>));
+  }
+
+  const tracksIn = async (prefix: string) =>
+    (await commands.getAllTracks()).filter((track) => track.filePath.startsWith(prefix));
+
+  it('参照の取り込みを中止すると、読んだ曲だけを残し、フォルダを記録しない', async () => {
+    cancelAfter(2);
+    await referenceImports();
+
+    const outcome = await importFolder('/Volumes/Backup/Album');
+
+    expect(outcome).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 2, cancelled: true }
+    });
+    expect(await tracksIn('/Volumes/Backup/Album/')).toHaveLength(2);
+    const folders = (await commands.getLibraryFolders()).folders.map((folder) => folder.path);
+    expect(folders).not.toContain('/Volumes/Backup/Album');
+
+    // 中止の後の取り込みは、止まらずに、続きから取り込む
+    const again = await importFolder('/Volumes/Backup/Album');
+    expect(again).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 4, skippedCount: 2, cancelled: false }
+    });
+  });
+
+  it('コピーの取り込みを中止すると、コピーした曲だけを残す', async () => {
+    // ファイルを選ぶ取り込み（2曲）: 読む待ち2回の後の、コピーの1曲目の待ちで中止する
+    cancelAfter(3);
+    backend.markMusicFolder('/Users/demo/Music');
+
+    const outcome = await commands.importFiles('Skip');
+
+    expect(outcome).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 1, copiedCount: 1, cancelled: true }
+    });
+    expect(await tracksIn('/Users/demo/Music/Mock Importer/')).toHaveLength(1);
+  });
+
+  it('実行中でなければ、中止を頼んでも何も起きず、次の取り込みも止めない', async () => {
+    await referenceImports();
+    await commands.cancelImport();
+
+    const outcome = await importFolder('/Volumes/Backup/Album');
+
+    expect(outcome).toMatchObject({
+      kind: 'imported',
+      result: { importedCount: 6, cancelled: false }
+    });
+  });
+});
+
 describe('ライブラリから削除した曲', () => {
   beforeEach(referenceImports);
 

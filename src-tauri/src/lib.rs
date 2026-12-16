@@ -59,7 +59,7 @@ mod vorbis_tag;
 
 use commands::{
     add_library_folder_exclusion, add_tracks_to_playlist, apply_metadata_changes,
-    can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize,
+    can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize, cancel_import,
     cancel_library_folder_relocation, cancel_library_restore, cancel_loudness_scan,
     cancel_music_folder_change, cancel_pending_import, confirm_music_folder_change, convert_tracks,
     count_smart_playlist_tracks, create_playlist, create_playlist_folder,
@@ -122,6 +122,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             import_dropped_files,
             import_pending_folders,
             cancel_pending_import,
+            cancel_import,
             take_opened_files,
             take_startup_notices,
             log_frontend_message,
@@ -575,6 +576,7 @@ pub fn run() {
             // 起動と一緒に開かれたファイル（ここまでの間に届いた分・起動時の引数）は、ここで開く
             app.manage(dropped_files::DroppedFiles::default());
             app.manage(commands::PendingImport::default());
+            app.manage(commands::ImportCancel::default());
             app.manage(opened_files::OpenedFilesState::default());
             opened_files::open_startup_paths(app.handle());
 
