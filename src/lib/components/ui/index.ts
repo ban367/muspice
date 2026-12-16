@@ -6,6 +6,7 @@ export { default as MenuRadioGroup } from './MenuRadioGroup.svelte';
 export { default as MenuRadioItem } from './MenuRadioItem.svelte';
 export { default as MenuSeparator } from './MenuSeparator.svelte';
 export { default as MenuSub } from './MenuSub.svelte';
+export { default as DiscardConfirm } from './DiscardConfirm.svelte';
 export { default as Modal } from './Modal.svelte';
 export { default as PlaylistSubmenu } from './PlaylistSubmenu.svelte';
 export { default as Popover } from './Popover.svelte';

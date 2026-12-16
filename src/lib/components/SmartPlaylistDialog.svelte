@@ -165,6 +165,7 @@
   {onClose}
   title={target ? m.smartPlaylist.editTitle : m.smartPlaylist.newTitle}
   dismissible={!isSaving}
+  guardInput
   class="max-w-3xl"
 >
   <form

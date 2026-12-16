@@ -225,6 +225,7 @@
   {onClose}
   title={m.fileOrganize.title(trackIds.length)}
   dismissible={!isApplying}
+  guardInput
   class="max-w-4xl"
   bodyClass="p-6 overflow-y-auto flex-1 [overflow-anchor:none]"
 >

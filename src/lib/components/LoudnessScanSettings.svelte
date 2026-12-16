@@ -16,7 +16,13 @@
 
   async function handleStart() {
     if (loudnessScan.isRunning || !pendingCount) return;
-    if (!(await confirmDestructive(m.loudnessScan.confirmMissing(pendingCount)))) return;
+    if (
+      !(await confirmDestructive(
+        m.loudnessScan.confirmMissing(pendingCount),
+        m.loudnessScan.confirmMissingOk
+      ))
+    )
+      return;
     await loudnessScan.start(null);
   }
 </script>

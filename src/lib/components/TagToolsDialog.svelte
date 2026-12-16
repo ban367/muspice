@@ -154,6 +154,7 @@
   {onClose}
   title={m.tagTools.title(targets.length)}
   dismissible={!isApplying}
+  guardInput
   class="max-w-3xl"
 >
   <Tabs bind:value={activeTool} tabs={toolItems} disabled={isApplying}>

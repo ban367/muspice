@@ -88,7 +88,7 @@
     const { id, name } = playlist;
     onClose();
 
-    if (await confirmDestructive(m.contextMenu.confirmDeletePlaylist(name))) {
+    if (await confirmDestructive(m.contextMenu.confirmDeletePlaylist(name), m.common.delete)) {
       deletePlaylistMutation.mutate(id);
     }
   }
