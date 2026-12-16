@@ -939,6 +939,13 @@ includesSettings: boolean } |
 	 *  入っていないトラックは飛ばし、外したトラック数を返す。
 	 */
 	removeTracksFromPlaylist: (playlistId: string, trackIds: string[]) => __TAURI_INVOKE<number>("remove_tracks_from_playlist", { playlistId, trackIds }),
+	/**
+	 *  外した曲を、プレイリストの元の位置へ戻す（「元に戻す」）
+	 * 
+	 *  `tracks`は、外す前の位置と追加日時。すでに入っている曲と、ライブラリにもうない曲は飛ばし、
+	 *  戻した曲数を返す。
+	 */
+	restorePlaylistTracks: (playlistId: string, tracks: PlaylistTrack[]) => __TAURI_INVOKE<number>("restore_playlist_tracks", { playlistId, tracks }),
 	/**  プレイリスト内のトラックを並び替え */
 	reorderPlaylistTracks: (playlistId: string, trackIds: string[]) => __TAURI_INVOKE<null>("reorder_playlist_tracks", { playlistId, trackIds }),
 	/**

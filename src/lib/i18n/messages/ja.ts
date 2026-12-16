@@ -13,6 +13,7 @@ export const ja = {
     ok: 'OK',
     cancel: 'キャンセル',
     close: '閉じる',
+    undo: '元に戻す',
     /** 入力した内容を破棄して閉じるかの確認（`DiscardConfirm`） */
     discardConfirm: '入力した内容を破棄して、閉じますか？',
     keepEditing: '編集に戻る',
@@ -155,6 +156,7 @@ export const ja = {
     reshuffleSmartPlaylists: '曲の選び直し',
     addTrackToPlaylist: 'トラックの追加',
     removeTrackFromPlaylist: 'トラックの削除',
+    restorePlaylistTracks: 'トラックを元に戻す操作',
     updatePlaylistInfo: 'プレイリストの情報の変更',
     movePlaylist: 'プレイリストの移動',
     fetchPlaylistFolders: 'フォルダの取得',
@@ -215,6 +217,7 @@ export const ja = {
     tracksAddedToPlaylist: (count: number) => `${count}曲をプレイリストに追加しました`,
     tracksAlreadyInPlaylist: 'すでにプレイリストに入っています',
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
+    tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
     playlistCreatedWithTracks: (name: string, count: number) =>
       `プレイリスト「${name}」を作成しました（${count}曲）`,
     playlistInfoUpdated: 'プレイリストの情報を変更しました',
