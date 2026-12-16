@@ -72,7 +72,7 @@
     const { id, name } = smartPlaylist;
     onClose();
 
-    if (await confirmDestructive(m.smartPlaylist.confirmDelete(name))) {
+    if (await confirmDestructive(m.smartPlaylist.confirmDelete(name), m.common.delete)) {
       deleteMutation.mutate(id);
     }
   }

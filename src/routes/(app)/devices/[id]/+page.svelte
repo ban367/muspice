@@ -16,7 +16,7 @@
   import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { sortPlaylistItems } from '#lib/utils/playlistTree.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
-  import { showSuccess } from '#lib/stores/error.svelte.js';
+  import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
   import type {
     PlaylistFormat,
     SyncDevice,
@@ -86,6 +86,18 @@
       },
       { onSuccess: () => showSuccess(m.devices.layoutApplied) }
     );
+  }
+
+  /**
+   * 同期の確認を開く（書式を書き換えたまま適用していない間は、開かずに知らせる。入力した書式でなく、
+   * 保存済みの書式で同期してしまうため）
+   */
+  function openSyncDialog() {
+    if (isTemplateChanged) {
+      showWarning(m.devices.layoutNotApplied);
+      return;
+    }
+    isSyncDialogOpen = true;
   }
 
   function togglePlaylist(current: SyncDevice, playlistId: string, selected: boolean) {
@@ -164,7 +176,7 @@
         <button
           type="button"
           class="btn-sync"
-          onclick={() => (isSyncDialogOpen = true)}
+          onclick={openSyncDialog}
           disabled={!device.connected || !hasSource}
           title={device.connected && !hasSource ? m.devices.noSource : undefined}
         >

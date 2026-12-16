@@ -364,6 +364,12 @@ src-tauri/src/
   - 表示状態は呼び出し側が持ち、閉じる操作で呼ばれる`onClose`で`open`をfalseにする。処理中は`dismissible={false}`で閉じさせない
   - 最大幅は`class`（例: `max-w-md`）で指定する。最初にフォーカスする要素には`data-autofocus`を付ける
 - `window.confirm` / `window.prompt` / `window.alert`は使わない（ESLintで禁止）。確認は`#lib/utils/dialog`の`confirmDestructive`、テキスト入力は`promptText`を`await`する。操作の結果は、ほかの通知と同じくトースト（`#lib/stores/error.svelte`の`showSuccess`・失敗を含む時は`showWarning`）で出す
+  - `confirmDestructive`の実行するボタンの文言（`okLabel`）は、必ず渡す（「削除」「解析する」など、操作の名前。省略できると、削除でない操作の確認に「削除」と出る。#538）
+- 軽くて、すぐに戻せる操作（プレイリストから曲を外す）は、確かめずに行い、結果の通知に「元に戻す」を付ける（ADR-145）。`showSuccess`の2つ目の引数に、操作（`{ label, run }`）を渡す。操作の付いた通知は8秒で消える（付かない通知は5秒）。戻すのに必要な値（外す前の位置など）は、操作を行う前に控えて、`run`に持たせる
+- 入力した内容を、確かめずに捨てない（ADR-144）
+  - 入力の多いダイアログは、`Modal`に`guardInput`を付ける。中の入力欄を書き換えた後（`input`・`change`を受け取った後）は、Escキー・背景クリックで閉じる前に、破棄するかを確かめる（`DiscardConfirm`を重ねて出す）。×ボタンと「キャンセル」は、そのまま閉じる。オートプレイリストの条件・タグの一括ツール・ファイルの整理で使う
+  - 別のウィンドウの画面（曲の情報の編集画面・設定）は、変えた内容がある時に、「キャンセル」・Escキーで閉じる前に`DiscardConfirm`（`fullscreen`）で確かめる。OSの確認のダイアログは使わない（編集画面のウィンドウに、その権限を足さないため）
+  - Escキーを自分で受け取る所は、日本語入力の変換中（`event.isComposing`。立たないWebViewのために`keyCode === 229`も見る）のキーを無視する（変換を取り消すEscで、画面を閉じない）
   - `confirm`はdialogプラグインにより非同期化されており、同期的に呼ぶと常にtrue扱いになる
   - `prompt`はmacOSのWebView（wry）が実装しておらず、常にnullを返す
 - コンテキストメニューからダイアログを開く場合は、使う値を取り出してからメニューを閉じ、その後で`await`する（ダイアログの操作でメニューのコンポーネントが破棄され、`await`後にpropsを読むと失敗するため）

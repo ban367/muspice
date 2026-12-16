@@ -78,7 +78,9 @@
   async function handleDeletePlaylist() {
     if (!selectedPlaylist) return;
 
-    if (!(await confirmDestructive(m.playlists.confirmDelete(selectedPlaylist.name)))) {
+    if (
+      !(await confirmDestructive(m.playlists.confirmDelete(selectedPlaylist.name), m.common.delete))
+    ) {
       return;
     }
 
@@ -95,11 +97,12 @@
    */
   function handleRemoveTracks(tracks: Track[]) {
     if (!selectedPlaylist || tracks.length === 0) return;
+    // 外す前の位置と追加日時を渡す（通知の「元に戻す」で、元の位置へ戻すため）
+    const removedIds = setOf(tracks.map((track) => track.id));
+    const entries = selectedPlaylist.tracks.filter((entry) => removedIds.has(entry.trackId));
+    if (entries.length === 0) return;
     // 失敗はミューテーション内でトースト通知される
-    removeTracksMutation.mutate({
-      playlistId: selectedPlaylist.id,
-      trackIds: tracks.map((track) => track.id)
-    });
+    removeTracksMutation.mutate({ playlistId: selectedPlaylist.id, entries });
   }
 
   /**

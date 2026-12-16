@@ -72,7 +72,13 @@
 
   async function handleDelete() {
     if (!smartPlaylist) return;
-    if (!(await confirmDestructive(m.smartPlaylist.confirmDelete(smartPlaylist.name)))) return;
+    if (
+      !(await confirmDestructive(
+        m.smartPlaylist.confirmDelete(smartPlaylist.name),
+        m.common.delete
+      ))
+    )
+      return;
 
     try {
       await deleteMutation.mutateAsync(smartPlaylist.id);

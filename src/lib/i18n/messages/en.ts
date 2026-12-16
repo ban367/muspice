@@ -14,6 +14,10 @@ export const en: Messages = {
     ok: 'OK',
     cancel: 'Cancel',
     close: 'Close',
+    undo: 'Undo',
+    discardConfirm: 'Discard what you entered and close?',
+    keepEditing: 'Keep Editing',
+    discardAndClose: 'Discard and Close',
     delete: 'Delete',
     deleting: 'Deleting...',
     save: 'Save',
@@ -140,6 +144,7 @@ export const en: Messages = {
     createPlaylist: 'Creating the playlist',
     addTrackToPlaylist: 'Adding the track',
     removeTrackFromPlaylist: 'Removing the track',
+    restorePlaylistTracks: 'Putting the tracks back',
     updatePlaylistInfo: 'Updating the playlist',
     movePlaylist: 'Moving the playlist',
     fetchPlaylistFolders: 'Loading folders',
@@ -200,6 +205,8 @@ export const en: Messages = {
     tracksAlreadyInPlaylist: 'Already in the playlist',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
+    tracksRestoredToPlaylist: (count) =>
+      `Put ${plural(count, 'track', 'tracks')} back in the playlist`,
     playlistCreatedWithTracks: (name, count) =>
       `Created the playlist "${name}" (${plural(count, 'track', 'tracks')})`,
     playlistInfoUpdated: 'Playlist updated',
@@ -502,6 +509,7 @@ export const en: Messages = {
     nextTrack: 'Next Song (⌘])',
     position: (current, count) => `${current} / ${count}`,
     moveFailed: 'Moving to another song',
+    cannotMove: 'There is no song to move to in that direction (the rest cannot be edited)',
     loadingTracks: 'Loading songs...',
     noTracks: 'The songs to edit were not found. They may have been removed from the library',
     bulkHint:
@@ -641,6 +649,7 @@ export const en: Messages = {
     startMissing: 'Analyze tracks without tags',
     confirmMissing: (count) =>
       `The loudness of ${plural(count, 'track', 'tracks')} will be analyzed and written to the tags in the music files. The files will be modified. Continue?`,
+    confirmMissingOk: 'Analyze',
     dialogTitle: (count) => `Analyze Loudness (${plural(count, 'track', 'tracks')})`,
     dialogDescription:
       'Analyzes the selected tracks again and writes the result to the tags in the files (ReplayGain). Album loudness is calculated from all tracks of the album in the library and written to all of them (the other tracks of the album are read too).',
@@ -1655,6 +1664,8 @@ export const en: Messages = {
       'After you change it, the next sync renames the copied tracks (without copying them again).',
     applyLayout: 'Apply Layout',
     layoutApplied: 'Changed the layout. The next sync renames the tracks on the device',
+    layoutNotApplied:
+      'The layout you typed has not been applied. Apply it, or restore the current layout, before syncing',
     /** What to sync (one or the other. ADR-135) */
     syncAll: 'All tracks in the library',
     syncAllHint: 'All playlists and auto playlists are written too.',

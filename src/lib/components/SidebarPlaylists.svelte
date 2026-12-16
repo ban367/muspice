@@ -160,7 +160,7 @@
 
   async function handleDeleteFolder(folder: PlaylistFolder) {
     folderMenu = null;
-    if (await confirmDestructive(m.sidebar.confirmDeleteFolder(folder.name))) {
+    if (await confirmDestructive(m.sidebar.confirmDeleteFolder(folder.name), m.common.delete)) {
       deleteFolderMutation.mutate(folder.id);
     }
   }
