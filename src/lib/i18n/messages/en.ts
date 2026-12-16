@@ -1472,6 +1472,12 @@ export const en: Messages = {
       `Removed ${plural(count, 'missing track', 'missing tracks')} from the library`,
     rescanned: (changes) =>
       changes.length > 0 ? `Rescanned (${changes.join(', ')})` : 'Rescanned (no changes)',
+    cancelRescan: 'Stop',
+    cancellingRescan: 'Stopping...',
+    rescanCancelled: (changes) =>
+      changes.length > 0
+        ? `Rescan stopped (${changes.join(', ')}). The rest is loaded on the next rescan`
+        : 'Rescan stopped. The rest is loaded on the next rescan',
     added: (count) => `${count} added`,
     updated: (count) => `${count} updated`,
     relinked: (count) => `${count} moved`,

@@ -147,6 +147,9 @@ pub struct RescanResult {
     pub errors: Vec<String>,
     /// 音楽ファイルが1件も見つからなかったため、見つからない曲にしなかった
     pub missing_skipped: bool,
+    /// 利用者が途中で中止したか（`cancel_library_rescan`。それまでに読み込んだ分は残り、残りは次の
+    /// 再スキャンで読み込む）
+    pub cancelled: bool,
 }
 
 /// 記録しているライブラリフォルダ（DBの行）

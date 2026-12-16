@@ -2092,9 +2092,20 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
    * 再スキャンの進み具合を送る（実装は、追加・変更のあったファイルを読むたびに送る。モックは、
    * フォルダの最初の数曲を読んだことにして、進捗の表示を確かめられるようにする）
    */
-  async function sendRescanProgress(folder: string): Promise<void> {
+  /**
+   * 中止できる再スキャン（設定の画面から始めたもの）を実行中か、中止を頼まれたか
+   * （Rustの`RescanCancel`。場所の付け替えなど、ほかの再スキャンは、中止の印を見ない）
+   */
+  let rescanCancel = { active: false, requested: false };
+
+  /**
+   * 再スキャンの進み具合を送る
+   * @returns 中止を頼まれて、途中でやめたか（中止できる再スキャンの時だけ）
+   */
+  async function sendRescanProgress(folder: string): Promise<boolean> {
     const files = tracksUnder(folder).slice(0, RESCAN_PROGRESS_STEPS);
     for (const [index, track] of files.entries()) {
+      if (rescanCancel.active && rescanCancel.requested) return true;
       options.emit('libraryScanProgress', {
         current: index + 1,
         total: files.length,
@@ -2102,6 +2113,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       });
       await sleep(IMPORT_STEP_MS);
     }
+    return false;
   }
 
   /**
@@ -2530,7 +2542,8 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     restoredCount: 0,
     errorCount: 0,
     errors: [],
-    missingSkipped: false
+    missingSkipped: false,
+    cancelled: false
   });
 
   function findLibraryFolder(folderId: string) {
@@ -4089,9 +4102,22 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
           `フォルダが見つかりません: ${folder.path}（外付けドライブなどが接続されているか確認してください）`
         );
       }
-      await sendRescanProgress(folder.path);
+      // 設定の画面から始めた再スキャンは、中止できる（中止した時は、スキャンの日時を記録しない）
+      rescanCancel = { active: true, requested: false };
+      try {
+        if (await sendRescanProgress(folder.path)) {
+          return { ...unchangedRescanResult(), cancelled: true };
+        }
+      } finally {
+        rescanCancel.active = false;
+      }
       folder.lastScannedAt = now();
       return unchangedRescanResult();
+    },
+    // 実行中の再スキャンを、次のファイルの前で止めさせる（実行中でなければ、何も起きない）
+    cancelLibraryRescan: () => {
+      rescanCancel.requested = true;
+      return null;
     },
     // 実ファイルを読み直す代わりに、全トラックを更新済みとして扱う
     refreshLibraryMetadata: () => ({

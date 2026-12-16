@@ -18,6 +18,7 @@
   import { queryKeys } from '#lib/queries/keys.js';
   import {
     cancelLibraryFolderRelocation,
+    cancelLibraryRescan,
     useLibraryFoldersQuery,
     usePlanLibraryFolderRelocationMutation,
     useRelocateLibraryFolderMutation,
@@ -67,6 +68,10 @@
   let scanningFolderId = $state<string | null>(null);
   let scanProgress = $state<{ current: number; total: number; currentFile: string } | null>(null);
   const isScanning = $derived(scanningFolderId !== null);
+  /** 実行中の再スキャンを、中止できるか（「再スキャン」「すべて再スキャン」「確かめる」で始めたもの） */
+  let canCancelScan = $state(false);
+  /** 中止を頼んでから、止まるまでの間 */
+  let isCancellingScan = $state(false);
   /** 再スキャンの進み具合の文（読み込まないフォルダの一覧でも出す） */
   const scanStatus = $derived(
     !isScanning
@@ -137,7 +142,11 @@
    */
   async function rescan(targets: LibraryFolder[], includeOutside = false) {
     const results: { path: string; result: RescanResult }[] = [];
+    canCancelScan = true;
+    isCancellingScan = false;
     for (const folder of targets) {
+      // 中止を頼まれた後のフォルダは、再スキャンしない
+      if (isCancellingScan) break;
       scanningFolderId = folder.id;
       scanProgress = null;
       try {
@@ -146,7 +155,11 @@
         // 失敗はミューテーション内でトースト通知済み。残りのフォルダは続ける
       }
     }
-    if (includeOutside && (foldersQuery.data?.unregisteredTrackCount ?? 0) > 0) {
+    if (
+      includeOutside &&
+      !isCancellingScan &&
+      (foldersQuery.data?.unregisteredTrackCount ?? 0) > 0
+    ) {
       scanningFolderId = OUTSIDE_SCAN_ID;
       scanProgress = null;
       try {
@@ -155,17 +168,40 @@
         // 失敗はミューテーション内でトースト通知済み
       }
     }
+    const cancelled = isCancellingScan;
     scanningFolderId = null;
     scanProgress = null;
-    notifyRescanResults(results);
+    canCancelScan = false;
+    isCancellingScan = false;
+    notifyRescanResults(results, cancelled);
   }
 
-  /** 再スキャンの結果をまとめて通知する */
-  function notifyRescanResults(results: { path: string; result: RescanResult }[]) {
-    if (results.length === 0) return;
+  /** 実行中の再スキャンを中止する（次のファイルの前で止まる。残りのフォルダも再スキャンしない） */
+  async function cancelScan() {
+    if (!canCancelScan || isCancellingScan) return;
+    isCancellingScan = true;
+    try {
+      await cancelLibraryRescan();
+    } catch {
+      // 失敗はトースト通知済み（中止できなかったため、再スキャンを続ける）
+      isCancellingScan = false;
+    }
+  }
+
+  /**
+   * 再スキャンの結果をまとめて通知する
+   * @param cancelled - 利用者が中止したか（フォルダの間で止めた場合は、結果には出ない）
+   */
+  function notifyRescanResults(
+    results: { path: string; result: RescanResult }[],
+    cancelled = false
+  ) {
+    if (results.length === 0 && !cancelled) return;
 
     const totals = sumRescanResults(results);
-    showSuccess(describeRescan(totals));
+    totals.cancelled ||= cancelled;
+    if (totals.cancelled) showWarning(describeRescan(totals));
+    else showSuccess(describeRescan(totals));
     if (totals.errorCount > 0) {
       showWarning(m.libraryFolders.readErrors(totals.errorCount));
     }
@@ -303,7 +339,21 @@
   </div>
 
   {#if scanStatus}
-    <p class="scan-progress" role="status">{scanStatus}</p>
+    <div class="scan-progress-row">
+      <p class="scan-progress" role="status">
+        {isCancellingScan ? m.libraryFolders.cancellingRescan : scanStatus}
+      </p>
+      {#if canCancelScan}
+        <button
+          type="button"
+          class="btn-secondary text-xs shrink-0"
+          onclick={cancelScan}
+          disabled={isCancellingScan}
+        >
+          {m.libraryFolders.cancelRescan}
+        </button>
+      {/if}
+    </div>
   {/if}
 
   {#if foldersQuery.isPending}
@@ -571,8 +621,13 @@
     @apply flex items-start justify-between gap-4 mb-4;
   }
 
+  /* 再スキャンの進み具合と、中止のボタン */
+  .scan-progress-row {
+    @apply flex items-center justify-between gap-3 mb-3;
+  }
+
   .scan-progress {
-    @apply text-xs text-text-secondary mb-3 m-0 truncate;
+    @apply text-xs text-text-secondary m-0 truncate min-w-0;
   }
 
   .empty-message {

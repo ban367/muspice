@@ -2440,6 +2440,43 @@ describe('インポートの中止', () => {
   });
 });
 
+describe('再スキャンの中止', () => {
+  it('中止すると、結果に出し、スキャンの日時を記録しない。次の再スキャンは止めない', async () => {
+    let count = 0;
+    backend = createMockBackend({
+      emit: (event, payload) => events.push({ event: MOCK_EVENT_NAMES[event], payload }),
+      sleep: async () => {
+        count += 1;
+        if (count === 1) await commands.cancelLibraryRescan();
+      }
+    });
+    mockIPC((cmd, payload) => backend.invoke(cmd, payload as Record<string, unknown>));
+    const folder = (await commands.getLibraryFolders()).folders.find(
+      (f) => f.path === '/Users/demo/Music'
+    );
+    if (!folder) throw new Error('fixture folder not found');
+
+    const stopped = await commands.rescanLibraryFolder(folder.id);
+
+    expect(stopped.cancelled).toBe(true);
+    const after = (await commands.getLibraryFolders()).folders.find((f) => f.id === folder.id);
+    expect(after?.lastScannedAt).toBe(folder.lastScannedAt);
+
+    const again = await commands.rescanLibraryFolder(folder.id);
+    expect(again.cancelled).toBe(false);
+  });
+
+  it('実行中でなければ、中止を頼んでも、次の再スキャンを止めない', async () => {
+    await commands.cancelLibraryRescan();
+    const folder = (await commands.getLibraryFolders()).folders.find(
+      (f) => f.path === '/Users/demo/Music'
+    );
+    if (!folder) throw new Error('fixture folder not found');
+
+    expect((await commands.rescanLibraryFolder(folder.id)).cancelled).toBe(false);
+  });
+});
+
 describe('ライブラリから削除した曲', () => {
   beforeEach(referenceImports);
 

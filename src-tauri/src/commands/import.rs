@@ -13,6 +13,7 @@
 //! コピーするかを画面に選ばせる（`ImportOutcome::ChooseFolderMode` → `import_pending_folders`）。
 
 use super::{file_dialog, pick_folder, run_blocking};
+use crate::cancel_scope::{CancelFlag, CancelScope};
 use crate::error::{AppError, AppResult};
 use crate::events::{ImportPhase, ImportProgress, LibraryChanged};
 use crate::file_organize::Template;
@@ -33,11 +34,9 @@ use crate::state::AppState;
 use crate::track_relink::MissingTrackIndex;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use uuid::Uuid;
@@ -150,51 +149,29 @@ impl PendingImport {
     }
 }
 
-thread_local! {
-    /// このスレッドで実行している取り込みの、中止の印（中止できる取り込みを実行している間だけある）
-    static ACTIVE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
-}
-
 /// インポートダイアログから始めた取り込みの中止（Tauriの管理状態）
 ///
-/// 中止の印は、取り込みを実行しているスレッドにだけ見せる（`begin`が返す`ImportCancelScope`がある間）。
-/// 取り込みの処理（`import_audio_files`など）は、ほかの操作（形式の変換の後の登録・削除した曲を戻す・
-/// 「このアプリで開く」・音楽フォルダの変更）も使う。それらは、利用者が「中止」を押しても止めない
-/// （押した時に、別のスレッドで動いているだけの処理を、途中で打ち切らない）。
+/// 中止の印は、取り込みを実行しているスレッドにだけ見せる（`cancel_scope`）。取り込みの処理
+/// （`import_audio_files`など）は、ほかの操作（形式の変換の後の登録・削除した曲を戻す・「このアプリで
+/// 開く」・音楽フォルダの変更）も使う。それらは、利用者が「中止」を押しても止めない。
 #[derive(Default)]
-pub struct ImportCancel(Arc<AtomicBool>);
+pub struct ImportCancel(CancelFlag);
 
 impl ImportCancel {
-    /// 中止できる取り込みを、今のスレッドで始める（前の中止の印は消す。返した値を破棄するまでの間、
-    /// このスレッドの取り込みの処理が、中止の印を確かめる）
-    fn begin(&self) -> ImportCancelScope {
-        self.0.store(false, Ordering::SeqCst);
-        ACTIVE_CANCEL.with_borrow_mut(|active| *active = Some(Arc::clone(&self.0)));
-        ImportCancelScope(())
+    /// 中止できる取り込みを、今のスレッドで始める（返した値を破棄するまでの間、中止できる）
+    fn begin(&self) -> CancelScope {
+        self.0.begin()
     }
 
     /// 実行中の取り込みを、次の曲の前で止めさせる
     fn request(&self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-}
-
-/// 中止できる取り込みを実行している間、持っておく値（破棄すると、このスレッドから中止の印を外す）
-struct ImportCancelScope(());
-
-impl Drop for ImportCancelScope {
-    fn drop(&mut self) {
-        ACTIVE_CANCEL.with_borrow_mut(|active| *active = None);
+        self.0.request();
     }
 }
 
 /// 今のスレッドの取り込みが、中止を頼まれたか（中止できる取り込みでなければfalse）
 fn is_import_cancelled() -> bool {
-    ACTIVE_CANCEL.with_borrow(|active| {
-        active
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::SeqCst))
-    })
+    crate::cancel_scope::is_cancelled()
 }
 
 /// フォルダを選ぶダイアログを開き、選んだフォルダの音楽ファイルをインポートする

@@ -17,6 +17,8 @@ export interface RescanTotals {
   errorCount: number;
   /** 音楽ファイルが1件も見つからず、見つからない曲にしなかったフォルダのパス */
   missingSkippedPaths: string[];
+  /** 途中で中止したか（どれかのフォルダの再スキャンを中止した） */
+  cancelled: boolean;
 }
 
 /** フォルダごとの再スキャン結果を合計する */
@@ -28,7 +30,8 @@ export function sumRescanResults(results: { path: string; result: RescanResult }
     missingCount: 0,
     restoredCount: 0,
     errorCount: 0,
-    missingSkippedPaths: []
+    missingSkippedPaths: [],
+    cancelled: false
   };
   for (const { path, result } of results) {
     totals.addedCount += result.addedCount;
@@ -38,11 +41,12 @@ export function sumRescanResults(results: { path: string; result: RescanResult }
     totals.restoredCount += result.restoredCount;
     totals.errorCount += result.errorCount;
     if (result.missingSkipped) totals.missingSkippedPaths.push(path);
+    if (result.cancelled) totals.cancelled = true;
   }
   return totals;
 }
 
-/** 再スキャンの結果の通知文（変更がなければ「変更はありませんでした」） */
+/** 再スキャンの結果の通知文（変更がなければ「変更はありませんでした」。中止した時は、その旨を書く） */
 export function describeRescan(totals: RescanTotals): string {
   const messages = m.libraryFolders;
   const changes = [
@@ -52,5 +56,5 @@ export function describeRescan(totals: RescanTotals): string {
     totals.restoredCount > 0 ? messages.restored(totals.restoredCount) : null,
     totals.missingCount > 0 ? messages.markedMissing(totals.missingCount) : null
   ].filter((change) => change !== null);
-  return messages.rescanned(changes);
+  return totals.cancelled ? messages.rescanCancelled(changes) : messages.rescanned(changes);
 }
