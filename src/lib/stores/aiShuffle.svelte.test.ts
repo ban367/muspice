@@ -4,6 +4,7 @@ import type { Track } from '#lib/types/models.js';
 import { commands } from '#lib/bindings.js';
 import type { QueueEntry } from '#lib/utils/playQueue.js';
 import { watchAiShuffle } from './aiShuffle.svelte.js';
+import { notifications } from './error.svelte.js';
 import {
   player,
   playNextTrack,
@@ -41,6 +42,7 @@ beforeEach(() => {
   player.isAiShuffleEnabled = false;
   player.repeatMode = 'off';
   vi.clearAllMocks();
+  notifications.clear();
   vi.mocked(commands.pickAiShuffleTrack).mockResolvedValue(makeTrack('picked'));
   vi.spyOn(console, 'error').mockImplementation(() => {});
   stop = watchAiShuffle();
@@ -142,5 +144,27 @@ describe('watchAiShuffle', () => {
     await flush();
     expect(ids(player.playQueue)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it('選曲の失敗は、続けて失敗している間は1回だけ知らせ、選べた後の失敗はまた知らせる', async () => {
+    const errors = () => notifications.items.filter((n) => n.type === 'error');
+    vi.mocked(commands.pickAiShuffleTrack).mockRejectedValue(new Error('failed'));
+    play(0);
+    setAiShuffleEnabled(true);
+    await flush();
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].message).toContain('AIシャッフルの選曲');
+
+    playNextTrack();
+    await flush();
+    expect(errors()).toHaveLength(1);
+
+    vi.mocked(commands.pickAiShuffleTrack).mockResolvedValueOnce(makeTrack('picked'));
+    playNextTrack();
+    await flush();
+    vi.mocked(commands.pickAiShuffleTrack).mockRejectedValue(new Error('failed'));
+    playNextTrack();
+    await flush();
+    expect(errors()).toHaveLength(2);
   });
 });

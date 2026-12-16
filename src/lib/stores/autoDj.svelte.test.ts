@@ -6,6 +6,7 @@ import { commands } from '#lib/bindings.js';
 import { AUTO_DJ_BATCH_SIZE } from '#lib/utils/autoDj.js';
 import type { QueueEntry } from '#lib/utils/playQueue.js';
 import { resolveAutoDjSource, watchAutoDj, type AutoDjSource } from './autoDj.svelte.js';
+import { notifications } from './error.svelte.js';
 import { playbackAids } from './playbackAids.svelte.js';
 import {
   player,
@@ -55,6 +56,7 @@ beforeEach(() => {
   enabled = true;
   source = null;
   vi.clearAllMocks();
+  notifications.clear();
   vi.mocked(commands.getAllTracks).mockResolvedValue(library);
   vi.mocked(commands.getPlaylistTracks).mockResolvedValue(playlist);
   vi.mocked(commands.getSmartPlaylistTracks).mockResolvedValue(['s1', 's2'].map(makeTrack));
@@ -229,6 +231,38 @@ describe('watchAutoDj', () => {
     await flush();
     expect(ids(player.playQueue)).toEqual(['b']);
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it('曲の元が空・取得に失敗した時は、同じ元では1回だけ知らせ、足せた後はまた知らせる', async () => {
+    const types = () => notifications.items.map((n) => n.type);
+    // 曲のないプレイリスト
+    vi.mocked(commands.getPlaylistTracks).mockResolvedValue([]);
+    source = { kind: 'playlist', id: 'p1' };
+    replaceQueueAndPlay([makeTrack('a')], 0);
+    await flush();
+    expect(types()).toEqual(['warning']);
+    expect(notifications.items[0].message).toContain('曲を選ぶ元に曲がない');
+
+    // 同じ元で、もう一度足そうとしても、繰り返さない
+    replaceQueueAndPlay([makeTrack('b')], 0);
+    await flush();
+    expect(types()).toEqual(['warning']);
+
+    // 別の元（別のプレイリスト）の取得の失敗は、知らせる
+    vi.mocked(commands.getPlaylistTracks).mockRejectedValue(new Error('failed'));
+    source = { kind: 'playlist', id: 'p2' };
+    await flush();
+    expect(types()).toEqual(['warning', 'error']);
+    expect(notifications.items[1].message).toContain('Auto DJの選曲');
+
+    // 足せた後は、また知らせる
+    vi.mocked(commands.getPlaylistTracks).mockResolvedValue(playlist);
+    replaceQueueAndPlay([makeTrack('c')], 0);
+    await flush();
+    vi.mocked(commands.getPlaylistTracks).mockRejectedValue(new Error('failed'));
+    replaceQueueAndPlay([makeTrack('d')], 0);
+    await flush();
+    expect(types()).toEqual(['warning', 'error', 'error']);
   });
 
   it('止めた後は、足さない', async () => {

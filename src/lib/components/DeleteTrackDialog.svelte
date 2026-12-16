@@ -6,6 +6,7 @@
     useDeleteTracksWithFilesMutation
   } from '#lib/queries/tracks.js';
   import { Modal } from '#lib/components/ui/index.js';
+  import OperationFailuresDialog from './OperationFailuresDialog.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // Props
@@ -29,6 +30,9 @@
   const isDeleting = $derived(
     deleteTracksMutation.isPending || deleteTracksWithFilesMutation.isPending
   );
+
+  /** ファイルを消せなかった曲がある結果（閉じるまで、消せた数と理由の一覧を出す） */
+  let failure = $state.raw<{ summary: string; errors: string[] } | null>(null);
 
   // トラック数
   const trackCount = $derived(tracks.length);
@@ -60,13 +64,31 @@
   async function handleDeleteWithFiles() {
     const trackIds = tracks.map((t) => t.id);
     try {
-      await deleteTracksWithFilesMutation.mutateAsync(trackIds);
+      const result = await deleteTracksWithFilesMutation.mutateAsync(trackIds);
+      // ファイルを消せなかった曲がある時は、閉じずに、理由の一覧を出す（消せた曲は、消えている）
+      if (result.failedCount > 0) {
+        failure = {
+          summary:
+            result.successCount === 0
+              ? m.notices.allTracksDeleteFailed
+              : m.notices.tracksPartiallyDeleted(result.successCount, result.failedCount),
+          errors: result.failedTracks.map((failed) => `${failed.filePath}: ${failed.reason}`)
+        };
+        return;
+      }
       // 削除成功後、ダイアログを閉じる
       open = false;
       onClose();
     } catch {
       // エラーはミューテーション内で処理済み
     }
+  }
+
+  /** 失敗の一覧を閉じる（削除のダイアログも閉じる） */
+  function closeFailure() {
+    failure = null;
+    open = false;
+    onClose();
   }
 
   /**
@@ -80,8 +102,17 @@
   }
 </script>
 
+{#if failure}
+  <OperationFailuresDialog
+    title={m.deleteDialog.resultTitle}
+    summary={failure.summary}
+    errors={failure.errors}
+    onClose={closeFailure}
+  />
+{/if}
+
 <Modal
-  {open}
+  open={open && failure === null}
   onClose={handleClose}
   title={m.deleteDialog.title}
   dismissible={!isDeleting}

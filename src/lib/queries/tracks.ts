@@ -16,7 +16,7 @@ import type {
   TrackMetadataChange,
   LibraryExportFormat
 } from '#lib/types/models.js';
-import { handleError, showSuccess, showWarning } from '#lib/stores/error.svelte.js';
+import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { patchTrackInCache, patchTracksInCache } from './trackCache.js';
@@ -669,6 +669,9 @@ export function useCanMoveToTrashQuery() {
 /**
  * トラックをライブラリとファイルシステムから削除するミューテーション
  * データベースとファイル両方を削除（ファイルは、ゴミ箱へ移せる環境ではゴミ箱へ移す）
+ *
+ * すべて消せた時だけ、通知を出す。消せなかった曲がある時は、呼び出し側（`DeleteTrackDialog`）が、
+ * 結果の`failedTracks`から、曲と理由の一覧を出す（通知は数秒で消え、理由を読めないため）。
  */
 export function useDeleteTracksWithFilesMutation() {
   const queryClient = useQueryClient();
@@ -689,10 +692,6 @@ export function useDeleteTracksWithFilesMutation() {
             ? m.notices.tracksDeletedAndFilesTrashed(result.successCount)
             : m.notices.tracksAndFilesDeleted(result.successCount)
         );
-      } else if (result.successCount === 0) {
-        handleError(new Error(m.notices.allTracksDeleteFailed), m.operations.deleteTracks);
-      } else {
-        showWarning(m.notices.tracksPartiallyDeleted(result.successCount, result.failedCount));
       }
     }
   }));

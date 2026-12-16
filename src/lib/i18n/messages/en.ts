@@ -160,6 +160,8 @@ export const en: Messages = {
     openProjectPage: 'Opening the page',
     fetchLibraryFolders: 'Loading library folders',
     fetchRemovedTracks: 'Loading removed tracks',
+    pickAiShuffleTrack: 'Picking a track for AI Shuffle',
+    fillAutoDj: 'Picking tracks for Auto DJ',
     restoreRemovedTracks: 'Restoring removed tracks',
     rescanLibraryFolder: 'Rescanning',
     rescanOutsideTracks: 'Checking tracks outside library folders',
@@ -427,7 +429,8 @@ export const en: Messages = {
     autoDj: 'Auto DJ',
     autoDjHint: 'Adds tracks and keeps playing when the last track of the queue is reached.',
     autoDjSource: 'Pick tracks from',
-    autoDjLibrary: 'The whole library'
+    autoDjLibrary: 'The whole library',
+    autoDjNoTracks: 'Auto DJ: the source has no tracks, so nothing can be added'
   },
 
   equalizer: {
@@ -705,7 +708,8 @@ export const en: Messages = {
     moved: (count) => `Organized ${plural(count, 'file', 'files')}`,
     partiallyFailed: (moved, failed) =>
       `Organized ${plural(moved, 'file', 'files')} (${failed} could not be moved)`,
-    allFailed: (reason) => `Could not move the files: ${reason}`
+    allFailed: (reason) => `Could not move the files: ${reason}`,
+    resultTitle: 'File Organization Result'
   },
   tagTools: {
     title: (count) => `Tag Tools (${plural(count, 'track', 'tracks')})`,
@@ -749,6 +753,7 @@ export const en: Messages = {
     partiallyFailed: (updated, failed) =>
       `Updated ${plural(updated, 'track', 'tracks')} (${plural(failed, 'file', 'files')} could not be written)`,
     allFailed: (reason) => `Could not write to the files: ${reason}`,
+    resultTitle: 'Tag Writing Result',
     errors: {
       emptyPattern: 'Enter a pattern',
       noPlaceholder: 'Add a field such as %title% to the pattern',
@@ -876,8 +881,13 @@ export const en: Messages = {
     restoreErrors: (count) => `${plural(count, 'track', 'tracks')} could not be read.`
   },
 
+  operationFailures: {
+    listLabel: (count) => `What could not be done and why (${plural(count, 'item', 'items')})`
+  },
+
   deleteDialog: {
     title: 'Delete Tracks',
+    resultTitle: 'Deletion Result',
     confirm: { before: 'Delete "', after: '"?' },
     confirmMany: { before: 'Delete ', after: '?' },
     fromLibrary: 'Remove from library',
