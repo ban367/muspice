@@ -31,6 +31,7 @@
   import LibraryBackupSettings from '#lib/components/LibraryBackupSettings.svelte';
   import MusicAnalysisSettings from '#lib/components/MusicAnalysisSettings.svelte';
   import { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
+  import { DiscardConfirm } from '#lib/components/ui/index.js';
 
   type SettingsSection = 'general' | 'playback' | 'library' | 'ai' | 'appearance';
 
@@ -198,6 +199,8 @@
   const hasChanges = $derived(hasSettingsChanges || musicFolderDraft.choice !== null);
   // 音楽フォルダを変えている間（置き換えの確認・曲の読み込みを含む）
   let isApplyingMusicFolder = $state(false);
+  /** 設定の保存・音楽フォルダの置き換えを実行中か（その間は、ウィンドウを閉じさせない） */
+  const isApplying = $derived(saveMutation.isPending || isApplyingMusicFolder);
 
   /** サイドバーの項目の、表示・非表示を切り替える（隠す項目の一覧を、作り直して入れる） */
   function setSidebarItemShown(item: SidebarItem, shown: boolean) {
@@ -252,8 +255,26 @@
     }
   }
 
-  async function cancel() {
+  /** 未適用の変更を破棄して閉じるかを、確かめているか */
+  let isConfirmingDiscard = $state(false);
+
+  async function closeWindow() {
     await getCurrentWebviewWindow().close();
+  }
+
+  /**
+   * 設定ウィンドウを閉じる（「キャンセル」「閉じる」）
+   *
+   * 音楽フォルダの置き換え・保存の間は閉じない（閉じると、結果の知らせを出すウィンドウがなくなる）。
+   * 未適用の変更がある時は、破棄するかを確かめてから閉じる。
+   */
+  function cancel() {
+    if (isApplying) return;
+    if (hasChanges) {
+      isConfirmingDiscard = true;
+      return;
+    }
+    void closeWindow();
   }
 </script>
 
@@ -663,7 +684,7 @@
 
     <!-- フッター -->
     <footer class="settings-footer">
-      <button class="btn-secondary" onclick={cancel}>
+      <button class="btn-secondary" onclick={cancel} disabled={isApplying}>
         {hasChanges ? m.common.cancel : m.common.close}
       </button>
       <button
@@ -676,6 +697,10 @@
     </footer>
   </div>
 </div>
+
+{#if isConfirmingDiscard}
+  <DiscardConfirm fullscreen onDiscard={closeWindow} onKeep={() => (isConfirmingDiscard = false)} />
+{/if}
 
 <style>
   @reference "../../app.css";
