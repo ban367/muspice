@@ -23,7 +23,6 @@
   import RatingStars from './RatingStars.svelte';
   import FavoriteButton from './FavoriteButton.svelte';
   import ContextMenu from '../ContextMenu.svelte';
-  import DeleteTrackDialog from '../DeleteTrackDialog.svelte';
   import MarqueeText from '../MarqueeText.svelte';
   import AlbumArt from '../AlbumArt.svelte';
   import TrackColumnMenu from './TrackColumnMenu.svelte';
@@ -163,7 +162,6 @@
 
   // トラックの選択（クリック・キーボード）
   const selection = new TrackSelection(() => sortedTracks ?? []);
-  let showDeleteDialog = $state(false);
 
   // コンテキストメニュー状態
   let contextMenu = $state<{ x: number; y: number; track: Track } | null>(null);
@@ -319,23 +317,6 @@
 
   function closeContextMenu() {
     contextMenu = null;
-  }
-
-  /**
-   * 削除ダイアログを開く
-   */
-  function openDeleteDialog() {
-    if (selection.size > 0) {
-      showDeleteDialog = true;
-    }
-  }
-
-  /**
-   * 削除ダイアログを閉じる
-   */
-  function closeDeleteDialog() {
-    showDeleteDialog = false;
-    clearSelection();
   }
 
   /** 選択した曲を、この一覧（プレイリスト）から外す */
@@ -732,7 +713,7 @@
     tracks={sortedTracks || []}
     selectedTrackIds={selection.ids}
     onClose={closeContextMenu}
-    onDelete={openDeleteDialog}
+    onDeleteClose={clearSelection}
     onRemoveFromList={onRemove ? handleRemove : undefined}
     removeFromListLabel={removeLabel}
   />
@@ -748,13 +729,6 @@
     onClose={() => (columnMenu = null)}
   />
 {/if}
-
-<!-- 削除ダイアログ -->
-<DeleteTrackDialog
-  bind:open={showDeleteDialog}
-  tracks={selectedTracks}
-  onClose={closeDeleteDialog}
-/>
 
 <style>
   @reference "../../../app.css";

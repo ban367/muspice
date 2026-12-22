@@ -18,6 +18,7 @@
   import FileOrganizeDialog from '#lib/components/FileOrganizeDialog.svelte';
   import LoudnessScanDialog from '#lib/components/LoudnessScanDialog.svelte';
   import ConvertDialogHost from '#lib/components/ConvertDialogHost.svelte';
+  import DeleteTrackDialog from '#lib/components/DeleteTrackDialog.svelte';
   import SmartPlaylistDialog from '#lib/components/SmartPlaylistDialog.svelte';
   import NowPlayingView from '#lib/components/NowPlayingView.svelte';
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
@@ -33,6 +34,7 @@
   import { showStartupNotices } from '#lib/stores/startupNotices.js';
   import { handleError } from '#lib/stores/error.svelte.js';
   import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
+  import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
@@ -270,6 +272,17 @@
 
   <!-- 形式の変換（曲のメニューから開く） -->
   <ConvertDialogHost />
+
+  <!-- 曲の削除（曲のメニュー・Deleteキーから開く。開くたびに作り直す） -->
+  {#if deleteTrackDialog.tracks}
+    {#key deleteTrackDialog.tracks}
+      <DeleteTrackDialog
+        open
+        tracks={deleteTrackDialog.tracks}
+        onClose={() => deleteTrackDialog.close()}
+      />
+    {/key}
+  {/if}
 
   <!-- オートプレイリストの編集画面（サイドバー・オートプレイリストの画面から開く。開くたびに作り直す） -->
   {#if smartPlaylistDialog.target}

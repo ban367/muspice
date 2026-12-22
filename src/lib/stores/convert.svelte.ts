@@ -4,11 +4,12 @@
  * 変換はRust側で進み、進捗がイベントで届く。変換の画面を閉じても続き、終わると通知が出る。
  */
 import { events } from '#lib/bindings.js';
-import type { ConvertOptions, ConvertProgress, ConvertResult, Track } from '#lib/types/models.js';
+import type { ConvertOptions, ConvertProgress, ConvertResult } from '#lib/types/models.js';
 import { cancelConversion, convertTracks } from '#lib/queries/convert.js';
 import { handleError, showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { stopListening } from '#lib/utils/listen.js';
+import { TrackDialogState } from './trackDialog.svelte.js';
 
 /**
  * 結果を、通知に出す文にする
@@ -86,19 +87,5 @@ class ConversionState {
 /** 形式の変換（曲のメニューの「形式を変換...」が使う） */
 export const conversion = new ConversionState();
 
-class ConvertDialogState {
-  /** 変換する曲（一覧の順。閉じている間はnull） */
-  tracks = $state.raw<Track[] | null>(null);
-
-  /** 選んだ曲の、形式の変換の画面を開く（曲がなければ開かない） */
-  open(tracks: Track[]): void {
-    if (tracks.length > 0) this.tracks = tracks;
-  }
-
-  close(): void {
-    this.tracks = null;
-  }
-}
-
 /** 形式の変換の画面（曲のメニューから開き、`(app)/+layout.svelte`が表示する） */
-export const convertDialog = new ConvertDialogState();
+export const convertDialog = new TrackDialogState();

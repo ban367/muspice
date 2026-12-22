@@ -14,7 +14,6 @@
   import { formatDateWithWeekday, formatDuration, formatTime } from '#lib/utils/format.js';
   import type { PlayHistoryEntry, Track } from '#lib/types/models.js';
   import ContextMenu from '../ContextMenu.svelte';
-  import DeleteTrackDialog from '../DeleteTrackDialog.svelte';
   import MarqueeText from '../MarqueeText.svelte';
   import { VirtualList } from '#lib/components/ui/index.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
@@ -66,7 +65,6 @@
       : { track: row.track, count: selectedTracks.length, tracks: selectedTracks };
   });
 
-  let showDeleteDialog = $state(false);
   let contextMenu = $state<{ x: number; y: number; track: Track } | null>(null);
   let isDragging = $state(false);
 
@@ -230,18 +228,9 @@
     tracks={historyTracks}
     {selectedTrackIds}
     onClose={() => (contextMenu = null)}
-    onDelete={() => (showDeleteDialog = selectedTracks.length > 0)}
+    onDeleteClose={() => selection.clear()}
   />
 {/if}
-
-<DeleteTrackDialog
-  bind:open={showDeleteDialog}
-  tracks={selectedTracks}
-  onClose={() => {
-    showDeleteDialog = false;
-    selection.clear();
-  }}
-/>
 
 <style>
   @reference "../../../app.css";
