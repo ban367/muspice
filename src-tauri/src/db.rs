@@ -422,13 +422,19 @@ mod tests {
         conn.query_row(sql, [], |row| row.get(0)).unwrap()
     }
 
-    /// 表の定義（`schema_sql`）の指紋（FNV-1a 64ビット。空白の違いは無視する）
+    /// 表の定義（`schema_sql`）の指紋（FNV-1a 64ビット。空白とコメントの違いは無視する）
+    ///
+    /// 表・索引の作りが変わらない書き換え（字下げ・`--`のコメント）では、版を上げさせない。
+    /// 定義の中に、`--`を含む文字列の値は置かない（コメントとして除いてしまう）。
     ///
     /// Rustの版で値の変わらないハッシュにするため、自分で計算する（`DefaultHasher`の値は、
     /// 版をまたいで同じとは決まっていない）。
     fn schema_fingerprint() -> u64 {
-        let normalized = schema_sql()
-            .split_whitespace()
+        let sql = schema_sql();
+        let normalized = sql
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or(""))
+            .flat_map(str::split_whitespace)
             .collect::<Vec<_>>()
             .join(" ");
         normalized
@@ -441,7 +447,7 @@ mod tests {
     /// 表の定義の指紋を記録した時の、版と指紋
     ///
     /// `schema_sql`を変えたら、`DB_SCHEMA_VERSION`を上げてから、ここを新しい組に書き換える。
-    const RECORDED_SCHEMA: (i64, u64) = (4, 0x661f_2aa3_f794_1f5a);
+    const RECORDED_SCHEMA: (i64, u64) = (4, 0xfcc4_6eea_a8d6_169b);
 
     /// 表の定義を変えて、版を上げ忘れると落ちる（ADR-129）
     ///
