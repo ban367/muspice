@@ -952,7 +952,6 @@ export const en: Messages = {
     noPlaylists: 'No playlists',
     rename: 'Rename',
     renameConfirm: 'Rename',
-    confirmDeletePlaylist: (name) => `Delete the playlist "${name}"?`,
     moveToFolder: 'Move to Folder',
     noFolder: 'Outside folders'
   },

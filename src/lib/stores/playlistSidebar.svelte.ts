@@ -3,6 +3,7 @@
  *
  * どれもlocalStorageに保存する（画面の表示の好みのため、Rust側の設定には入れない）。
  */
+import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
 import { isPlaylistSort, type PlaylistSort } from '#lib/utils/playlistTree.js';
 
 const SORT_KEY = 'muspice:playlistSort';
@@ -110,3 +111,19 @@ class PlaylistInfoDialogState {
 
 /** 情報の編集画面（メニュー・プレイリストの画面から開き、`(app)/+layout.svelte`が表示する） */
 export const playlistInfoDialog = new PlaylistInfoDialogState();
+
+class PlaylistExportDialogState {
+  /** 書き出すもの（1つのプレイリスト・オートプレイリストか、すべて。閉じている間はnull） */
+  target = $state.raw<PlaylistExportTarget | 'all' | null>(null);
+
+  open(target: PlaylistExportTarget | 'all'): void {
+    this.target = target;
+  }
+
+  close(): void {
+    this.target = null;
+  }
+}
+
+/** M3U8への書き出しの画面（メニュー・プレイリストの画面から開き、`(app)/+layout.svelte`が表示する） */
+export const playlistExportDialog = new PlaylistExportDialogState();
