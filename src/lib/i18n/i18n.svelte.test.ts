@@ -76,7 +76,7 @@ describe('言語の切り替え', () => {
 
       applyLanguage('en');
       flushSync();
-      expect(values).toEqual(['トラックを選択して再生', 'Select a track to play']);
+      expect(values).toEqual(['曲を選択して再生', 'Select a track to play']);
     });
     cleanup();
   });

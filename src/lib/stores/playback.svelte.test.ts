@@ -188,7 +188,7 @@ describe('トラックの再生', () => {
 
     expect(player.isPlaying).toBe(false);
     expect(notifications.items).toHaveLength(1);
-    expect(notifications.items[0].message).toContain('トラックの再生に失敗しました');
+    expect(notifications.items[0].message).toContain('曲の再生に失敗しました');
 
     // 再生ボタンで、頭から再生し直す
     await controller.togglePlayPause();

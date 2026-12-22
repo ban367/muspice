@@ -597,7 +597,7 @@ export interface SmartPlaylist {
 | `OrganizeProgress`      | `{ current, total, currentFile }`                                              | `organize_files`（曲を移し始めるたび）                                                                                                                                                                                                        |
 | `ConvertProgress`       | `{ current, total, currentFile }`                                              | `convert_tracks`（曲の変換が済むたび。失敗した曲を含む）                                                                                                                                                                                      |
 | `LoudnessScanProgress`  | `{ current, total, currentFile }`                                              | `start_loudness_scan`（曲を読み終わるたび）                                                                                                                                                                                                   |
-| `LoudnessScanFinished`  | `LoudnessScanResult`                                                           | `start_loudness_scan`が終わった時（中断した場合を含む）                                                                                                                                                                                       |
+| `LoudnessScanFinished`  | `LoudnessScanResult`                                                           | `start_loudness_scan`が終わった時（中止した場合を含む）                                                                                                                                                                                       |
 | `MusicAnalysisProgress` | `MusicAnalysisStatus`                                                          | 曲の解析を始めた時・1曲を解析するたび・終わった（止めた）時                                                                                                                                                                                   |
 | `DeviceSyncProgress`    | `{ deviceId, current, total, bytesDone, bytesTotal, currentFile, converting }` | `run_device_sync`（コピーするファイルごと。大きなファイルでは途中でも送る）                                                                                                                                                                   |
 | `ShowAboutDialog`       | なし                                                                           | メニュー「Muspice について」                                                                                                                                                                                                                  |
@@ -701,7 +701,7 @@ export interface SmartPlaylist {
 | `get_convert_formats` | なし                  | `ConvertFormat[]`       | 変換先にできる形式を返す。この環境で変換できなければ（macOSでない・`afconvert`がない）空で、画面は変換の項目を出さない                        |
 | `plan_conversion`     | `trackIds`, `options` | `ConvertPlan`           | 変換の計画（曲ごとの出力先と、変換するかどうか）を返す。ファイルは作らない                                                                    |
 | `convert_tracks`      | `trackIds`, `options` | `ConvertResult \| null` | 変換する。書き出しでは、書き出すフォルダを選ぶダイアログを開く（選ばなければ`null`）。終わるまで返らない（進捗は`ConvertProgress`で知らせる） |
-| `cancel_conversion`   | なし                  | `void`                  | 実行中の変換を中断する（実行中でなければ何もしない）                                                                                          |
+| `cancel_conversion`   | なし                  | `void`                  | 実行中の変換を中止する（実行中でなければ何もしない）                                                                                          |
 
 - `ConvertOptions`: `{ format: 'aac' | 'alac' | 'flac' | 'wav' | 'aiff', aacBitrateKbps: number, mode: 'export' | 'replace', template: string, addToLibrary: boolean }`。`aacBitrateKbps`は128・192・256・320のどれか（AACの時だけ確かめる。モノラルは半分にし、その音声で使えない値（`afconvert`が使えない設定のエラーを出した場合）だけ、エンコーダーの既定の値でやり直してログに残す。ほかの理由の失敗はやり直さない）。`template`は、書き出す場所の書式（ファイルの整理と同じ書き方。書き出しだけで使う）
 - `ConvertPlan`: `entries: ConvertEntry[]`（選んだ順）。`ConvertEntry`: `{ trackId, sourceName, outputPath: string | null, status, sourceLossless: boolean | null }`。`outputPath`は、書き出しでは書き出すフォルダからの場所、置き換えではファイルの名前。`sourceLossless`は、元の曲が可逆の形式か（拡張子から決め、`.m4a`・`.ogg`は中のコーデックを読む）
@@ -714,7 +714,7 @@ export interface SmartPlaylist {
   - 変換後のファイルを開いて、長さが元と合っているか（0.05秒以内）を確かめる。合わなければ失敗として扱う（macOSのFLACのエンコーダーは、4608フレーム（44.1kHzで約0.1秒）より短い音声から、音声のないファイルを作る）
   - タグは、変換した後に写す（`metadata::copy_file_tags`）: 編集画面の項目・評価・ゲインとピーク・表示するアルバムアートを、変換先の形式のタグの書き方で書く（アプリが扱わない項目と、表示する画像のほかの画像は写さない）
   - 出力先と同じフォルダの一時的な名前（`.<UUID>.converting.<拡張子>`）に書いてから、出力先の名前にする（上書きしない移動。途中まで書いたファイルを、出力先の名前で見せない）
-  - いくつか（コアの数の半分。4つまで）を並行して変換する。中断すると、変換の途中の曲は出力を残さない
+  - いくつか（コアの数の半分。4つまで）を並行して変換する。中止すると、変換の途中の曲は出力を残さない
 - 書き出し（`export`）
   - 出力先は、選んだフォルダの中の、書式に従った場所（拡張子は、変換先の形式）。ライブラリの曲と元のファイルは変えない
   - `addToLibrary`がtrueなら、できたファイルを、曲だけライブラリに登録する（フォルダは、ライブラリフォルダにしない。開かれたファイルの取り込みと同じ）
@@ -732,7 +732,7 @@ ReplayGainのタグがない曲のラウドネスを解析して、ゲインと�
 | -------------------------- | ---------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_loudness_scan_status` | なし                         | `LoudnessScanStatus` | 解析を実行中か・進み具合・音量の情報が欠けている曲の数を返す                                                                                 |
 | `start_loudness_scan`      | `trackIds: string[] \| null` | `LoudnessScanResult` | 解析して書き込む。`null`は、音量の情報が欠けている曲。指定すると、その曲を解析し直す。終わるまで返らない（進捗と完了は、イベントで知らせる） |
-| `cancel_loudness_scan`     | なし                         | `void`               | 実行中の解析を中断する（実行中でなければ何もしない）                                                                                         |
+| `cancel_loudness_scan`     | なし                         | `void`               | 実行中の解析を中止する（実行中でなければ何もしない）                                                                                         |
 
 - `LoudnessScanStatus`: `{ running, current, total, pendingCount }`。`pendingCount`は、曲のゲインがない曲と、アルバムのタグがあるのにアルバムのゲインがない曲の数（見つからない曲を除く）
 - `LoudnessScanResult`: `{ writtenCount, unchangedCount, errorCount, errors[], cancelled }`。`unchangedCount`は、解析した値がファイルのタグと同じで、書き込まなかった曲の数
@@ -746,7 +746,7 @@ ReplayGainのタグがない曲のラウドネスを解析して、ゲインと�
   - アルバムのラウドネスは、アルバムの全曲のブロックをまとめて、同じ方法で平均する（曲ごとの値の平均ではない）。アルバムのピークは、全曲のピークの最大。アルバムの1曲でも解析が要る場合は、ライブラリにあるそのアルバムの全曲を読み、アルバムのゲインとピークを全曲に書く
   - `trackIds`が`null`: 曲のゲインがない曲のあるまとまりと、アルバムのゲインが欠けている曲のあるアルバムを解析する。すでにある曲のゲインは変えない
   - `trackIds`を指定: その曲を含むまとまりを解析する。指定した曲は、曲のゲインも書き直す
-  - まとまりは、いくつか（コアの数の半分。4つまで）を並行して解析する。中断すると、解析の途中のまとまりには何も書かない（アルバムの一部の曲にだけ書かれた状態を作らない）。次に解析すると、残りの曲から続く
+  - まとまりは、いくつか（コアの数の半分。4つまで）を並行して解析する。中止すると、解析の途中のまとまりには何も書かない（アルバムの一部の曲にだけ書かれた状態を作らない）。次に解析すると、残りの曲から続く
 - 書き込み
   - `REPLAYGAIN_TRACK_GAIN`・`REPLAYGAIN_ALBUM_GAIN`（`+6.23 dB`の形。小数2桁）と、`REPLAYGAIN_TRACK_PEAK`・`REPLAYGAIN_ALBUM_PEAK`（小数6桁）を書く（ID3v2は`TXXX`、MP4は`----:com.apple.iTunes:`の項目、Vorbisコメント・APEv2はその名前の項目。WAV・AIFFは、ID3v2のタグ）
   - Opusは、Opusの決まり（RFC 7845）に合わせて、`R128_TRACK_GAIN`・`R128_ALBUM_GAIN`（-23 LUFSが基準のQ7.8の整数）で書き、書いた項目に対応する`REPLAYGAIN_*`は取り除く（ピークは書けない）

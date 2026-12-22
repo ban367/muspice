@@ -90,7 +90,7 @@ translatable_reasons! {
     ORGANIZE_RUNNING = "organizeRunning" => "ファイルの整理を実行中です";
     OTHER_SYNC_RUNNING = "otherSyncRunning" => "他のデバイスへの同期が実行中です";
     EJECT_DURING_SYNC = "ejectDuringSync" => "同期の実行中は、デバイスを取り出せません";
-    ANALYSIS_RUNNING = "analysisRunning" => "曲の解析を実行中です。止めてから削除してください";
+    ANALYSIS_RUNNING = "analysisRunning" => "曲の解析を実行中です。中止してから削除してください";
     DEVICE_LOST_DURING_SYNC = "deviceLostDuringSync" => "デバイスが見つからなくなったため、同期を中止しました";
     EJECT_FAILED = "ejectFailed" => "デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）";
     DEVICE_NOT_REGISTERED_HERE = "deviceNotRegisteredHere" => "デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）";

@@ -3082,7 +3082,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     },
     deleteMusicAnalysis: () => {
       if (musicAnalysis.running) {
-        fail('BUSY', '曲の解析を実行中です。止めてから削除してください');
+        fail('BUSY', '曲の解析を実行中です。中止してから削除してください');
       }
       musicFeatures.clear();
       return musicAnalysisStatus();
