@@ -943,6 +943,8 @@ export const en: Messages = {
     convert: 'Convert Format...',
     showInFolder: 'Show in Folder',
     locateFile: 'Locate File...',
+    locateUnavailableForCue:
+      'A file location can\'t be set for a cue sheet track. Relink it with "Search in Folder..." on the Missing Songs page.',
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
     deleteEllipsis: 'Delete...',

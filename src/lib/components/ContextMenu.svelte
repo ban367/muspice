@@ -18,16 +18,17 @@
     QueueMenuItems
   } from '#lib/components/ui/index.js';
   import { albumOf, artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
-  import { useSetFavoriteMutation, useShowInFolderMutation } from '#lib/queries/tracks.js';
-  import { useLocateTrackFileMutation } from '#lib/queries/libraryFolders.js';
-  import { useOpenTrackEditorMutation } from '#lib/queries/trackEditor.js';
-  import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
-  import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
-  import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
-  import { convertDialog } from '#lib/stores/convert.svelte.js';
+  import { useSetFavoriteMutation } from '#lib/queries/tracks.js';
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
-  import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
+  import {
+    canRewrite,
+    editTracks,
+    fileLocationAction,
+    fileLocationLabel,
+    openRewriteDialog,
+    runFileLocationAction
+  } from '#lib/utils/trackActions.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // Props
@@ -58,13 +59,10 @@
     removeFromListLabel
   }: Props = $props();
 
-  const showInFolderMutation = useShowInFolderMutation();
-  const locateTrackFileMutation = useLocateTrackFileMutation();
   // 形式の変換は、変換できる環境（macOS）でだけ項目を出す
   const convertFormatsQuery = useConvertFormatsQuery();
   const canConvert = $derived((convertFormatsQuery.data?.length ?? 0) > 0);
   const setFavoriteMutation = useSetFavoriteMutation();
-  const openTrackEditorMutation = useOpenTrackEditorMutation();
 
   // 選択されたトラックの数
   const selectedCount = $derived(selectedTrackIds.size > 0 ? selectedTrackIds.size : 1);
@@ -80,13 +78,8 @@
   // CUEシートの曲（アルバム1ファイルの中の曲）は、ファイルを書き換える操作に対応していない（ADR-123）。
   // 混ざった選択では、CUEシートの曲を除いて実行し、除いた数を知らせる。すべてがCUEシートの曲の時だけ、
   // 項目を無効にして、理由を出す
-  const rewritable = $derived(rewritableTracks(selectedTracks));
-  const noRewritable = $derived(rewritable.length === 0);
-
-  /** 選択からCUEシートの曲を除いたことを知らせる */
-  function notifySkipped() {
-    notifyCueTracksSkipped(selectedTracks.length, rewritable.length);
-  }
+  // （操作の中身は、メニューバー・パネルと同じ`#lib/utils/trackActions`）
+  const noRewritable = $derived(!canRewrite(selectedTracks));
 
   // 選択した曲がすべてお気に入りなら「外す」、そうでなければ「追加」（まだの曲をまとめて追加する）
   const allFavorite = $derived(selectedTracks.every((selected) => selected.isFavorite));
@@ -107,12 +100,7 @@
    */
   function handleEditMetadata() {
     // 1曲の編集では、一覧の並びも渡す（編集画面から前後の曲へ移れる。ADR-119）
-    // 前後の曲へ移る時も、編集できないCUEシートの曲は飛ばす
-    openTrackEditorMutation.mutate({
-      trackIds: rewritable.map((selected) => selected.id),
-      sequence: rewritableTracks(tracks).map((listed) => listed.id)
-    });
-    notifySkipped();
+    void editTracks(selectedTracks, tracks);
     onClose();
   }
 
@@ -120,8 +108,7 @@
    * 選択した曲（一覧の順）の、タグの一括ツールを開く
    */
   function handleTagTools() {
-    tagToolsDialog.open(rewritable);
-    notifySkipped();
+    openRewriteDialog('tagTools', selectedTracks);
     onClose();
   }
 
@@ -129,8 +116,7 @@
    * 選択した曲（一覧の順）の、ファイルの整理の画面を開く
    */
   function handleFileOrganize() {
-    fileOrganizeDialog.open(rewritable);
-    notifySkipped();
+    openRewriteDialog('fileOrganize', selectedTracks);
     onClose();
   }
 
@@ -138,8 +124,7 @@
    * 選択した曲（一覧の順）の、形式の変換の画面を開く
    */
   function handleConvert() {
-    convertDialog.open(rewritable);
-    notifySkipped();
+    openRewriteDialog('convert', selectedTracks);
     onClose();
   }
 
@@ -147,8 +132,7 @@
    * 選択した曲の、音量の解析の画面を開く
    */
   function handleLoudnessScan() {
-    loudnessScanDialog.open(rewritable);
-    notifySkipped();
+    openRewriteDialog('loudnessScan', selectedTracks);
     onClose();
   }
 
@@ -169,18 +153,11 @@
   }
 
   /**
-   * ファイルの場所を開く（失敗はミューテーション内でトースト通知する）
+   * ファイルの場所を開く。見つからない曲は、ファイルを選ぶダイアログで場所を指定する（ADR-117。
+   * 失敗はトースト通知する）
    */
-  function handleShowInFolder() {
-    showInFolderMutation.mutate(track.id);
-    onClose();
-  }
-
-  /**
-   * 見つからない曲のファイルの場所を、ファイルを選ぶダイアログで指定する（ADR-117。失敗はトースト通知する）
-   */
-  function handleLocateFile() {
-    locateTrackFileMutation.mutate(track.id);
+  function handleFileLocation() {
+    void runFileLocationAction(track);
     onClose();
   }
 
@@ -385,10 +362,7 @@
 
   <!-- 見つからない曲は、ファイルの場所を開く代わりに、場所を指定する（ADR-117） -->
   <!-- 見つからないCUEシートの曲は、1つのファイルに結び付けられない（フォルダから探す。ADR-123） -->
-  <MenuItem
-    onSelect={track.isMissing ? handleLocateFile : handleShowInFolder}
-    disabled={track.isMissing && track.cue !== null}
-  >
+  <MenuItem onSelect={handleFileLocation} disabled={fileLocationAction(track) === 'unavailable'}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -405,7 +379,7 @@
         />
       </svg>
     {/snippet}
-    {track.isMissing ? m.contextMenu.locateFile : m.contextMenu.showInFolder}
+    {fileLocationLabel(track)}
   </MenuItem>
 
   <MenuSeparator />
