@@ -112,7 +112,7 @@ describe('conversion', () => {
 
   it('始められなかった場合は、エラーを知らせて、実行中でない状態に戻す', async () => {
     vi.mocked(commands.convertTracks).mockRejectedValue({
-      code: 'LOCK',
+      code: 'BUSY',
       message: '形式の変換を実行中です'
     });
 

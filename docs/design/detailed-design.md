@@ -424,10 +424,10 @@ export interface SmartPlaylist {
 | `relink_sync_device`         | `deviceId`           | `SyncDevice \| null`   | Rust側でフォルダを選ぶダイアログを開き、転送先をそのフォルダに変える（選ばなかった場合は`null`。デバイスが見つからなければ、ダイアログを開かずに`NOT_FOUND`）。別のデバイスの管理ファイルがあるフォルダは`VALIDATION`。管理ファイルがなければ、このデバイスの管理ファイルを作る                                                                                                                                                                                                                                            |
 | `remove_sync_device`         | `deviceId`           | `void`                 | 登録を解除する。デバイス上の曲と管理ファイルは消さない                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `plan_device_sync`           | `deviceId`           | `DeviceSyncPlan`       | 差分を調べる（デバイスには書き込まない）。接続されていなければ`NOT_FOUND`、ライブラリの曲がデバイスのフォルダの中にあれば`VALIDATION`（ADR-140）                                                                                                                                                                                                                                                                                                                                                                           |
-| `run_device_sync`            | `deviceId`           | `DeviceSyncResult`     | 同期する。`DeviceSyncProgress`を送る。他の同期が実行中なら`LOCK`、対象を選んでいない・空き容量が足りない・ライブラリの曲がデバイスのフォルダの中にある（ADR-140）場合は`VALIDATION`。ファイル単位の失敗は`errors`に入れて続け、デバイスが外れた場合は`IO`で中止する                                                                                                                                                                                                                                                        |
+| `run_device_sync`            | `deviceId`           | `DeviceSyncResult`     | 同期する。`DeviceSyncProgress`を送る。他の同期が実行中なら`BUSY`、対象を選んでいない・空き容量が足りない・ライブラリの曲がデバイスのフォルダの中にある（ADR-140）場合は`VALIDATION`。ファイル単位の失敗は`errors`に入れて続け、デバイスが外れた場合は`IO`で中止する                                                                                                                                                                                                                                                        |
 | `cancel_device_sync`         | なし                 | `void`                 | 実行中の同期を中止する（コピー中のファイルの途中でも止める）                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `get_sync_selection_summary` | `deviceId`           | `SyncSelectionSummary` | 同期する内容の曲数と、ライブラリでのサイズの合計（`{ trackCount, totalBytes }`）。デバイスには触れず、ライブラリの記録から求める（接続されていなくても求められる。コピー済みかどうか・曲に添えるファイルは含めない。ADR-113）                                                                                                                                                                                                                                                                                              |
-| `eject_sync_device`          | `deviceId`           | `void`                 | デバイスのドライブを取り出す（macOS。`/usr/sbin/diskutil eject`）。転送先のフォルダが`/Volumes/<名前>`の下にない場合は`VALIDATION`、同期の実行中は`LOCK`、ドライブが見つからない場合と、転送先のフォルダの管理ファイルがこのデバイスのものでない場合（同じ名前の別のドライブが付いている。取り出す直前に確かめる。ADR-149）は`NOT_FOUND`、ほかのアプリがファイルを開いているなどで取り出せない場合は`IO`（ADR-113）                                                                                                        |
+| `eject_sync_device`          | `deviceId`           | `void`                 | デバイスのドライブを取り出す（macOS。`/usr/sbin/diskutil eject`）。転送先のフォルダが`/Volumes/<名前>`の下にない場合は`VALIDATION`、同期の実行中は`BUSY`、ドライブが見つからない場合と、転送先のフォルダの管理ファイルがこのデバイスのものでない場合（同じ名前の別のドライブが付いている。取り出す直前に確かめる。ADR-149）は`NOT_FOUND`、ほかのアプリがファイルを開いているなどで取り出せない場合は`UNAVAILABLE`（ADR-113）                                                                                               |
 
 転送先のフォルダは`register_sync_device`と`relink_sync_device`でRust側のダイアログから選び（WebViewからパスを受け取らない。ADR-065）、それ以外はデバイスのIDからDBで解決する。ライブラリフォルダとの重なりは、シンボリックリンクを解決したパスと、解決する前のパスの両方で比べる（どちらかで重なれば`VALIDATION`）。逆向き（デバイスのフォルダと重なる場所を、参照して取り込む・音楽フォルダにする・見つからない曲に結び付ける）も断る。前から重なっているライブラリのために、同期の前にも確かめ、ファイルがデバイスのフォルダの中にあるライブラリの曲が1つでもあれば、差分を調べずに`VALIDATION`にする（その曲のファイルを、古いコピーとして消したり、配置に合わせて動かしたりしないように。`commands/devices.rs`の`prepare_sync`。ADR-140）。
 
@@ -707,7 +707,7 @@ export interface SmartPlaylist {
 - `ConvertPlan`: `entries: ConvertEntry[]`（選んだ順）。`ConvertEntry`: `{ trackId, sourceName, outputPath: string | null, status, sourceLossless: boolean | null }`。`outputPath`は、書き出しでは書き出すフォルダからの場所、置き換えではファイルの名前。`sourceLossless`は、元の曲が可逆の形式か（拡張子から決め、`.m4a`・`.ogg`は中のコーデックを読む）
 - `status`（`ConvertStatus`）: `convert`（変換する）・`missing`（ファイルが見つからない）・`targetExists`（出力先に同じ名前のファイルがある）・`sameTarget`（選んだ曲の中に、同じ出力先になる曲がある）。変換するのは`convert`だけ（上書きしない・連番も付けない。ファイルの整理と同じ）
 - `ConvertResult`: `{ convertedCount, skippedCount, failedCount, errors[], cancelled }`
-- 同時に実行できる変換は1つ（実行中は`LOCK`。フォルダを選んでいる間を含む）。入力の誤り（曲の指定がない・IDの形が違う・選べないビットレート・書式の誤り）は`VALIDATION`
+- 同時に実行できる変換は1つ（実行中は`BUSY`。フォルダを選んでいる間を含む）。入力の誤り（曲の指定がない・IDの形が違う・選べないビットレート・書式の誤り）は`VALIDATION`
 - 変換（`transcode::convert_file`）
   - デコードは、再生エンジンのデコーダー（`TrackDecoder`）で行う。取り込める形式のすべてを変換元にでき、再生で聴く音（曲の頭・終わりの余分を除いたもの）が変換される
   - デコードした音声を、アプリのキャッシュのフォルダの一時ファイル（CAF。大きさを後から書き直さなくてよい）に書き、macOSの`/usr/bin/afconvert`で変換先の形式にする。可逆の形式の曲は、元と同じビット数（16か24。32ビットは24にする）で、非可逆の形式の曲は16ビットで渡す。モノラルはモノラルのまま、3チャンネル以上は、再生と同じまとめ方でステレオにする。サンプルレートは変えない（AACは、48kHzを超える曲を48kHzにする。アプリが変えるのではなく、`afconvert`のAACのエンコーダーの既定の動き。96kHzのWAVで確かめた）
@@ -736,7 +736,7 @@ ReplayGainのタグがない曲のラウドネスを解析して、ゲインと�
 
 - `LoudnessScanStatus`: `{ running, current, total, pendingCount }`。`pendingCount`は、曲のゲインがない曲と、アルバムのタグがあるのにアルバムのゲインがない曲の数（見つからない曲を除く）
 - `LoudnessScanResult`: `{ writtenCount, unchangedCount, errorCount, errors[], cancelled }`。`unchangedCount`は、解析した値がファイルのタグと同じで、書き込まなかった曲の数
-- 同時に実行できる解析は1つ（実行中は`LOCK`）。`trackIds`が空・IDの形が違う場合は`VALIDATION`。解析できなかった・書き込めなかった曲は、理由を`errors`に入れて残りを続ける
+- 同時に実行できる解析は1つ（実行中は`BUSY`）。`trackIds`が空・IDの形が違う場合は`VALIDATION`。解析できなかった・書き込めなかった曲は、理由を`errors`に入れて残りを続ける
 - 測り方（`loudness.rs`）
   - ITU-R BS.1770の「番組のラウドネス」: K特性のフィルター（48kHz以外は、同じ特性になる係数を求める）をかけ、400msのブロック（100msずつずらす）ごとの大きさを、絶対ゲート（-70 LUFS）と相対ゲート（絶対ゲートを通ったブロックの平均の-10 LU）を通ったブロックで平均する
   - 測るのは、再生エンジンが出す音。再生と同じデコーダー（`TrackDecoder`。取り込める形式のすべて）で読み、再生と同じまとめ方でステレオにしてから測る（モノラルは、左右に同じ音を出すため、2チャンネル分として数える。1チャンネルとして測る道具より、ラウドネスが3 LU高くなる）
@@ -762,7 +762,7 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 | `get_music_analysis_status` | なし                                                   | `MusicAnalysisStatus` | 解析を使えるか・実行中か・曲の数を返す                                                                                                                                                          |
 | `start_music_analysis`      | なし                                                   | `void`                | 解析をバックグラウンドで始め、すぐに返る（実行中なら何もしない）。進み具合は`MusicAnalysisProgress`で知らせる。使えない時（macOS 27より古い・組み込んでいない）は`VALIDATION`                   |
 | `stop_music_analysis`       | なし                                                   | `void`                | 実行中の解析を止める（解析中の曲が終わってから止まる）。次の起動でも再開しない                                                                                                                  |
-| `delete_music_analysis`     | なし                                                   | `MusicAnalysisStatus` | 解析の結果をすべて消す。実行中は`LOCK`                                                                                                                                                          |
+| `delete_music_analysis`     | なし                                                   | `MusicAnalysisStatus` | 解析の結果をすべて消す。実行中は`BUSY`                                                                                                                                                          |
 | `pick_ai_shuffle_track`     | `currentTrackId: string`, `excludedTrackIds: string[]` | `Track \| null`       | 今の曲の次に足す曲を、設定の`aiShuffleMode`で選ぶ。`excludedTrackIds`（キューの今の位置の前後`AI_SHUFFLE_EXCLUSION_WINDOW`件の曲。201件まで）は選ばない。ほかに選べなければ、今の曲だけを避ける |
 
 - `MusicAnalysisStatus`: `{ available, running, total, analyzed, failed }`。`total`は見つからない曲を除く曲の数、`analyzed`は解析した曲、`failed`は解析できなかった曲（AVFoundationが読めない形式など）の数
@@ -781,7 +781,7 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 | コマンド               | 引数                                  | 戻り値           | 内容                                                                                                                                                                                        |
 | ---------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `plan_file_organize`   | `trackIds`, `template`, `destination` | `OrganizePlan`   | 整理の計画（曲ごとの、今の場所 → 整理後の場所と、動かすかどうか）を返す。ファイルは動かさない                                                                                               |
-| `organize_files`       | `trackIds`, `template`, `destination` | `OrganizeResult` | 計画を立て直し、動かせる曲だけを移す。移せなかった曲は理由を結果に入れて、残りを続ける。曲ごとに`OrganizeProgress`を送る。1曲でも移すと`LibraryChanged`を送る。ほかの整理が実行中なら`LOCK` |
+| `organize_files`       | `trackIds`, `template`, `destination` | `OrganizeResult` | 計画を立て直し、動かせる曲だけを移す。移せなかった曲は理由を結果に入れて、残りを続ける。曲ごとに`OrganizeProgress`を送る。1曲でも移すと`LibraryChanged`を送る。ほかの整理が実行中なら`BUSY` |
 | `cancel_file_organize` | なし                                  | `void`           | 実行中の整理を、次の曲の前で中止する（移している曲は移し終える。中止するまでに移した曲は、移したまま）。実行中でなければ何もしない                                                          |
 
 - `destination`（`OrganizeDestination`）: `libraryFolder`（曲のあるライブラリフォルダの中。書式は`template`） | `musicFolder`（音楽フォルダへ集める。`template`は使わず、設定の音楽フォルダの書式`musicFolderTemplate`を使う。音楽フォルダが未設定・見つからない場合は`NOT_FOUND`）
@@ -1103,7 +1103,7 @@ OSのメディアキー・コントロールセンター・イヤホンのボタ
 
 - Rustコマンドは `AppResult<T>` を返し、エラーは `{ code, message }`（messageはユーザー向けの日本語）
 - DBロック/クエリエラーは文脈付きメッセージに変換
-- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`LOCK`・`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`ではバックエンドのメッセージ。英語ではすべてcodeごとの汎用メッセージにする
+- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`LOCK`・`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`ではバックエンドのメッセージ（利用者向けに書いた理由。ADR-150）。英語ではすべてcodeごとの汎用メッセージにする
 - ミューテーション成功時はTanStack Queryのinvalidateで整合性を回復する。評価・お気に入りのように1曲の一部だけが変わる操作は、全曲の一覧を取り直さず、キャッシュの該当曲を書き換える（`queries/trackCache.ts`）
 
 ## 実装上の注意

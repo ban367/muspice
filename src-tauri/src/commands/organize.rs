@@ -222,7 +222,7 @@ pub async fn plan_file_organize(
 /// 計画は呼ばれた時点で立て直し、動かせる曲だけを移す（移動先がふさがっている曲などは動かさない）。
 /// トラックのID・お気に入り・再生回数・プレイリストへの登録は、変えない。
 /// 移せなかった曲は、結果の`errors`へ理由を入れて残りを続ける。曲ごとに`OrganizeProgress`を送り、
-/// `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`LOCK`。
+/// `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`BUSY`。
 #[tauri::command]
 #[specta::specta]
 pub async fn organize_files(
@@ -237,7 +237,7 @@ pub async fn organize_files(
         let organize = app.state::<OrganizeState>();
         let _running = organize
             .begin()
-            .ok_or_else(|| AppError::Lock("ファイルの整理を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy("ファイルの整理を実行中です".to_string()))?;
         let state = app.state::<AppState>();
         let result = organize_blocking(
             state.inner(),

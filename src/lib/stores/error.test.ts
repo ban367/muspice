@@ -98,6 +98,20 @@ describe('toErrorMessage', () => {
     expect(
       toErrorMessage({ code: 'VALIDATION', message: '年は1000から9999の範囲で指定してください' })
     ).toBe('年は1000から9999の範囲で指定してください');
+    // 何が実行中か・デバイスがどうなったかは、Rustが書いた理由をそのまま出す
+    expect(toErrorMessage({ code: 'BUSY', message: '形式の変換を実行中です' })).toBe(
+      '形式の変換を実行中です'
+    );
+    expect(
+      toErrorMessage({
+        code: 'UNAVAILABLE',
+        message: 'デバイスが見つからなくなったため、同期を中止しました'
+      })
+    ).toBe('デバイスが見つからなくなったため、同期を中止しました');
+    // ロックを取れなかったなどの技術的な失敗は、汎用の文のまま
+    expect(
+      toErrorMessage({ code: 'LOCK', message: 'データベースロックの取得に失敗しました' })
+    ).toBe('処理が競合しています。しばらく待ってからもう一度お試しください。');
   });
 
   it('文字列・Error・不明な値も変換する', () => {

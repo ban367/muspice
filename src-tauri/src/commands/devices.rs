@@ -647,14 +647,14 @@ pub async fn get_sync_selection_summary(
 ///
 /// 転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。フォルダの
 /// 管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
-/// 同期の実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
+/// 同期の実行中は`BUSY`。ほかのアプリがファイルを開いているなどで取り出せない時は`UNAVAILABLE`。
 #[tauri::command]
 #[specta::specta]
 pub async fn eject_sync_device(device_id: String, app_handle: AppHandle) -> AppResult<()> {
     validate_device_id(&device_id)?;
     run_blocking(move || {
         if app_handle.state::<DeviceSyncState>().is_running() {
-            return Err(AppError::Lock(
+            return Err(AppError::Busy(
                 "同期の実行中は、デバイスを取り出せません".to_string(),
             ));
         }
@@ -711,7 +711,7 @@ fn eject_volume(mount_point: &Path) -> AppResult<()> {
             mount_point.display(),
             detail
         );
-        Err(AppError::Io(
+        Err(AppError::Unavailable(
             "デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）"
                 .to_string(),
         ))
@@ -746,7 +746,7 @@ pub async fn plan_device_sync(
 
 /// デバイスへ同期する（削除 → リネーム → コピー → プレイリストの書き出し）
 ///
-/// `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`LOCK`。
+/// `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`BUSY`。
 /// 同期する対象を選んでいない場合と、空き容量が足りない場合は`VALIDATION`。
 /// ファイル単位の失敗は結果の`errors`に入れて続ける。
 #[tauri::command]
@@ -761,7 +761,7 @@ pub async fn run_device_sync(
         let sync_state = app_handle.state::<DeviceSyncState>();
         let _running = sync_state
             .begin()
-            .ok_or_else(|| AppError::Lock("他のデバイスへの同期が実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy("他のデバイスへの同期が実行中です".to_string()))?;
         let state = app_handle.state::<AppState>();
 
         sync_device(

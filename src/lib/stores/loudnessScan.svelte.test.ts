@@ -121,7 +121,7 @@ describe('loudnessScan', () => {
   it('始められなかった場合は、今の状態に合わせる', async () => {
     // ほかのウィンドウで実行中
     vi.mocked(commands.startLoudnessScan).mockRejectedValue({
-      code: 'LOCK',
+      code: 'BUSY',
       message: '音量の解析を実行中です'
     });
     vi.mocked(commands.getLoudnessScanStatus).mockResolvedValue(

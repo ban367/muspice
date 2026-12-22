@@ -51,7 +51,7 @@ pub async fn get_loudness_scan_status(
 /// 全曲に書く（アルバムのほかの曲も読む）。
 ///
 /// 終わるまで返らない（`LoudnessScanProgress`を送り、終わると`LoudnessScanFinished`を送る）。
-/// 同時に実行できる解析は1つで、実行中は`LOCK`。解析できなかった・書き込めなかった曲は、
+/// 同時に実行できる解析は1つで、実行中は`BUSY`。解析できなかった・書き込めなかった曲は、
 /// 結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
 #[specta::specta]
@@ -79,7 +79,7 @@ pub async fn start_loudness_scan(
         let scan = app.state::<LoudnessScanState>();
         let _running = scan
             .begin()
-            .ok_or_else(|| AppError::Lock("音量の解析を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy("音量の解析を実行中です".to_string()))?;
         let state = app.state::<AppState>();
 
         let tracks = state.with_db(|db| crate::repository::find_all_tracks(db))?;

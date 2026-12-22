@@ -189,7 +189,7 @@ pub async fn plan_conversion(
 /// 置き換えでは、元のファイルと同じ場所に変換後のファイルを作り、曲のIDを保ったまま入れ替えて、
 /// 元のファイルをOSのゴミ箱へ移す。
 ///
-/// 終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`LOCK`。
+/// 終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`BUSY`。
 /// 変換できなかった曲は、結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
 #[specta::specta]
@@ -210,7 +210,7 @@ pub async fn convert_tracks(
         let convert = app.state::<ConvertState>();
         let _running = convert
             .begin()
-            .ok_or_else(|| AppError::Lock("形式の変換を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy("形式の変換を実行中です".to_string()))?;
         let state = app.state::<AppState>();
 
         // 書き出すフォルダは、Rust側のダイアログで選ぶ（WebViewからパスを受け取らない。ADR-005）
