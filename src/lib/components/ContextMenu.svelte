@@ -26,6 +26,7 @@
   import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
   import { convertDialog } from '#lib/stores/convert.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
+  import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // Props
@@ -74,8 +75,16 @@
     return [track];
   });
 
-  // CUEシートの曲（アルバム1ファイルの中の曲）を含む時は、ファイルを書き換える操作を出さない（ADR-123）
-  const hasCueTrack = $derived(selectedTracks.some((selected) => selected.cue !== null));
+  // CUEシートの曲（アルバム1ファイルの中の曲）は、ファイルを書き換える操作に対応していない（ADR-123）。
+  // 混ざった選択では、CUEシートの曲を除いて実行し、除いた数を知らせる。すべてがCUEシートの曲の時だけ、
+  // 項目を無効にして、理由を出す
+  const rewritable = $derived(rewritableTracks(selectedTracks));
+  const noRewritable = $derived(rewritable.length === 0);
+
+  /** 選択からCUEシートの曲を除いたことを知らせる */
+  function notifySkipped() {
+    notifyCueTracksSkipped(selectedTracks.length, rewritable.length);
+  }
 
   // 選択した曲がすべてお気に入りなら「外す」、そうでなければ「追加」（まだの曲をまとめて追加する）
   const allFavorite = $derived(selectedTracks.every((selected) => selected.isFavorite));
@@ -96,10 +105,12 @@
    */
   function handleEditMetadata() {
     // 1曲の編集では、一覧の並びも渡す（編集画面から前後の曲へ移れる。ADR-119）
+    // 前後の曲へ移る時も、編集できないCUEシートの曲は飛ばす
     openTrackEditorMutation.mutate({
-      trackIds: selectedTracks.map((selected) => selected.id),
-      sequence: tracks.map((listed) => listed.id)
+      trackIds: rewritable.map((selected) => selected.id),
+      sequence: rewritableTracks(tracks).map((listed) => listed.id)
     });
+    notifySkipped();
     onClose();
   }
 
@@ -107,7 +118,8 @@
    * 選択した曲（一覧の順）の、タグの一括ツールを開く
    */
   function handleTagTools() {
-    tagToolsDialog.open(selectedTracks);
+    tagToolsDialog.open(rewritable);
+    notifySkipped();
     onClose();
   }
 
@@ -115,7 +127,8 @@
    * 選択した曲（一覧の順）の、ファイルの整理の画面を開く
    */
   function handleFileOrganize() {
-    fileOrganizeDialog.open(selectedTracks);
+    fileOrganizeDialog.open(rewritable);
+    notifySkipped();
     onClose();
   }
 
@@ -123,7 +136,8 @@
    * 選択した曲（一覧の順）の、形式の変換の画面を開く
    */
   function handleConvert() {
-    convertDialog.open(selectedTracks);
+    convertDialog.open(rewritable);
+    notifySkipped();
     onClose();
   }
 
@@ -131,7 +145,8 @@
    * 選択した曲の、音量の解析の画面を開く
    */
   function handleLoudnessScan() {
-    loudnessScanDialog.open(selectedTracks);
+    loudnessScanDialog.open(rewritable);
+    notifySkipped();
     onClose();
   }
 
@@ -263,7 +278,10 @@
 
   <MenuSeparator />
 
-  <MenuItem onSelect={handleEditMetadata} disabled={hasCueTrack}>
+  {#if noRewritable}
+    <div class="menu-note">{m.contextMenu.cueTracksUnsupported}</div>
+  {/if}
+  <MenuItem onSelect={handleEditMetadata} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -283,7 +301,7 @@
     {m.contextMenu.editMetadata}
   </MenuItem>
 
-  <MenuItem onSelect={handleTagTools} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleTagTools} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -303,7 +321,7 @@
     {m.contextMenu.tagTools}
   </MenuItem>
 
-  <MenuItem onSelect={handleFileOrganize} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleFileOrganize} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -324,7 +342,7 @@
   </MenuItem>
 
   {#if canConvert}
-    <MenuItem onSelect={handleConvert} disabled={hasCueTrack}>
+    <MenuItem onSelect={handleConvert} disabled={noRewritable}>
       {#snippet icon()}
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -345,7 +363,7 @@
     </MenuItem>
   {/if}
 
-  <MenuItem onSelect={handleLoudnessScan} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleLoudnessScan} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"

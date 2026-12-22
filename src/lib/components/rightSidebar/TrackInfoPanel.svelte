@@ -85,8 +85,9 @@
       hint={m.trackInfo.autoShowHint}
       bind:checked={ui.autoShowSelectedTrack}
     />
+    <!-- CUEシートの曲は編集できない（ADR-123）。無効な理由は、ツールチップに出す -->
     <SidePanelButton
-      label={m.trackInfo.edit}
+      label={track?.cue ? m.trackInfo.editUnavailableForCue : m.trackInfo.edit}
       onclick={() => track && openTrackEditorMutation.mutate({ trackIds: [track.id] })}
       disabled={!track || track.cue !== null || openTrackEditorMutation.isPending}
     >

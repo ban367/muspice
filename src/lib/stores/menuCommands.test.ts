@@ -49,6 +49,7 @@ import { goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
 import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
 import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
 import { ui } from '#lib/stores/ui.svelte.js';
+import { notifications } from '#lib/stores/error.svelte.js';
 import { provideMenuCommand, runMenuCommand, watchMenuCommands } from './menuCommands.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -63,6 +64,7 @@ let searchInput: { focus: () => void; select: () => void } | null;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  notifications.clear();
   listeners.clear();
   openDialog = null;
   searchInput = null;
@@ -165,6 +167,32 @@ describe('runMenuCommand', () => {
     await runMenuCommand({ type: 'editTrackInfo' });
     // 一覧の並びも渡す（1曲の編集の時だけ、編集画面で前後の曲へ移るのに使う。ADR-119）
     expect(openTrackEditor).toHaveBeenCalledWith(['t1', 't3'], ['t1', 't2', 't3']);
+  });
+
+  it('曲の情報の編集は、CUEシートの曲を除いて開き、除いた数を知らせる', async () => {
+    const cue = { ...track('c1'), cue: { source: '/music/album.flac' } } as Track;
+    ui.selectedTrack = {
+      track: track('t2'),
+      count: 3,
+      tracks: [track('t1'), cue, track('t2')],
+      listTracks: [track('t1'), cue, track('t2')]
+    };
+    await runMenuCommand({ type: 'editTrackInfo' });
+    // 前後の曲へ移る並びからも、CUEシートの曲を除く
+    expect(openTrackEditor).toHaveBeenCalledWith(['t1', 't2'], ['t1', 't2']);
+    expect(notifications.items.map((item) => item.message)).toEqual([
+      'CUEシートの曲（1曲）は、対応していないため除きました'
+    ]);
+  });
+
+  it('CUEシートの曲だけを選んでいる時は、編集画面を開かずに理由を知らせる', async () => {
+    const cue = { ...track('c1'), cue: { source: '/music/album.flac' } } as Track;
+    ui.selectedTrack = { track: cue, count: 1, tracks: [cue], listTracks: [cue] };
+    await runMenuCommand({ type: 'editTrackInfo' });
+    expect(openTrackEditor).not.toHaveBeenCalled();
+    expect(notifications.items.map((item) => [item.type, item.message])).toEqual([
+      ['warning', 'CUEシートの曲は、曲の情報を編集できません']
+    ]);
   });
 
   it('選んでいる曲がない・ミニプレーヤーの間は、編集画面もFinderも開かない', async () => {

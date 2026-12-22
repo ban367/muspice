@@ -197,7 +197,7 @@ describe('列幅', () => {
     lastPlayedAt: 110,
     createdAt: 110,
     duration: 64,
-    format: 64,
+    format: 84,
     bitrate: 88,
     sampleRate: 88,
     fileSize: 80,
