@@ -2,15 +2,24 @@ import { m } from '#lib/i18n/i18n.svelte.js';
 import type { AppError } from '#lib/types/models.js';
 import { reportError } from '#lib/utils/errorLog.js';
 
+/** 通知に付ける操作（「元に戻す」など。押すと、通知を消してから`run`を呼ぶ） */
+export interface NotificationAction {
+  label: string;
+  run: () => void;
+}
+
 export interface ErrorNotification {
   id: string;
   message: string;
   type: 'error' | 'warning' | 'info';
   timestamp: Date;
+  action?: NotificationAction;
 }
 
 /** 通知を自動で消すまでの時間（ms） */
 const NOTIFICATION_DURATION_MS = 5000;
+/** 操作の付いた通知を自動で消すまでの時間（ms）。読んで押すまでの時間を取る */
+const ACTION_NOTIFICATION_DURATION_MS = 8000;
 
 /**
  * トースト通知の一覧
@@ -22,22 +31,38 @@ class Notifications {
   /** 表示中の通知（古い順）。中身は書き換えず配列ごと置き換える */
   items = $state.raw<ErrorNotification[]>([]);
 
-  add(message: string, type: ErrorNotification['type'] = 'error'): void {
+  add(
+    message: string,
+    type: ErrorNotification['type'] = 'error',
+    action?: NotificationAction
+  ): void {
     const notification: ErrorNotification = {
       id: crypto.randomUUID(),
       message,
       type,
-      timestamp: new Date()
+      timestamp: new Date(),
+      action
     };
 
     this.items = [...this.items, notification];
 
     // 一定時間後に自動削除
-    setTimeout(() => this.remove(notification.id), NOTIFICATION_DURATION_MS);
+    setTimeout(
+      () => this.remove(notification.id),
+      action ? ACTION_NOTIFICATION_DURATION_MS : NOTIFICATION_DURATION_MS
+    );
   }
 
   remove(id: string): void {
     this.items = this.items.filter((n) => n.id !== id);
+  }
+
+  /** 通知の操作を実行する（通知は消す。すでに消えた通知では、何もしない） */
+  runAction(id: string): void {
+    const notification = this.items.find((n) => n.id === id);
+    if (!notification?.action) return;
+    this.remove(id);
+    notification.action.run();
   }
 
   clear(): void {
@@ -106,9 +131,11 @@ export function handleError(error: unknown, context?: string): void {
 
 /**
  * 成功メッセージを表示
+ *
+ * @param action - 通知に付ける操作（取り消せる操作の「元に戻す」など）
  */
-export function showSuccess(message: string): void {
-  notifications.add(message, 'info');
+export function showSuccess(message: string, action?: NotificationAction): void {
+  notifications.add(message, 'info', action);
 }
 
 /**

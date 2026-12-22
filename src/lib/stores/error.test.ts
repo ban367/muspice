@@ -63,6 +63,31 @@ describe('notifications', () => {
   });
 });
 
+describe('操作の付いた通知', () => {
+  it('操作を実行すると、通知を消してから1回だけ呼ぶ', () => {
+    const run = vi.fn();
+    showSuccess('1曲をプレイリストから削除しました', { label: '元に戻す', run });
+    const { id } = lastNotification();
+
+    notifications.runAction(id);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(notifications.items).toEqual([]);
+
+    // 消えた通知の操作は、もう呼ばない
+    notifications.runAction(id);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('操作の付いた通知は、8秒で消える（押すまでの時間を取る）', () => {
+    showSuccess('1曲をプレイリストから削除しました', { label: '元に戻す', run: vi.fn() });
+
+    vi.advanceTimersByTime(5000);
+    expect(notifications.items).toHaveLength(1);
+    vi.advanceTimersByTime(3000);
+    expect(notifications.items).toEqual([]);
+  });
+});
+
 describe('toErrorMessage', () => {
   it('構造化エラーはオブジェクトのまま文字列化せずメッセージを取り出す', () => {
     const error = { code: 'IO', message: 'Permission denied (os error 13)' };

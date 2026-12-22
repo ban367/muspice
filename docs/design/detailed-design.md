@@ -815,33 +815,35 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 
 ### プレイリスト
 
-| コマンド                      | 引数                          | 戻り値                          |
-| ----------------------------- | ----------------------------- | ------------------------------- |
-| `create_playlist`             | `name`                        | `Playlist`                      |
-| `create_playlist_with_tracks` | `name`, `trackIds`            | `Playlist`                      |
-| `get_playlists`               | なし                          | `Playlist[]`                    |
-| `get_playlist_tracks`         | `playlistId`                  | `Track[]`                       |
-| `rename_playlist`             | `playlistId`, `name`          | `void`                          |
-| `set_playlist_description`    | `playlistId`, `description`   | `void`                          |
-| `delete_playlist`             | `playlistId`                  | `void`                          |
-| `add_tracks_to_playlist`      | `playlistId`, `trackIds`      | `number`                        |
-| `remove_tracks_from_playlist` | `playlistId`, `trackIds`      | `number`                        |
-| `reorder_playlist_tracks`     | `playlistId`, `trackIds`      | `void`                          |
-| `get_playlist_folders`        | なし                          | `PlaylistFolder[]`              |
-| `create_playlist_folder`      | `name`                        | `PlaylistFolder`                |
-| `rename_playlist_folder`      | `folderId`, `name`            | `void`                          |
-| `delete_playlist_folder`      | `folderId`                    | `void`                          |
-| `move_playlist`               | `playlistId`, `folderId`      | `void`                          |
-| `reorder_playlists`           | `playlistIds`                 | `void`                          |
-| `reorder_playlist_folders`    | `folderIds`                   | `void`                          |
-| `import_m3u_playlists`        | なし                          | `M3uImportResult[]`             |
-| `export_playlist_m3u`         | `playlistId`, `relativePaths` | `M3uExportResult \| null`       |
-| `export_all_playlists_m3u`    | `relativePaths`               | `PlaylistsExportResult \| null` |
+| コマンド                      | 引数                                        | 戻り値                          |
+| ----------------------------- | ------------------------------------------- | ------------------------------- |
+| `create_playlist`             | `name`                                      | `Playlist`                      |
+| `create_playlist_with_tracks` | `name`, `trackIds`                          | `Playlist`                      |
+| `get_playlists`               | なし                                        | `Playlist[]`                    |
+| `get_playlist_tracks`         | `playlistId`                                | `Track[]`                       |
+| `rename_playlist`             | `playlistId`, `name`                        | `void`                          |
+| `set_playlist_description`    | `playlistId`, `description`                 | `void`                          |
+| `delete_playlist`             | `playlistId`                                | `void`                          |
+| `add_tracks_to_playlist`      | `playlistId`, `trackIds`                    | `number`                        |
+| `remove_tracks_from_playlist` | `playlistId`, `trackIds`                    | `number`                        |
+| `restore_playlist_tracks`     | `playlistId`, `tracks`（`PlaylistTrack[]`） | `number`                        |
+| `reorder_playlist_tracks`     | `playlistId`, `trackIds`                    | `void`                          |
+| `get_playlist_folders`        | なし                                        | `PlaylistFolder[]`              |
+| `create_playlist_folder`      | `name`                                      | `PlaylistFolder`                |
+| `rename_playlist_folder`      | `folderId`, `name`                          | `void`                          |
+| `delete_playlist_folder`      | `folderId`                                  | `void`                          |
+| `move_playlist`               | `playlistId`, `folderId`                    | `void`                          |
+| `reorder_playlists`           | `playlistIds`                               | `void`                          |
+| `reorder_playlist_folders`    | `folderIds`                                 | `void`                          |
+| `import_m3u_playlists`        | なし                                        | `M3uImportResult[]`             |
+| `export_playlist_m3u`         | `playlistId`, `relativePaths`               | `M3uExportResult \| null`       |
+| `export_all_playlists_m3u`    | `relativePaths`                             | `PlaylistsExportResult \| null` |
 
 `add_tracks_to_playlist`は、複数のトラックを渡した順に1つのトランザクションで追加する。すでに入っているトラックは飛ばし、追加したトラック数を返す。見つからないトラックがある場合は`NOT_FOUND`で、1曲も追加しない。
 
 - 1つのプレイリストに、同じ曲は1回だけ入る（`playlist_tracks`の主キーは`(playlist_id, track_id)`。ADR-043）
 - `remove_tracks_from_playlist`は、複数のトラックを1つのトランザクションで外し、残った曲の位置を詰める。入っていないトラックは飛ばし、外したトラック数を返す
+- `restore_playlist_tracks`は、外した曲を元の位置へ戻す（通知の「元に戻す」。ADR-145）。`tracks`は、外す前の位置と追加日時（フロントが、外す前のプレイリストから控える）。位置の小さい順に、その位置へ入れ（プレイリストの長さより後ろの位置は末尾）、全体の位置を連番に振り直す。追加日時は、そのまま保存する（日時として読めない値と、負の位置は`Validation`）。すでに入っている曲と、ライブラリにもうない曲は飛ばし、戻したトラック数を返す
 - `create_playlist_with_tracks`は、渡した曲を渡した順に入れたプレイリストを作る（再生キューの保存に使う）。同じ曲は最初の1回だけを入れる。見つからない曲がある場合は`NOT_FOUND`で、プレイリストを作らない
 - `set_playlist_description`は、説明を変える（前後の空白を除く。空・`null`は説明なし。1000文字まで）
 
