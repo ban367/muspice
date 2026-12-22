@@ -24,6 +24,8 @@ import { notifications } from './error.svelte.js';
 const listeners = vi.hoisted(() => new Set<(event: { payload: unknown }) => void>());
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     playbackPlay: vi.fn(async () => ({ duration: 200 })),
     playbackSetNext: vi.fn(async () => null),

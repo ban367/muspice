@@ -226,8 +226,7 @@ pub fn read_manifest(root: &Path) -> AppResult<Option<Manifest>> {
     })?;
     if manifest.version > MANIFEST_VERSION {
         return Err(AppError::Validation(
-            "デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません"
-                .to_string(),
+            crate::error::reason::DEVICE_MANIFEST_NEWER.to_string(),
         ));
     }
 

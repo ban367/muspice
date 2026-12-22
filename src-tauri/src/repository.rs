@@ -367,8 +367,7 @@ pub fn ensure_no_cue_tracks(conn: &Connection, track_ids: &[String]) -> AppResul
     for track_id in track_ids {
         if is_cue_track(conn, track_id)? {
             return Err(AppError::Validation(
-                "CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません"
-                    .to_string(),
+                crate::error::reason::CUE_TRACK_READ_ONLY.to_string(),
             ));
         }
     }

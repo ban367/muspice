@@ -109,7 +109,7 @@ fn resolve_destination(
                 .state::<AppState>()
                 .with_db(|db| find_music_folder(db))?
                 .ok_or_else(|| {
-                    AppError::NotFound("音楽フォルダが設定されていません".to_string())
+                    AppError::NotFound(crate::error::reason::MUSIC_FOLDER_NOT_SET.to_string())
                 })?;
             let folder = PathBuf::from(folder.path);
             if !folder.is_dir() {
@@ -237,7 +237,7 @@ pub async fn organize_files(
         let organize = app.state::<OrganizeState>();
         let _running = organize
             .begin()
-            .ok_or_else(|| AppError::Busy("ファイルの整理を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy(crate::error::reason::ORGANIZE_RUNNING.to_string()))?;
         let state = app.state::<AppState>();
         let result = organize_blocking(
             state.inner(),
@@ -451,8 +451,10 @@ fn execute_plan(
         })?;
         if required_bytes.saturating_add(SPACE_MARGIN_BYTES) > free_bytes {
             return Err(AppError::Validation(format!(
-                "音楽フォルダのドライブの空き容量が足りません（必要: {}バイト、空き: {}バイト）",
-                required_bytes, free_bytes
+                "{}（必要: {}バイト、空き: {}バイト）",
+                crate::error::reason::MUSIC_FOLDER_DRIVE_FULL,
+                required_bytes,
+                free_bytes
             )));
         }
     }

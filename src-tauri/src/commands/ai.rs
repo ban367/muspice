@@ -50,7 +50,7 @@ pub async fn delete_music_analysis(
 ) -> AppResult<MusicAnalysisStatus> {
     if analysis.is_running() {
         return Err(AppError::Busy(
-            "曲の解析を実行中です。止めてから削除してください".to_string(),
+            crate::error::reason::ANALYSIS_RUNNING.to_string(),
         ));
     }
     state.with_db(|db| music_analysis::delete_all(db))?;

@@ -77,9 +77,9 @@ pub async fn start_loudness_scan(
 
     run_blocking(move || {
         let scan = app.state::<LoudnessScanState>();
-        let _running = scan
-            .begin()
-            .ok_or_else(|| AppError::Busy("音量の解析を実行中です".to_string()))?;
+        let _running = scan.begin().ok_or_else(|| {
+            AppError::Busy(crate::error::reason::LOUDNESS_SCAN_RUNNING.to_string())
+        })?;
         let state = app.state::<AppState>();
 
         let tracks = state.with_db(|db| crate::repository::find_all_tracks(db))?;

@@ -138,7 +138,7 @@ fn validate_device_folder(state: &AppState, folder: &Path) -> AppResult<String> 
         .any(|folder| folders_overlap(root, Path::new(&folder.path)))
     {
         return Err(AppError::Validation(
-            "ライブラリフォルダと重なるフォルダは、転送先にできません".to_string(),
+            crate::error::reason::DEVICE_FOLDER_OVERLAPS_LIBRARY.to_string(),
         ));
     }
     Ok(path)
@@ -292,7 +292,7 @@ fn relink_device(state: &AppState, device_id: &str, folder: &Path) -> AppResult<
         Some(manifest) if manifest.device_id == device_id => {}
         Some(_) => {
             return Err(AppError::Validation(
-                "このフォルダは別のデバイスの転送先として使われています".to_string(),
+                crate::error::reason::DEVICE_FOLDER_IN_USE.to_string(),
             ));
         }
         None => write_manifest(root, &Manifest::new(device_id))?,
@@ -402,10 +402,7 @@ fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
     });
     // デバイス上の配置の書式（保存する時に確かめているため、読めないのは記録が壊れた場合だけ）
     let template = Template::parse(&device.path_template).map_err(|_| {
-        AppError::Validation(
-            "デバイスの配置の書式を読めません。デバイスのページで、書式を直してください"
-                .to_string(),
-        )
+        AppError::Validation(crate::error::reason::DEVICE_TEMPLATE_UNREADABLE.to_string())
     })?;
     let mut dir_cache = DirCache::default();
     // 変換できない環境（macOSでない・`afconvert`がない）では、設定によらず変換しない
@@ -655,7 +652,7 @@ pub async fn eject_sync_device(device_id: String, app_handle: AppHandle) -> AppR
     run_blocking(move || {
         if app_handle.state::<DeviceSyncState>().is_running() {
             return Err(AppError::Busy(
-                "同期の実行中は、デバイスを取り出せません".to_string(),
+                crate::error::reason::EJECT_DURING_SYNC.to_string(),
             ));
         }
         let device = app_handle
@@ -683,8 +680,7 @@ fn ensure_registered_device(root: &Path, device_id: &str) -> AppResult<()> {
         Ok(())
     } else {
         Err(AppError::NotFound(
-            "デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）"
-                .to_string(),
+            crate::error::reason::DEVICE_NOT_REGISTERED_HERE.to_string(),
         ))
     }
 }
@@ -693,7 +689,7 @@ fn ensure_registered_device(root: &Path, device_id: &str) -> AppResult<()> {
 fn eject_volume(mount_point: &Path) -> AppResult<()> {
     if !mount_point.is_dir() {
         return Err(AppError::NotFound(
-            "デバイスが見つかりません（すでに取り出されている可能性があります）".to_string(),
+            crate::error::reason::DEVICE_ALREADY_EJECTED.to_string(),
         ));
     }
     let output = std::process::Command::new("/usr/sbin/diskutil")
@@ -712,8 +708,7 @@ fn eject_volume(mount_point: &Path) -> AppResult<()> {
             detail
         );
         Err(AppError::Unavailable(
-            "デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）"
-                .to_string(),
+            crate::error::reason::EJECT_FAILED.to_string(),
         ))
     }
 }
@@ -761,7 +756,7 @@ pub async fn run_device_sync(
         let sync_state = app_handle.state::<DeviceSyncState>();
         let _running = sync_state
             .begin()
-            .ok_or_else(|| AppError::Busy("他のデバイスへの同期が実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy(crate::error::reason::OTHER_SYNC_RUNNING.to_string()))?;
         let state = app_handle.state::<AppState>();
 
         sync_device(
@@ -797,13 +792,13 @@ fn sync_device(
     let prepared = prepare_sync(state, device_id)?;
     if prepared.device.has_no_source() {
         return Err(AppError::Validation(
-            "同期する対象（全曲またはプレイリスト）を選択してください".to_string(),
+            crate::error::reason::SYNC_NOTHING_SELECTED.to_string(),
         ));
     }
     let summary = summarize_plan(&prepared.plan, free_space(&prepared.root)?)?;
     if !summary.has_enough_space {
         return Err(AppError::Validation(
-            "デバイスの空き容量が足りません".to_string(),
+            crate::error::reason::DEVICE_STORAGE_FULL.to_string(),
         ));
     }
 

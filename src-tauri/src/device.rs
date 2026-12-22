@@ -356,7 +356,7 @@ pub fn validate_device_name(name: &str) -> AppResult<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(AppError::Validation(
-            "デバイス名を入力してください".to_string(),
+            crate::error::reason::DEVICE_NAME_EMPTY.to_string(),
         ));
     }
     if trimmed.chars().count() > MAX_DEVICE_NAME_LENGTH {

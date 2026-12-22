@@ -687,7 +687,8 @@ pub fn set_file_album_art(file_path: &Path, picture: &EmbeddedPicture) -> AppRes
 fn validate_album_art(data: &[u8]) -> AppResult<MimeType> {
     if data.len() as u64 > MAX_ALBUM_ART_BYTES {
         return Err(AppError::Validation(format!(
-            "画像が大きすぎます（{}MBまで）",
+            "{}（{}MBまで）",
+            crate::error::reason::IMAGE_TOO_LARGE,
             MAX_ALBUM_ART_BYTES / (1024 * 1024)
         )));
     }
@@ -695,7 +696,7 @@ fn validate_album_art(data: &[u8]) -> AppResult<MimeType> {
         Some("image/png") => Ok(MimeType::Png),
         Some(_) => Ok(MimeType::Jpeg),
         None => Err(AppError::Validation(
-            "JPEGまたはPNGの画像を選んでください".to_string(),
+            crate::error::reason::IMAGE_NOT_JPEG_OR_PNG.to_string(),
         )),
     }
 }
@@ -738,7 +739,7 @@ pub fn validate_metadata(metadata: &Metadata) -> AppResult<()> {
         && !YEAR_RANGE.contains(&year)
     {
         return Err(AppError::Validation(
-            "年は1000から9999の範囲で指定してください".to_string(),
+            crate::error::reason::YEAR_OUT_OF_RANGE.to_string(),
         ));
     }
 
@@ -763,7 +764,7 @@ pub fn validate_metadata(metadata: &Metadata) -> AppResult<()> {
         && !BPM_RANGE.contains(&bpm)
     {
         return Err(AppError::Validation(
-            "BPMは1から999の範囲で指定してください".to_string(),
+            crate::error::reason::BPM_OUT_OF_RANGE.to_string(),
         ));
     }
 
@@ -1252,7 +1253,7 @@ pub fn update_file_rating(file_path: &Path, rating: i32) -> AppResult<()> {
 pub fn validate_rating(rating: i32) -> AppResult<()> {
     if !rating_tag::RATING_RANGE.contains(&rating) {
         return Err(AppError::Validation(
-            "評価は、星0から5までを0.5刻みで指定してください".to_string(),
+            crate::error::reason::RATING_INVALID.to_string(),
         ));
     }
     Ok(())
