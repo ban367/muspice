@@ -56,6 +56,10 @@ const BUFFER_SECONDS: f64 = 0.5;
 /// 再生中に、リングバッファの補充と再生位置の確認をする間隔
 const TICK: Duration = Duration::from_millis(10);
 
+/// 続けてパニックした回数がこの数を超えたら、再生エンジンのスレッドを終える
+/// （止めても直らない状態で、パニックと復帰を繰り返さない）
+const MAX_CONSECUTIVE_PANICS: u32 = 3;
+
 /// 再生位置を通知する間隔
 const POSITION_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -570,6 +574,7 @@ impl Engine {
     }
 
     fn run(mut self, commands: Receiver<Command>) {
+        let mut consecutive_panics = 0;
         loop {
             let command = match self.wait_duration() {
                 Some(timeout) => match commands.recv_timeout(timeout) {
@@ -582,18 +587,60 @@ impl Engine {
                     Err(_) => return,
                 },
             };
-            if let Some(command) = command {
-                if !self.handle(command) {
-                    return;
-                }
-                // たまっているコマンドを先に片付ける（シークバーのドラッグなど）
-                while let Ok(command) = commands.try_recv() {
-                    if !self.handle(command) {
+            // 処理の途中でパニックしても、スレッドを終わらせない（スレッドが終わると、以後の再生の
+            // コマンドは、アプリを再起動するまですべて失敗する）。デコーダーのパニックは
+            // `TrackDecoder`が受け止めるため、ここへ来るのは、それ以外の場所でのパニック
+            let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.step(command, &commands)
+            }));
+            match step {
+                Ok(true) => consecutive_panics = 0,
+                Ok(false) => return,
+                Err(_) => {
+                    consecutive_panics += 1;
+                    if consecutive_panics > MAX_CONSECUTIVE_PANICS {
+                        log::error!("The playback engine keeps panicking; stopping the engine");
                         return;
                     }
+                    self.recover_from_panic();
                 }
             }
-            self.tick();
+        }
+    }
+
+    /// コマンドを1つ（と、たまっているコマンド）処理し、定期的な処理を行う（falseを返したら、
+    /// スレッドを終える）
+    fn step(&mut self, command: Option<Command>, commands: &Receiver<Command>) -> bool {
+        if let Some(command) = command {
+            if !self.handle(command) {
+                return false;
+            }
+            // たまっているコマンドを先に片付ける（シークバーのドラッグなど）
+            while let Ok(command) = commands.try_recv() {
+                if !self.handle(command) {
+                    return false;
+                }
+            }
+        }
+        self.tick();
+        true
+    }
+
+    /// 処理の途中でパニックした: 再生を止めて知らせ、次のコマンドを待つ
+    ///
+    /// パニックした時点の状態は、途中まで書き換わっていることがある。再生を止めると、曲・変換器・
+    /// 書き込み待ちの音声をすべて手放すため、次の`play`は、まっさらな状態から始まる。
+    fn recover_from_panic(&mut self) {
+        log::error!("The playback engine panicked; stopping playback");
+        self.in_play = false;
+        self.failure_in_play = None;
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.fail(AppError::Playback(
+                "再生中に問題が起きたため、再生を止めました".to_string(),
+            ));
+        }));
+        if stopped.is_err() {
+            log::error!("Cannot stop playback after a panic");
         }
     }
 
@@ -3041,6 +3088,58 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert!(commands.send(Command::Pause).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// エンジンのスレッドの中でパニックしても、スレッドは終わらず、再生を止めて知らせる
+    /// （次の再生のコマンドを受け付ける）
+    #[test]
+    fn test_engine_thread_survives_a_panic() {
+        let output = Arc::new(Mutex::new(FakeOutput {
+            sample_rate: RATE,
+            ..FakeOutput::default()
+        }));
+        let (events, received) = mpsc::channel();
+        // 立てると、次の通知でパニックする（1回だけ）
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let panic_once = armed.clone();
+        let engine = PlaybackEngine::start_with_backend(
+            Box::new(FakeBackend(output.clone())),
+            options(),
+            Box::new(move |event| {
+                if panic_once.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    panic!("panic in the engine thread");
+                }
+                let _ = events.send(event);
+            }),
+        );
+        let dir = temp_dir("engine-panic");
+        let path = dir.join("a.wav");
+        write_wav(&path, RATE, 1, 80_000);
+        engine.play(request(5, &path)).unwrap();
+
+        // パニックの内容を、テストの出力に出さない
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let failed = loop {
+            if let Some(renderer) = output.lock().unwrap().renderer.as_mut() {
+                renderer.render(&mut [0.0f32; 512], 2);
+            }
+            match received.recv_timeout(Duration::from_millis(5)) {
+                Ok(PlaybackEvent::Failed { token, .. }) => break Some(token),
+                _ if Instant::now() < deadline => {}
+                _ => break None,
+            }
+        };
+        std::panic::set_hook(hook);
+        assert_eq!(failed, Some(5));
+
+        // スレッドは生きていて、次の曲を再生できる
+        let info = engine.play(request(6, &path)).unwrap();
+        assert_eq!(info.duration, Some(10.0));
+        drop(engine);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

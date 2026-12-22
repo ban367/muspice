@@ -134,12 +134,17 @@ impl TrackDecoder {
     }
 
     /// ファイルを開き、形式（サンプルレート・チャンネル数）を確かめる
+    ///
+    /// ファイルを読む操作（開く・デコード・シーク）は、どれも、デコーダーが壊れたファイル・細工された
+    /// ファイルでパニックしても、エラーとして返す（`catch_panic`）。呼ぶ側のスレッド（再生エンジン・
+    /// 音量の解析・形式の変換）を、1つのファイルで止めないため。
     pub fn open(path: &Path) -> AppResult<Self> {
-        // 外部のデコーダーが、壊れたファイルでパニックしても、エラーとして返す
-        let backend = match catch_panic(|| open_block_source(path).transpose())? {
-            Some(source) => Backend::Blocks(BlockDecoder::new(source)?),
-            None => Backend::Symphonia(Box::new(SymphoniaDecoder::open(path)?)),
-        };
+        let backend = catch_panic(|| {
+            Ok(match open_block_source(path).transpose()? {
+                Some(source) => Backend::Blocks(BlockDecoder::new(source)?),
+                None => Backend::Symphonia(Box::new(SymphoniaDecoder::open(path)?)),
+            })
+        })?;
         Ok(Self {
             backend,
             region: None,
@@ -151,10 +156,15 @@ impl TrackDecoder {
     /// 範囲の始まりへ移動し、それからは範囲の中の位置で、長さ・残り・シークを扱う。範囲の終わりで、
     /// 曲の終わり（`next_chunk`がNone）になる。
     pub fn with_region(mut self, region: TrackRegion) -> AppResult<Self> {
-        const CUE_FRAMES_PER_SECOND: u64 = 75;
+        const CUE_FRAMES_PER_SECOND: u128 = 75;
         let rate = u64::from(self.sample_rate());
-        let start_frame = region.start * rate / CUE_FRAMES_PER_SECOND;
-        let end_frame = region.end.map(|end| end * rate / CUE_FRAMES_PER_SECOND);
+        // CUEシートに書かれた位置は、とても大きいことがある（あふれる値は、上限にする）
+        let to_frame = |position: u64| {
+            u64::try_from(u128::from(position) * u128::from(rate) / CUE_FRAMES_PER_SECOND)
+                .unwrap_or(u64::MAX)
+        };
+        let start_frame = to_frame(region.start);
+        let end_frame = region.end.map(to_frame);
         if end_frame.is_some_and(|end| end <= start_frame) {
             return Err(AppError::Playback("曲の範囲が正しくありません".to_string()));
         }
@@ -179,10 +189,11 @@ impl TrackDecoder {
 
     /// ファイルの中の位置（秒）へ移動する（範囲を考えない）
     fn seek_file(&mut self, seconds: f64) -> AppResult<f64> {
-        match &mut self.backend {
+        let backend = &mut self.backend;
+        catch_panic(move || match backend {
             Backend::Symphonia(decoder) => decoder.seek(seconds),
             Backend::Blocks(decoder) => decoder.seek(seconds),
-        }
+        })
     }
 
     /// サンプルレート（Hz）
@@ -246,10 +257,11 @@ impl TrackDecoder {
             limit = Some(limit.map_or(remaining, |limit| limit.min(remaining)));
         }
         let channels = self.channels().max(1);
-        let chunk = match &mut self.backend {
+        let backend = &mut self.backend;
+        let chunk = catch_panic(move || match backend {
             Backend::Symphonia(decoder) => decoder.next_chunk_limited(limit),
             Backend::Blocks(decoder) => decoder.next_chunk_limited(limit),
-        }?;
+        })?;
         if let (Some(chunk), Some(region)) = (&chunk, &mut self.region) {
             region.returned += (chunk.len() / channels) as u64;
         }
@@ -284,7 +296,7 @@ impl TrackDecoder {
             }
             return Ok(length as f64 / rate);
         }
-        let reached = self.seek_file((region.start_frame + target) as f64 / rate)?;
+        let reached = self.seek_file(region.start_frame.saturating_add(target) as f64 / rate)?;
         let returned = ((reached * rate).round() as u64).saturating_sub(region.start_frame);
         if let Some(state) = &mut self.region {
             state.returned = returned;
@@ -502,7 +514,9 @@ impl SymphoniaDecoder {
                 if remaining == 0 {
                     return Ok(None);
                 }
-                range.end = range.end.min(range.start + remaining as usize);
+                // ファイルに書かれた曲の長さは、とても大きいことがある（足し算をあふれさせない）
+                let remaining = usize::try_from(remaining).unwrap_or(usize::MAX);
+                range.end = range.end.min(range.start.saturating_add(remaining));
             }
 
             // 上限を超える分は、次に返す
@@ -816,6 +830,88 @@ pub(crate) mod tests {
             );
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// ファイルに書かれた曲の長さがとても大きくても、あふれずに、ファイルの終わりまで返す
+    #[test]
+    fn test_a_huge_declared_length_does_not_overflow() {
+        let dir = temp_dir("huge-length");
+        let path = dir.join("a.wav");
+        write_wav(&path, 8_000, 1, 2_000);
+        let mut decoder = SymphoniaDecoder::open(&path).unwrap();
+        decoder.total_frames = Some(u64::MAX);
+
+        // 上限で区切ると、次のかたまりは、デコード済みの範囲の途中から始まる
+        let mut frames = 0;
+        while let Some(chunk) = decoder.next_chunk_limited(Some(10)).unwrap() {
+            frames += chunk.len();
+        }
+        assert_eq!(frames, 2_000);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// CUEシートの位置がとても大きくても、あふれずに、曲の終わりとして扱う
+    #[test]
+    fn test_region_far_beyond_the_file_is_an_empty_track() {
+        let dir = temp_dir("huge-region");
+        let path = dir.join("a.wav");
+        write_wav(&path, 7_500, 1, 1_000);
+
+        let mut decoder = TrackDecoder::open(&path)
+            .unwrap()
+            .with_region(TrackRegion {
+                start: u64::MAX / 2,
+                end: None,
+            })
+            .unwrap();
+        assert!(decoder.next_chunk().unwrap().is_none());
+
+        let mut decoder = TrackDecoder::open(&path)
+            .unwrap()
+            .with_region(TrackRegion {
+                start: 2,
+                end: Some(u64::MAX),
+            })
+            .unwrap();
+        assert_eq!(read_all(&mut decoder).len(), 800);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// デコーダーがシークでパニックしても、エラーとして返す（呼ぶ側のスレッドを止めない）
+    #[test]
+    fn test_a_panic_while_seeking_is_returned_as_an_error() {
+        struct PanickingSeek;
+        impl BlockSource for PanickingSeek {
+            fn sample_rate(&self) -> u32 {
+                1000
+            }
+            fn channels(&self) -> usize {
+                1
+            }
+            fn total_frames(&self) -> u64 {
+                20
+            }
+            fn block_range(&mut self, index: usize) -> AppResult<Option<(u64, u64)>> {
+                Ok((index < 2).then_some((index as u64 * 10, 10)))
+            }
+            fn find_block(&mut self, _frame: u64) -> AppResult<Option<usize>> {
+                panic!("panic on a malformed file");
+            }
+            fn decode_block(&mut self, _index: usize, out: &mut Vec<f32>) -> AppResult<()> {
+                out.clear();
+                out.resize(10, 0.5);
+                Ok(())
+            }
+        }
+        let mut decoder = TrackDecoder::from_block_source(Box::new(PanickingSeek)).unwrap();
+
+        // パニックの内容を、テストの出力に出さない
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let result = decoder.seek(0.005);
+        std::panic::set_hook(hook);
+
+        assert!(matches!(result, Err(AppError::Playback(_))));
     }
 
     /// CUEシートの曲の範囲だけを返す（ADR-123）

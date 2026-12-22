@@ -19,6 +19,13 @@ const MAX_MOOV_SIZE: u64 = 64 * 1024 * 1024;
 /// 曲の頭の遅延として受け入れる上限（秒）。これを超える値は、遅延ではなく編集とみなして使わない
 const MAX_DELAY_SECONDS: u64 = 1;
 
+/// 曲の長さとして受け入れる上限（音声のトラックの長さの何倍までか。これに1秒を足す）
+///
+/// ファイルに書かれた曲の長さ（`iTunSMPB`・編集リスト）は、音声のトラックの長さ（`mdhd`）を
+/// 超えないはずの値。壊れたファイル・細工されたファイルの、とても大きな値を使わないよう、
+/// 余裕を持たせた上限で捨てる。
+const MAX_TOTAL_RATIO: u64 = 2;
+
 /// 曲の頭・終わりの余分を取り除くための情報（フレームは、音声のサンプルレートでの数）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GaplessInfo {
@@ -39,7 +46,8 @@ fn read_moov(path: &Path) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
     let file_len = file.metadata().ok()?.len();
     let mut offset = 0u64;
-    while offset + 8 <= file_len {
+    // 位置の足し算は、あふれを確かめる（壊れた大きさで、位置が折り返して読み続けない）
+    while offset.checked_add(8).is_some_and(|end| end <= file_len) {
         file.seek(SeekFrom::Start(offset)).ok()?;
         let mut header = [0u8; 16];
         file.read_exact(&mut header[..8]).ok()?;
@@ -54,7 +62,7 @@ fn read_moov(path: &Path) -> Option<Vec<u8>> {
             // ファイルの終わりまで
             size = file_len - offset;
         }
-        if size < header_len || offset + size > file_len {
+        if size < header_len || offset.checked_add(size).is_none_or(|end| end > file_len) {
             return None;
         }
         if &header[4..8] == b"moov" {
@@ -136,8 +144,9 @@ struct Edit {
 
 fn read_first_edit(elst: &[u8]) -> Option<Edit> {
     let version = *elst.first()?;
-    let count = be_u32(elst, 4)? as usize;
     let entry_len = if version == 1 { 20 } else { 12 };
+    // 件数は、ボックスに入りきる数までにする（壊れた件数で、空回りしない）
+    let count = (be_u32(elst, 4)? as usize).min(elst.len().saturating_sub(8) / entry_len);
     let mut edits = (0..count).filter_map(|index| {
         let offset = 8 + index * entry_len;
         let (segment_duration, media_time) = if version == 1 {
@@ -162,31 +171,48 @@ fn read_first_edit(elst: &[u8]) -> Option<Edit> {
 /// `moov`の中身から情報を読む
 fn parse_moov(moov: &[u8], sample_rate: u32) -> Option<GaplessInfo> {
     let max_delay = MAX_DELAY_SECONDS * u64::from(sample_rate);
+    // タイムスケールでの長さを、フレーム数にする（`timescale`は0でないこと。あふれる値は上限にする）
+    let to_frames = |value: u64, timescale: u32| {
+        u64::try_from(u128::from(value) * u128::from(sample_rate) / u128::from(timescale))
+            .unwrap_or(u64::MAX)
+    };
+
+    // 最初の音声のトラックと、その長さ
+    let sound = boxes(moov)
+        .filter(|(kind, _)| *kind == b"trak".as_slice())
+        .find_map(|(_, track)| {
+            let media = find(track, b"mdia")?;
+            (find(media, b"hdlr")?.get(8..12)? == b"soun").then_some((track, media))
+        });
+    let media_header =
+        sound.and_then(|(_, media)| read_timescale_and_duration(find(media, b"mdhd")?));
+    // 曲の長さとして受け入れる上限（トラックの長さが書かれていないファイルでは、確かめない。
+    // 断片に分かれたMP4は、`mdhd`の長さが0のことがある）
+    let max_total = media_header
+        .filter(|(timescale, duration)| *timescale != 0 && *duration != 0)
+        .map(|(timescale, duration)| {
+            to_frames(duration, timescale)
+                .saturating_mul(MAX_TOTAL_RATIO)
+                .saturating_add(u64::from(sample_rate))
+        });
+    let is_plausible = |total: u64| max_total.is_none_or(|max| total <= max);
 
     // iTunSMPBがあれば、サンプル単位で正確なためそちらを使う
     if let Some(info) = read_itunsmpb(moov)
         && info.delay <= max_delay
+        && info.total_frames.is_some_and(is_plausible)
     {
         return Some(info);
     }
 
     let (movie_timescale, _) = read_timescale_and_duration(find(moov, b"mvhd")?)?;
-    // 最初の音声のトラック
-    let (track, media) = boxes(moov)
-        .filter(|(kind, _)| *kind == b"trak".as_slice())
-        .find_map(|(_, track)| {
-            let media = find(track, b"mdia")?;
-            (find(media, b"hdlr")?.get(8..12)? == b"soun").then_some((track, media))
-        })?;
-    let (media_timescale, media_duration) = read_timescale_and_duration(find(media, b"mdhd")?)?;
+    let (track, _) = sound?;
+    let (media_timescale, media_duration) = media_header?;
     let edit = read_first_edit(find(find(track, b"edts")?, b"elst")?)?;
     if movie_timescale == 0 || media_timescale == 0 {
         return None;
     }
 
-    let to_frames = |value: u64, timescale: u32| {
-        (u128::from(value) * u128::from(sample_rate) / u128::from(timescale)) as u64
-    };
     let delay = to_frames(edit.media_time, media_timescale);
     if delay > max_delay {
         return None;
@@ -205,7 +231,7 @@ fn parse_moov(moov: &[u8], sample_rate: u32) -> Option<GaplessInfo> {
     } else {
         from_edit
     };
-    (total_frames > 0).then_some(GaplessInfo {
+    (total_frames > 0 && is_plausible(total_frames)).then_some(GaplessInfo {
         delay,
         total_frames: Some(total_frames),
     })
@@ -397,6 +423,84 @@ mod tests {
         // 壊れたデータでもパニックしない
         assert_eq!(parse_moov(&[0xff; 64], 44_100), None);
         assert_eq!(parse_moov(&[], 44_100), None);
+    }
+
+    /// 音声のトラックの長さを大きく超える「曲の長さ」は使わない（細工された値で、長さがあふれない）
+    #[test]
+    fn test_ignores_a_total_far_beyond_the_media_duration() {
+        // iTunSMPBの元のサンプル数が、u64の上限
+        let mut moov = make_box(b"mvhd", &header(1000, 3000));
+        moov.extend(track(b"soun", (44_100, 135_168), None));
+        moov.extend(itunsmpb(
+            " 00000000 00000840 000002F4 FFFFFFFFFFFFFFFF 00000000 00000000",
+        ));
+        assert_eq!(parse_moov(&moov, 44_100), None);
+
+        // 編集リストがあれば、そちらを使う
+        let mut moov = make_box(b"mvhd", &header(1000, 3000));
+        moov.extend(track(b"soun", (44_100, 133_324), Some(&[(3000, 1024)])));
+        moov.extend(itunsmpb(
+            " 00000000 00000840 000002F4 FFFFFFFFFFFFFFFF 00000000 00000000",
+        ));
+        assert_eq!(
+            parse_moov(&moov, 44_100),
+            Some(GaplessInfo {
+                delay: 1024,
+                total_frames: Some(132_300)
+            })
+        );
+
+        // 編集の長さが、トラックの長さを大きく超える
+        let mut moov = make_box(b"mvhd", &header(1, 3));
+        moov.extend(track(b"soun", (44_100, 133_324), Some(&[(u32::MAX, 1024)])));
+        assert_eq!(parse_moov(&moov, 44_100), None);
+
+        // トラックの長さが書かれていない（断片に分かれたMP4）ファイルでは、確かめない
+        let mut moov = make_box(b"mvhd", &header(1000, 0));
+        moov.extend(track(b"soun", (44_100, 0), None));
+        moov.extend(itunsmpb(
+            " 00000000 00000840 000002F4 00000000000204CC 00000000 00000000",
+        ));
+        assert_eq!(
+            parse_moov(&moov, 44_100).unwrap().total_frames,
+            Some(0x204CC)
+        );
+    }
+
+    /// 編集の件数が壊れていても、ボックスに入っている分だけを読む（件数だけ空回りしない）
+    #[test]
+    fn test_edit_count_is_limited_to_the_entries_in_the_box() {
+        let mut body = elst(&[(3000, 1024)]);
+        body[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        let mut trak = make_box(b"edts", &make_box(b"elst", &body));
+        let mut mdia = make_box(b"mdhd", &header(44_100, 133_324));
+        mdia.extend(make_box(b"hdlr", &hdlr(b"soun")));
+        trak.extend(make_box(b"mdia", &mdia));
+        let mut moov = make_box(b"mvhd", &header(1000, 3000));
+        moov.extend(make_box(b"trak", &trak));
+
+        let started = std::time::Instant::now();
+        assert_eq!(parse_moov(&moov, 44_100).unwrap().delay, 1024);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// ボックスの大きさで位置があふれるファイルは、読むのをやめる（位置が折り返して読み続けない）
+    #[test]
+    fn test_read_stops_at_a_box_size_that_overflows() {
+        let dir = std::env::temp_dir().join(format!("muspice-mp4-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.m4a");
+
+        // 2つ目のボックスが、64bitの大きさで、位置との和がu64をあふれる
+        let mut file = make_box(b"ftyp", b"M4A \0\0\0\0");
+        file.extend_from_slice(&1u32.to_be_bytes());
+        file.extend_from_slice(b"free");
+        file.extend_from_slice(&(u64::MAX - 8).to_be_bytes());
+        file.extend_from_slice(&[0u8; 64]);
+        std::fs::write(&path, &file).unwrap();
+
+        assert_eq!(read(&path, 44_100), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
