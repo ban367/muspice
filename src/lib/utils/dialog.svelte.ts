@@ -14,10 +14,11 @@ import { m } from '#lib/i18n/i18n.svelte.js';
  * 同期的に呼ぶと戻り値のPromiseが常にtrue扱いになる（回答を待たずに処理が進む）。
  * 確認が必要な箇所では必ずこの関数をawaitして使う。
  * @param message - ダイアログに表示するメッセージ
- * @param okLabel - 実行するボタンの文言（省略時は「削除」）
+ * @param okLabel - 実行するボタンの文言（操作の名前。「削除」「解析」など。削除でない操作の確認に
+ *   「削除」と出さないよう、省略できない）
  * @returns 実行するボタンが押された場合はtrue
  */
-export function confirmDestructive(message: string, okLabel = m.common.delete): Promise<boolean> {
+export function confirmDestructive(message: string, okLabel: string): Promise<boolean> {
   return confirm(message, {
     title: m.dialog.confirmTitle,
     kind: 'warning',

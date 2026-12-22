@@ -21,7 +21,7 @@
   );
 
   async function handleDelete() {
-    if (!(await confirmDestructive(m.musicAnalysis.deleteConfirm))) return;
+    if (!(await confirmDestructive(m.musicAnalysis.deleteConfirm, m.common.delete))) return;
     await musicAnalysis.deleteAll();
   }
 </script>

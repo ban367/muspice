@@ -9,10 +9,15 @@
 
   開いたときは`data-autofocus`を付けた要素にフォーカスする（ない場合はブラウザの既定どおり
   最初のフォーカス可能な要素。ヘッダーがあれば×ボタン）。
+
+  `guardInput`を付けると、中の入力欄を書き換えた後は、Escキー・背景クリックで閉じる前に、破棄するかを
+  確かめる（入力の多いダイアログで、弾みで閉じて入力を失わないように。×ボタンと、呼び出し側の
+  「キャンセル」は、そのまま閉じる）。
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import DiscardConfirm from './DiscardConfirm.svelte';
 
   interface Props {
     /** 表示するか */
@@ -27,6 +32,8 @@
     label?: string;
     /** falseのとき閉じる操作を受け付けない（処理中など） */
     dismissible?: boolean;
+    /** 中の入力欄を書き換えた後は、Escキー・背景クリックで閉じる前に確かめるか */
+    guardInput?: boolean;
     /** パネルに追加するクラス（幅の指定など） */
     class?: string;
     /** 本文を包む要素のクラス（独自のレイアウトにする場合に差し替える） */
@@ -44,6 +51,7 @@
     titleIcon,
     label,
     dismissible = true,
+    guardInput = false,
     class: className = 'max-w-xl',
     bodyClass = 'p-6 overflow-y-auto flex-1',
     children,
@@ -53,6 +61,19 @@
   const titleId = $props.id();
 
   let dialog = $state<HTMLDialogElement>();
+
+  /** 開いてから、中の入力欄が書き換えられたか（`guardInput`の時に、閉じる前に確かめるかを決める） */
+  let hasInput = $state(false);
+  /** 破棄するかを確かめているか */
+  let isConfirmingDiscard = $state(false);
+
+  // 閉じたら、次に開く時のために戻す
+  $effect(() => {
+    if (!open) {
+      hasInput = false;
+      isConfirmingDiscard = false;
+    }
+  });
 
   // 表示状態をdialog要素に反映する
   $effect(() => {
@@ -65,22 +86,38 @@
     }
   });
 
-  function requestClose() {
-    if (dismissible) onClose();
+  /**
+   * 閉じる操作を受け付ける
+   * @param isExplicit - 閉じると分かって押した操作か（×ボタン）。Escキー・背景クリックは、入力を
+   *   書き換えた後なら、破棄するかを確かめる（`guardInput`）
+   */
+  function requestClose(isExplicit = false) {
+    if (!dismissible) return;
+    if (guardInput && hasInput && !isExplicit) {
+      isConfirmingDiscard = true;
+      return;
+    }
+    onClose();
   }
 
   // Escキー: 閉じるかどうかは呼び出し側の状態で決めるため、ブラウザによる自動クローズは止める
   function handleCancel(event: Event) {
     event.preventDefault();
+    // 破棄するかを確かめている間のEscキーは、編集に戻る
+    if (isConfirmingDiscard) {
+      isConfirmingDiscard = false;
+      return;
+    }
     requestClose();
   }
 
   // ブラウザがcancelを止めずに閉じた場合（連続したEscキーなど）も表示状態と食い違わないようにする
   function handleClose() {
     if (!open) return;
-    if (dismissible) {
+    if (dismissible && !(guardInput && hasInput)) {
       onClose();
     } else {
+      // 閉じられない間・入力を書き換えた後は、開き直す（確かめずに、入力を失わない）
       dialog?.showModal();
     }
   }
@@ -119,7 +156,12 @@
   {@attach closeOnBackdropClick}
 >
   {#if open}
-    <div class="modal-content {className}">
+    <!-- 入力欄の書き換え（中の`input`・`change`）を受け取り、閉じる前に確かめるかを決める -->
+    <div
+      class="modal-content relative {className}"
+      oninput={() => (hasInput = true)}
+      onchange={() => (hasInput = true)}
+    >
       {#if title}
         <div class="flex justify-between items-center p-6 border-b border-border">
           <h3
@@ -131,7 +173,7 @@
           </h3>
           <button
             class="btn-icon w-8 h-8"
-            onclick={requestClose}
+            onclick={() => requestClose(true)}
             disabled={!dismissible}
             aria-label={m.common.close}
           >
@@ -161,6 +203,10 @@
         <div class="flex justify-end gap-3 p-6 border-t border-border">
           {@render footer()}
         </div>
+      {/if}
+
+      {#if isConfirmingDiscard}
+        <DiscardConfirm onDiscard={onClose} onKeep={() => (isConfirmingDiscard = false)} />
       {/if}
     </div>
   {/if}

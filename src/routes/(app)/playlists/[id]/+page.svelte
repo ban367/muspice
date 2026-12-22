@@ -78,7 +78,9 @@
   async function handleDeletePlaylist() {
     if (!selectedPlaylist) return;
 
-    if (!(await confirmDestructive(m.playlists.confirmDelete(selectedPlaylist.name)))) {
+    if (
+      !(await confirmDestructive(m.playlists.confirmDelete(selectedPlaylist.name), m.common.delete))
+    ) {
       return;
     }
 

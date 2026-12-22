@@ -13,6 +13,10 @@ export const ja = {
     ok: 'OK',
     cancel: 'キャンセル',
     close: '閉じる',
+    /** 入力した内容を破棄して閉じるかの確認（`DiscardConfirm`） */
+    discardConfirm: '入力した内容を破棄して、閉じますか？',
+    keepEditing: '編集に戻る',
+    discardAndClose: '破棄して閉じる',
     delete: '削除',
     deleting: '削除中...',
     save: '保存',
@@ -543,6 +547,8 @@ export const ja = {
     nextTrack: '次の曲（⌘]）',
     position: (current: number, count: number) => `${current} / ${count}`,
     moveFailed: '前後の曲への移動',
+    /** 「<」「>」を押したが、その先に編集できる曲がなかった */
+    cannotMove: 'その先には、移れる曲がありません（残りは、編集できない曲です）',
     loadingTracks: '曲を読み込み中...',
     noTracks: '編集する曲が見つかりません。ライブラリから外された可能性があります',
     bulkHint:
@@ -686,6 +692,8 @@ export const ja = {
     startMissing: 'タグのない曲を解析',
     confirmMissing: (count: number) =>
       `${count}曲の音量を解析して、音楽ファイルのタグへ書き込みます。ファイルが書き換わります。続けますか？`,
+    /** 上の確認の、実行するボタン */
+    confirmMissingOk: '解析する',
     /** 選んだ曲の解析の画面 */
     dialogTitle: (count: number) => `音量を解析（${count}曲）`,
     dialogDescription:
@@ -1754,6 +1762,9 @@ export const ja = {
       '書式を変えると、次の同期で、コピー済みの曲の名前を変えます（コピーし直しはしません）',
     applyLayout: '書式を適用',
     layoutApplied: '配置の書式を変えました。次の同期で、デバイス上の曲の名前を変えます',
+    /** 書式を書き換えたまま、「書式を適用」を押さずに同期しようとした */
+    layoutNotApplied:
+      '入力した書式は、まだ適用されていません。「書式を適用」を押すか、元の書式に戻してから、同期してください',
     /** 同期する内容の選択肢（どちらか一方。ADR-135） */
     syncAll: 'ライブラリの全曲',
     syncAllHint: 'すべてのプレイリスト・オートプレイリストも書き出します',

@@ -96,7 +96,7 @@
 
   // カスタムプリセットを削除
   async function deletePreset(name: string) {
-    if (await confirmDestructive(m.equalizer.confirmDeletePreset(name))) {
+    if (await confirmDestructive(m.equalizer.confirmDeletePreset(name), m.common.delete)) {
       equalizer.deleteCustomPreset(name);
     }
   }
