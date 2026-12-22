@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// 読み込む`.lrc`ファイルの大きさの上限（歌詞としては十分に大きい。これを超えるファイルは読まない）
-const MAX_LRC_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_LRC_FILE_BYTES: u64 = 1024 * 1024;
 
 /// 歌詞の出どころ
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

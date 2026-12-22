@@ -493,8 +493,9 @@ playlistCount: number } | null>("set_music_folder", { source }),
 	/**
 	 *  デバイスのドライブを取り出す（macOS。同期の後に使う。ADR-113）
 	 * 
-	 *  転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。同期の
-	 *  実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
+	 *  転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。フォルダの
+	 *  管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
+	 *  同期の実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
 	 */
 	ejectSyncDevice: (deviceId: string) => __TAURI_INVOKE<null>("eject_sync_device", { deviceId }),
 	/**  現在の設定を取得 */

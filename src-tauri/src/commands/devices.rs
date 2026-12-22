@@ -518,6 +518,8 @@ fn transcode_for(setting: &DeviceTranscode, track: &TransferTrack) -> Option<Tra
 /// 曲に添えてコピーするファイル（同じ名前の歌詞ファイルと、フォルダの画像。ADR-112）
 ///
 /// フォルダの画像は、アルバムアートの表示と同じ名前の優先順で、いちばん先の1つ（大きすぎる画像は使わない）。
+/// 歌詞ファイルも、歌詞として読む大きさ（1MB）までのものだけを使う。どちらも、シンボリックリンクは
+/// 使わない（入手したフォルダに置かれたリンクの先の中身を、デバイスへ書き出さない）。
 fn source_extras(dir_cache: &mut DirCache, track_path: &Path) -> Vec<SourceExtra> {
     let lyrics = dir_cache
         .lyrics_file(track_path)
@@ -530,8 +532,13 @@ fn source_extras(dir_cache: &mut DirCache, track_path: &Path) -> Vec<SourceExtra
         .into_iter()
         .chain(image)
         .filter_map(|(kind, path)| {
-            let metadata = fs::metadata(&path).ok().filter(|m| m.is_file())?;
-            if kind == ExtraKind::FolderImage && metadata.len() > MAX_ALBUM_ART_BYTES {
+            // `symlink_metadata`は、リンクをたどらない（リンクは、通常のファイルにならない）
+            let metadata = fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
+            let max_bytes = match kind {
+                ExtraKind::FolderImage => MAX_ALBUM_ART_BYTES,
+                ExtraKind::Lyrics => crate::lyrics::MAX_LRC_FILE_BYTES,
+            };
+            if metadata.len() > max_bytes {
                 return None;
             }
             Some(SourceExtra {
@@ -638,8 +645,9 @@ pub async fn get_sync_selection_summary(
 
 /// デバイスのドライブを取り出す（macOS。同期の後に使う。ADR-113）
 ///
-/// 転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。同期の
-/// 実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
+/// 転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。フォルダの
+/// 管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
+/// 同期の実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
 #[tauri::command]
 #[specta::specta]
 pub async fn eject_sync_device(device_id: String, app_handle: AppHandle) -> AppResult<()> {
@@ -653,14 +661,32 @@ pub async fn eject_sync_device(device_id: String, app_handle: AppHandle) -> AppR
         let device = app_handle
             .state::<AppState>()
             .with_db(|db| crate::device::find_device(db, &device_id))?;
-        let mount_point = crate::device::volume_mount_point(Path::new(&device.path))
+        let root = Path::new(&device.path);
+        let mount_point = crate::device::volume_mount_point(root)
             .filter(|_| cfg!(target_os = "macos"))
             .ok_or_else(|| {
                 AppError::Validation("このデバイスは、取り出せる場所にありません".to_string())
             })?;
+        ensure_registered_device(root, &device.id)?;
         eject_volume(&mount_point)
     })
     .await
+}
+
+/// フォルダが、登録したデバイスのものかを確かめる（管理ファイルのIDが同じか）
+///
+/// 取り出すドライブは、登録した時のパス（`/Volumes/名前`）から決める。同じ名前（`Untitled`・
+/// `NO NAME`）の別のドライブが付いていると、一覧が古いまま押した時に、無関係のドライブを取り出して
+/// しまうため、取り出す直前に確かめる。
+fn ensure_registered_device(root: &Path, device_id: &str) -> AppResult<()> {
+    if read_device_id(root).as_deref() == Some(device_id) {
+        Ok(())
+    } else {
+        Err(AppError::NotFound(
+            "デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）"
+                .to_string(),
+        ))
+    }
 }
 
 /// ドライブを取り出す（`diskutil eject`。macOSに付いているコマンド）
@@ -1607,5 +1633,90 @@ mod tests {
             relink_device(&fixture.state, &device_id, &other),
             Err(AppError::Validation(_))
         ));
+    }
+
+    /// 取り出す前に、フォルダが登録したデバイスのものかを確かめる（同じ名前の別のドライブを取り出さない）
+    #[test]
+    fn test_eject_is_refused_unless_the_folder_belongs_to_the_device() {
+        let fixture = Fixture::new();
+        let device_id = fixture.register(true, &[]);
+        assert!(ensure_registered_device(&fixture.device_root, &device_id).is_ok());
+
+        // 同じ場所に、別のデバイスの管理ファイルがある
+        write_manifest(&fixture.device_root, &Manifest::new("another-device")).unwrap();
+        assert!(matches!(
+            ensure_registered_device(&fixture.device_root, &device_id),
+            Err(AppError::NotFound(_))
+        ));
+
+        // 管理ファイルがない（ほかのドライブ・取り外した後）
+        fs::remove_dir_all(
+            fixture
+                .device_root
+                .join(crate::device_manifest::MANIFEST_DIR),
+        )
+        .unwrap();
+        assert!(matches!(
+            ensure_registered_device(&fixture.device_root, &device_id),
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    /// 歌詞ファイル・フォルダの画像がシンボリックリンクなら、添えない（リンク先の中身を、デバイスへ
+    /// 書き出さない）。大きすぎる歌詞ファイルも添えない
+    #[test]
+    fn test_sync_does_not_copy_linked_or_oversized_extras() {
+        let fixture = Fixture::new();
+        let linked = fixture.add_track(
+            "00000000-0000-0000-0000-000000000001",
+            "Artist",
+            "Album",
+            1,
+            "One",
+        );
+        let large = fixture.add_track(
+            "00000000-0000-0000-0000-000000000002",
+            "Artist",
+            "Album",
+            2,
+            "Two",
+        );
+        let plain = fixture.add_track(
+            "00000000-0000-0000-0000-000000000003",
+            "Artist",
+            "Album",
+            3,
+            "Three",
+        );
+        let secret = fixture._dir.path().join("secret.txt");
+        fs::write(&secret, "secret").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&secret, fixture.library.join(format!("{linked}.lrc")))
+                .unwrap();
+            std::os::unix::fs::symlink(&secret, fixture.library.join("cover.jpg")).unwrap();
+        }
+        let _ = linked;
+        fs::File::create(fixture.library.join(format!("{large}.lrc")))
+            .unwrap()
+            .set_len(crate::lyrics::MAX_LRC_FILE_BYTES + 1)
+            .unwrap();
+        fs::write(fixture.library.join(format!("{plain}.lrc")), "[00:01.00]la").unwrap();
+        let device_id = fixture.register(true, &[]);
+
+        let plan = fixture.plan(&device_id);
+        assert_eq!((plan.copy_count, plan.extra_copy_count), (3, 1));
+        let result = fixture.sync(&device_id);
+        assert_eq!((result.extra_copied_count, result.error_count), (1, 0));
+
+        assert_eq!(fixture.on_device("Music/Artist/Album/01 One.lrc"), None);
+        assert_eq!(fixture.on_device("Music/Artist/Album/02 Two.lrc"), None);
+        assert_eq!(fixture.on_device("Music/Artist/Album/cover.jpg"), None);
+        assert_eq!(
+            fixture
+                .on_device("Music/Artist/Album/03 Three.lrc")
+                .as_deref(),
+            Some("[00:01.00]la")
+        );
     }
 }
