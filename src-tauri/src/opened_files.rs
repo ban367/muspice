@@ -199,7 +199,7 @@ fn import_opened(
             errors.push(format!("音楽フォルダが見つかりません: {}", path));
         }
         Ok(ImportRun::NotEnoughSpace { .. }) => {
-            errors.push("音楽フォルダのドライブの空き容量が足りません".to_string());
+            errors.push(crate::error::reason::MUSIC_FOLDER_DRIVE_FULL.to_string());
         }
         Err(e) => errors.push(e.to_string()),
     };

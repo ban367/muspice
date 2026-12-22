@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands } from '#lib/bindings.js';
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     setMiniPlayer: vi.fn(async () => null)
   }

@@ -289,13 +289,13 @@ pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
     let invalid = |message: &str| Err(AppError::Validation(message.to_string()));
 
     if rules.rules.len() > MAX_RULES {
-        return invalid("条件が多すぎます（50個まで）");
+        return invalid(crate::error::reason::RULES_TOO_MANY);
     }
     if rules
         .limit
         .is_some_and(|limit| limit == 0 || limit > MAX_LIMIT)
     {
-        return invalid("曲数の上限は1から100000の範囲で指定してください");
+        return invalid(crate::error::reason::RULE_LIMIT_OUT_OF_RANGE);
     }
 
     for rule in &rules.rules {
@@ -303,10 +303,10 @@ pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
             SmartRule::Text { op, value, .. } => {
                 let needs_value = !matches!(op, TextOp::IsEmpty | TextOp::IsNotEmpty);
                 if needs_value && value.trim().is_empty() {
-                    return invalid("条件の値を入力してください");
+                    return invalid(crate::error::reason::RULE_VALUE_EMPTY);
                 }
                 if value.chars().count() > MAX_TEXT_LENGTH {
-                    return invalid("条件の値が長すぎます（255文字まで）");
+                    return invalid(crate::error::reason::RULE_VALUE_TOO_LONG);
                 }
             }
             SmartRule::Number {
@@ -322,15 +322,13 @@ pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
                 };
                 let in_range = |number: i32| (0..=max).contains(&number);
                 if !in_range(*value) {
-                    return invalid("条件の数値が範囲の外です");
+                    return invalid(crate::error::reason::RULE_NUMBER_OUT_OF_RANGE);
                 }
                 if *op == NumberOp::Between {
                     match value_to {
                         Some(value_to) if in_range(*value_to) && value_to >= value => {}
                         _ => {
-                            return invalid(
-                                "範囲の条件は、小さい値と大きい値の順に指定してください",
-                            );
+                            return invalid(crate::error::reason::RULE_RANGE_ORDER);
                         }
                     }
                 }
@@ -338,7 +336,7 @@ pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
             SmartRule::Date { op, days, .. } => {
                 let needs_days = matches!(op, DateOp::InLast | DateOp::NotInLast);
                 if needs_days && !(1..=MAX_DAYS).contains(days) {
-                    return invalid("日数は1から36500の範囲で指定してください");
+                    return invalid(crate::error::reason::RULE_DAYS_OUT_OF_RANGE);
                 }
             }
             SmartRule::Key { op, value } => {
@@ -384,24 +382,22 @@ pub fn validate_playlist_references(
         if let SmartRule::Playlist { playlist_id, .. } = rule
             && !crate::playlist::playlist_exists(conn, playlist_id)?
         {
-            return invalid("条件にしたプレイリストが見つかりません");
+            return invalid(crate::error::reason::RULE_PLAYLIST_MISSING);
         }
     }
 
     let mut visited = HashSet::new();
     for target in referenced_smart_playlists(rules) {
         if Some(target) == smart_playlist_id {
-            return invalid("オートプレイリストの条件に、そのオートプレイリスト自身は使えません");
+            return invalid(crate::error::reason::RULE_REFERS_TO_ITSELF);
         }
         let Some(target_rules) = find_rules(conn, target)? else {
-            return invalid("条件にしたオートプレイリストが見つかりません");
+            return invalid(crate::error::reason::RULE_SMART_PLAYLIST_MISSING);
         };
         if let Some(smart_playlist_id) = smart_playlist_id
             && refers_to(conn, &target_rules, smart_playlist_id, &mut visited)?
         {
-            return invalid(
-                "条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）",
-            );
+            return invalid(crate::error::reason::RULE_CIRCULAR);
         }
     }
     Ok(())

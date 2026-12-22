@@ -210,7 +210,7 @@ pub async fn convert_tracks(
         let convert = app.state::<ConvertState>();
         let _running = convert
             .begin()
-            .ok_or_else(|| AppError::Busy("形式の変換を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy(crate::error::reason::CONVERSION_RUNNING.to_string()))?;
         let state = app.state::<AppState>();
 
         // 書き出すフォルダは、Rust側のダイアログで選ぶ（WebViewからパスを受け取らない。ADR-005）

@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
+import { i18n } from '#lib/i18n/i18n.svelte.js';
+import { en } from '#lib/i18n/messages/en.js';
+import { ja } from '#lib/i18n/messages/ja.js';
 import { handleError, notifications, showSuccess, toErrorMessage } from './error.svelte.js';
 
 beforeEach(() => {
@@ -112,6 +116,41 @@ describe('toErrorMessage', () => {
     expect(
       toErrorMessage({ code: 'LOCK', message: 'データベースロックの取得に失敗しました' })
     ).toBe('処理が競合しています。しばらく待ってからもう一度お試しください。');
+  });
+
+  it('英語では、画面で直せる理由は理由の文にし、ほかはコードごとの汎用の文にする', () => {
+    i18n.language = 'en';
+    try {
+      expect(
+        toErrorMessage({
+          code: 'VALIDATION',
+          message: '同期する対象（全曲またはプレイリスト）を選択してください'
+        })
+      ).toBe('Choose what to sync: all tracks or playlists.');
+      // 文の後ろに値が付いていても、理由で見分ける
+      expect(
+        toErrorMessage({ code: 'VALIDATION', message: '画像が大きすぎます（10MBまで）' })
+      ).toBe('The image is too large.');
+      expect(toErrorMessage({ code: 'BUSY', message: '形式の変換を実行中です' })).toBe(
+        'A format conversion is running.'
+      );
+      // 一覧にない文は、コードごとの汎用の文
+      expect(toErrorMessage({ code: 'VALIDATION', message: '不正な位置です' })).toBe(
+        'The input is invalid. Please check the values and try again.'
+      );
+      // 技術的な失敗は、今までどおり汎用の文
+      expect(toErrorMessage({ code: 'IO', message: 'Permission denied (os error 13)' })).toBe(
+        'A file error occurred. Please check the file.'
+      );
+    } finally {
+      i18n.language = 'ja';
+    }
+  });
+
+  it('英語の理由の文は、バックエンドの一覧のすべてにある', () => {
+    expect(Object.keys(en.errors.byReason).sort()).toEqual(Object.keys(TRANSLATABLE_ERRORS).sort());
+    // 日本語は、バックエンドのメッセージをそのまま出す
+    expect(ja.errors.byReason).toEqual({});
   });
 
   it('文字列・Error・不明な値も変換する', () => {

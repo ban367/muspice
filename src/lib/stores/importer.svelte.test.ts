@@ -12,6 +12,8 @@ type ProgressListener = (event: { payload: ImportProgress }) => void;
 const listeners = new Set<ProgressListener>();
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     importFolder: vi.fn(),
     importFiles: vi.fn(),

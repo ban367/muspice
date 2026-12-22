@@ -155,7 +155,7 @@ impl Device<'_> {
             Ok(())
         } else {
             Err(AppError::Unavailable(
-                "デバイスが見つからなくなったため、同期を中止しました".to_string(),
+                crate::error::reason::DEVICE_LOST_DURING_SYNC.to_string(),
             ))
         }
     }
@@ -740,7 +740,7 @@ fn transcode_file(
         // 普通のコピーと同じく、コピーを打ち切る
         Err(_) if is_nearly_full(parent) => Err(io::Error::new(
             io::ErrorKind::StorageFull,
-            "デバイスの空き容量が足りません",
+            crate::error::reason::DEVICE_STORAGE_FULL,
         )),
         Err(e) => Err(io::Error::other(format!("変換できませんでした（{}）", e))),
     }

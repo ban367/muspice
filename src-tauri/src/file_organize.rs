@@ -220,11 +220,12 @@ impl Template {
         let invalid = |message: String| Err(AppError::Validation(message));
         let text = text.trim();
         if text.is_empty() {
-            return invalid("書式を入力してください".to_string());
+            return invalid(crate::error::reason::TEMPLATE_EMPTY.to_string());
         }
         if text.chars().count() > MAX_TEMPLATE_LENGTH {
             return invalid(format!(
-                "書式が長すぎます（{}文字以内）",
+                "{}（{}文字以内）",
+                crate::error::reason::TEMPLATE_TOO_LONG,
                 MAX_TEMPLATE_LENGTH
             ));
         }
@@ -234,14 +235,11 @@ impl Template {
         let in_place = segments.len() == 1;
         let file_name = segments.pop().unwrap_or_default();
         if file_name.trim().is_empty() {
-            return invalid("最後の「/」の後ろに、ファイル名の書式を入れてください".to_string());
+            return invalid(crate::error::reason::TEMPLATE_NO_FILE_NAME.to_string());
         }
         let file_name = parse_segment(file_name)?;
         if !file_name.iter().any(Part::has_field) {
-            return invalid(
-                "ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください"
-                    .to_string(),
-            );
+            return invalid(crate::error::reason::TEMPLATE_NO_FIELD.to_string());
         }
         // 先頭の`/`・続いた`/`でできる、空の階層は除く
         let folders = segments
@@ -311,7 +309,11 @@ fn parse_segment(segment: &str) -> AppResult<Vec<Part>> {
                     match chars.next() {
                         Some('%') => break,
                         Some(c) => name.push(c),
-                        None => return invalid("「%」が閉じられていません".to_string()),
+                        None => {
+                            return invalid(
+                                crate::error::reason::TEMPLATE_UNCLOSED_PERCENT.to_string(),
+                            );
+                        }
                     }
                 }
                 if name.is_empty() {
@@ -319,20 +321,28 @@ fn parse_segment(segment: &str) -> AppResult<Vec<Part>> {
                 } else {
                     match Field::from_name(&name) {
                         Some(field) => Part::Field(field),
-                        None => return invalid(format!("使えない項目です: %{}%", name)),
+                        None => {
+                            return invalid(format!(
+                                "{}: %{}%",
+                                crate::error::reason::TEMPLATE_UNKNOWN_FIELD,
+                                name
+                            ));
+                        }
                     }
                 }
             }
             '[' => {
                 if optional.is_some() {
-                    return invalid("「[」の中に「[」は書けません".to_string());
+                    return invalid(crate::error::reason::TEMPLATE_NESTED_BRACKET.to_string());
                 }
                 optional = Some(Vec::new());
                 continue;
             }
             ']' => match optional.take() {
                 Some(inner) => Part::Optional(inner),
-                None => return invalid("「]」に対応する「[」がありません".to_string()),
+                None => {
+                    return invalid(crate::error::reason::TEMPLATE_UNMATCHED_BRACKET.to_string());
+                }
             },
             c => Part::Text(c.to_string()),
         };
@@ -345,7 +355,7 @@ fn parse_segment(segment: &str) -> AppResult<Vec<Part>> {
     }
 
     if optional.is_some() {
-        return invalid("「[」が閉じられていません".to_string());
+        return invalid(crate::error::reason::TEMPLATE_UNCLOSED_BRACKET.to_string());
     }
     Ok(parts)
 }

@@ -1,7 +1,7 @@
 /**
  * 英語のメッセージ（形は日本語（`ja.ts`）の`Messages`型に合わせる）
  */
-import type { Messages } from './ja.js';
+import type { ErrorReason, Messages } from './ja.js';
 
 /** 数に合わせて単数形・複数形を選ぶ */
 function plural(count: number, one: string, other: string): string {
@@ -105,6 +105,83 @@ export const en: Messages = {
       PLAYBACK:
         'This file could not be played. The format may be unsupported, the file may be corrupted, or the output device may be unavailable.'
     },
+    // 利用者が画面で直せる理由（バックエンドの`error::reason`の文）は、英語でも理由を出す
+    byReason: {
+      conversionRunning: 'A format conversion is running.',
+      loudnessScanRunning: 'A loudness scan is running.',
+      organizeRunning: 'Files are being organized.',
+      otherSyncRunning: 'Another device is being synced.',
+      ejectDuringSync: "The device can't be ejected while a sync is running.",
+      analysisRunning: 'Track analysis is running. Stop it before deleting the results.',
+      deviceLostDuringSync: 'The sync was stopped because the device is no longer available.',
+      ejectFailed: 'The device could not be ejected. Another app may have files on it open.',
+      deviceNotRegisteredHere:
+        'The device was not found. It may have been removed, or another drive with the same name is connected.',
+      deviceAlreadyEjected: 'The device was not found. It may already have been ejected.',
+      syncNothingSelected: 'Choose what to sync: all tracks or playlists.',
+      deviceStorageFull: 'There is not enough free space on the device.',
+      deviceFolderInUse: 'This folder is already the destination of another device.',
+      deviceFolderOverlapsLibrary:
+        "A folder that overlaps a library folder can't be used as a destination.",
+      deviceTemplateUnreadable:
+        "The device's path template can't be read. Fix the template on the device page.",
+      deviceNameEmpty: 'Enter a device name.',
+      deviceManifestNewer:
+        "This device was synced with a newer version of Muspice, so this version can't sync it.",
+      templateEmpty: 'Enter a template.',
+      templateTooLong: 'The template is too long.',
+      templateNoFileName: 'Add a file name template after the last "/".',
+      templateNoField:
+        'Include a field such as %title% in the file name (the part after the last "/").',
+      templateUnclosedPercent: 'A "%" is not closed.',
+      templateUnknownField: 'The template uses a field that is not available.',
+      templateNestedBracket: 'A "[" can\'t be written inside another "[".',
+      templateUnmatchedBracket: 'A "]" has no matching "[".',
+      templateUnclosedBracket: 'A "[" is not closed.',
+      rulesTooMany: 'There are too many rules (up to 50).',
+      ruleLimitOutOfRange: 'The track limit must be between 1 and 100000.',
+      ruleValueEmpty: 'Enter a value for the rule.',
+      ruleValueTooLong: 'The rule value is too long (up to 255 characters).',
+      ruleNumberOutOfRange: 'A number in a rule is out of range.',
+      ruleRangeOrder:
+        'For a range rule, enter the smaller value first and the larger value second.',
+      ruleDaysOutOfRange: 'The number of days must be between 1 and 36500.',
+      rulePlaylistMissing: 'A playlist used in a rule was not found.',
+      ruleRefersToItself: "An auto playlist can't be used in its own rules.",
+      ruleSmartPlaylistMissing: 'An auto playlist used in a rule was not found.',
+      ruleCircular:
+        "The auto playlist used in a rule already uses this auto playlist in its rules. Two auto playlists can't refer to each other.",
+      playlistNameEmpty: 'Enter a playlist name.',
+      playlistNameTooLong: 'The playlist name must be 100 characters or fewer.',
+      playlistNameInvalidChars: "The playlist name contains characters that can't be used.",
+      folderNameEmpty: 'Enter a folder name.',
+      folderNameTooLong: 'The folder name must be 100 characters or fewer.',
+      descriptionTooLong: 'The description must be 1000 characters or fewer.',
+      imageNotJpegOrPng: 'Choose a JPEG or PNG image.',
+      imageTooLarge: 'The image is too large.',
+      yearOutOfRange: 'The year must be between 1000 and 9999.',
+      bpmOutOfRange: 'BPM must be between 1 and 999.',
+      ratingInvalid: 'The rating must be between 0 and 5 stars, in steps of 0.5.',
+      musicFolderNotRemovable:
+        "The music folder can't be removed. To use another folder, change the music folder.",
+      exclusionOutsideLibrary: 'Choose a folder inside a library folder.',
+      exclusionIsLibraryFolder: "A library folder itself can't be excluded.",
+      exclusionAlreadyExcluded: 'This folder is already excluded, or is inside an excluded folder.',
+      musicFolderNotSet: 'The music folder is not set.',
+      musicFolderDriveFull: "There is not enough free space on the music folder's drive.",
+      importNoMusicFiles: 'There are no music files that can be imported.',
+      importChoicePending:
+        'A folder is waiting for you to choose how to import it (reference or copy). Choose or cancel first, then import.',
+      libraryXmlNoTracks:
+        'This file has no tracks that can be imported. Choose a library XML file in the iTunes format.',
+      locateFileInLibrary: 'The chosen file is already in the library as another track.',
+      locateFileUnsupported: 'The chosen file is not a supported music file.',
+      locateFileAlreadyFound: "This track's file has already been found.",
+      cueTrackReadOnly:
+        "Tracks from a CUE sheet don't support operations that rewrite the file (editing tags or album art, organizing files, converting formats, loudness scans).",
+      cueTrackNotLocatable:
+        'A file location can\'t be set for a track from a CUE sheet. Use "Search in Folder...", or rescan the folder that contains the CUE sheet.'
+    } satisfies Record<ErrorReason, string>,
     unknown: 'An error occurred',
     withContext: (context, message) => `${context}: ${message}`,
     playbackFailed: 'Failed to play the track',

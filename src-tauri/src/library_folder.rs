@@ -630,7 +630,7 @@ pub fn add_exclusion(
         .any(|exclusion| is_same_or_within(relative, &exclusion.path))
     {
         return Err(AppError::Validation(
-            "すでに読み込まないフォルダです（または、その中のフォルダです）".to_string(),
+            crate::error::reason::EXCLUSION_ALREADY_EXCLUDED.to_string(),
         ));
     }
 
@@ -682,7 +682,7 @@ pub fn relative_to_folder(folder_path: &str, selected: &Path) -> AppResult<Strin
     };
     if relative.as_os_str().is_empty() {
         return Err(AppError::Validation(
-            "ライブラリフォルダそのものは、読み込まないフォルダにできません".to_string(),
+            crate::error::reason::EXCLUSION_IS_LIBRARY_FOLDER.to_string(),
         ));
     }
     relative
@@ -692,7 +692,7 @@ pub fn relative_to_folder(folder_path: &str, selected: &Path) -> AppResult<Strin
 }
 
 fn outside_folder_error() -> AppError {
-    AppError::Validation("ライブラリフォルダの中のフォルダを選んでください".to_string())
+    AppError::Validation(crate::error::reason::EXCLUSION_OUTSIDE_LIBRARY.to_string())
 }
 
 /// ほかのアプリが管理するフォルダの名前（新しく登録するフォルダの直下にあれば、読み込まないフォルダに

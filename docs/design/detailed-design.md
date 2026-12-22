@@ -1103,7 +1103,7 @@ OSのメディアキー・コントロールセンター・イヤホンのボタ
 
 - Rustコマンドは `AppResult<T>` を返し、エラーは `{ code, message }`（messageはユーザー向けの日本語）
 - DBロック/クエリエラーは文脈付きメッセージに変換
-- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`LOCK`・`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`ではバックエンドのメッセージ（利用者向けに書いた理由。ADR-150）。英語ではすべてcodeごとの汎用メッセージにする
+- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`LOCK`・`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`ではバックエンドのメッセージ（利用者向けに書いた理由。ADR-150）。英語では、利用者が画面で直せる理由（`error::reason`の文。ADR-151）は理由ごとの文、ほかはcodeごとの汎用メッセージにする
 - ミューテーション成功時はTanStack Queryのinvalidateで整合性を回復する。評価・お気に入りのように1曲の一部だけが変わる操作は、全曲の一覧を取り直さず、キャッシュの該当曲を書き換える（`queries/trackCache.ts`）
 
 ## 実装上の注意

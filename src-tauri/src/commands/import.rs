@@ -125,8 +125,7 @@ impl PendingImport {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if pending.is_some() {
             return Err(AppError::Validation(
-                "取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください"
-                    .to_string(),
+                crate::error::reason::IMPORT_CHOICE_PENDING.to_string(),
             ));
         }
         *pending = Some(targets);
@@ -298,7 +297,7 @@ pub async fn import_pending_folders(
             FolderImportMode::Copy => Some(
                 music_folder_destination(&app_handle.state::<AppState>(), &app_handle)?
                     .ok_or_else(|| {
-                        AppError::NotFound("音楽フォルダが設定されていません".to_string())
+                        AppError::NotFound(crate::error::reason::MUSIC_FOLDER_NOT_SET.to_string())
                     })?,
             ),
         };
@@ -366,7 +365,7 @@ fn start_import(
 ) -> AppResult<ImportOutcome> {
     if targets.is_empty() {
         return Err(AppError::Validation(
-            "インポートできる音楽ファイルがありません".to_string(),
+            crate::error::reason::IMPORT_NO_MUSIC_FILES.to_string(),
         ));
     }
     // ここから先の取り込みは、`cancel_import`で中止できる

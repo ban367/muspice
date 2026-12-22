@@ -303,6 +303,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             settings::DEFAULT_CROSSFADE_SECONDS,
         )
         .constant("AAC_BITRATES_KBPS", transcode::AAC_BITRATES_KBPS)
+        .constant("TRANSLATABLE_ERRORS", error::translatable_errors())
         .constant(
             "DEFAULT_AAC_BITRATE_KBPS",
             transcode::DEFAULT_AAC_BITRATE_KBPS,

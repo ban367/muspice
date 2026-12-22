@@ -271,14 +271,17 @@ fn read_picture_file(path: &Path) -> AppResult<EmbeddedPicture> {
         .len();
     if size > MAX_ALBUM_ART_BYTES {
         return Err(AppError::Validation(format!(
-            "画像が大きすぎます（{}MBまで）",
+            "{}（{}MBまで）",
+            crate::error::reason::IMAGE_TOO_LARGE,
             MAX_ALBUM_ART_BYTES / (1024 * 1024)
         )));
     }
 
     let data = std::fs::read(path).map_err(|e| AppError::Io(format!("画像を読めません: {}", e)))?;
     let mime_type = sniff_image_mime_type(&data)
-        .ok_or_else(|| AppError::Validation("JPEGまたはPNGの画像を選んでください".to_string()))?
+        .ok_or_else(|| {
+            AppError::Validation(crate::error::reason::IMAGE_NOT_JPEG_OR_PNG.to_string())
+        })?
         .to_string();
     Ok(EmbeddedPicture { data, mime_type })
 }

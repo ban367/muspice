@@ -72,8 +72,7 @@ fn import_file(
     let library = library_xml::parse(path)?;
     if library.tracks.is_empty() {
         return Err(AppError::Validation(
-            "このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）"
-                .to_string(),
+            crate::error::reason::LIBRARY_XML_NO_TRACKS.to_string(),
         ));
     }
     let matcher = TrackMatcher::new(state.with_db(|db| crate::repository::find_track_paths(db))?);

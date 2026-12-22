@@ -74,13 +74,13 @@ pub async fn locate_track_file(track_id: String, app: AppHandle) -> AppResult<Op
         let track = state.with_db(|db| crate::repository::find_track_by_id(db, &track_id))?;
         if !track.is_missing {
             return Err(AppError::Validation(
-                "この曲のファイルは見つかっています".to_string(),
+                crate::error::reason::LOCATE_FILE_ALREADY_FOUND.to_string(),
             ));
         }
         // CUEシートの曲は、1つのファイルに結び付けられない（ADR-123）
         if track.cue.is_some() {
             return Err(AppError::Validation(
-                "CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください".to_string(),
+                crate::error::reason::CUE_TRACK_NOT_LOCATABLE.to_string(),
             ));
         }
 
@@ -152,7 +152,7 @@ fn nearest_existing_folder(path: &Path) -> Option<PathBuf> {
 fn relink_to_file(state: &AppState, track_id: &str, path: &Path) -> AppResult<Track> {
     if !path.is_file() || !is_supported_audio_file(path) {
         return Err(AppError::Validation(
-            "選んだファイルは、対応している音楽ファイルではありません".to_string(),
+            crate::error::reason::LOCATE_FILE_UNSUPPORTED.to_string(),
         ));
     }
     reject_file_on_device(state, path)?;
@@ -168,7 +168,7 @@ fn relink_to_file(state: &AppState, track_id: &str, path: &Path) -> AppResult<Tr
         }
         if is_registered_to_other(db, &file.file_path, track_id)? {
             return Err(AppError::Validation(
-                "選んだファイルは、ほかの曲としてライブラリにあります".to_string(),
+                crate::error::reason::LOCATE_FILE_IN_LIBRARY.to_string(),
             ));
         }
         crate::repository::relink_track_to_file(db, track_id, &file, modified_at)?;

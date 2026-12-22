@@ -163,8 +163,7 @@ fn remove_folder(state: &AppState, folder_id: &str, remove_tracks: bool) -> AppR
         let folder = find_folder(tx, folder_id)?;
         if folder.is_music_folder {
             return Err(AppError::Validation(
-                "音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください"
-                    .to_string(),
+                crate::error::reason::MUSIC_FOLDER_NOT_REMOVABLE.to_string(),
             ));
         }
         let removed = if remove_tracks {

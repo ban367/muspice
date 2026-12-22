@@ -4,7 +4,11 @@
  * 英語（`en.ts`）は同じ形（`Messages`型）にする。引数のある文言は関数にする。
  * 画面からは`#lib/i18n`の`m`を通して使う（例: `m.common.cancel`、`m.common.trackCount(3)`）。
  */
+import type { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
 import type { AppError } from '#lib/types/models.js';
+
+/** 英語の表示でも理由を出すエラーのキー（バックエンドの`error::reason`の文。ADR-151） */
+export type ErrorReason = keyof typeof TRANSLATABLE_ERRORS;
 
 export const ja = {
   common: {
@@ -111,6 +115,14 @@ export const ja = {
       PLAYBACK:
         'ファイルを再生できません。対応していない形式か、ファイルが破損している、または出力デバイスを使用できない可能性があります。'
     } as Partial<Record<AppError['code'], string>>,
+    /**
+     * 理由ごとのメッセージ（バックエンドの`TRANSLATABLE_ERRORS`のキー。ADR-151）
+     *
+     * 日本語では、バックエンドのメッセージをそのまま表示するため、含めない。英語では、利用者が
+     * 画面で直せる理由のすべてに、英語の文を用意する（`toErrorMessage`が、コードごとの汎用メッセージより
+     * 先に使う）。
+     */
+    byReason: {} as Partial<Record<ErrorReason, string>>,
     unknown: 'エラーが発生しました',
     /** エラーの通知（例: トラックの削除: ファイルが見つかりません） */
     withContext: (context: string, message: string) => `${context}: ${message}`,
