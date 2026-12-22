@@ -10,6 +10,7 @@
   import PlaylistIcon from '#lib/components/PlaylistIcon.svelte';
   import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { buildPlaylistTree, sortPlaylistItems } from '#lib/utils/playlistTree.js';
+  import { QueryState } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   const playlistsQuery = usePlaylistsQuery();
@@ -87,63 +88,68 @@
   </div>
 
   <div class="playlists-content">
-    {#if queryState.isLoading}
-      <div class="loading">{m.common.loading}</div>
-    {:else if playlists.length > 0 || smartPlaylists.length > 0}
-      {#if smartPlaylists.length > 0}
-        <section class="folder-section">
-          <h2 class="folder-title">{m.smartPlaylist.title}</h2>
-          <div class="playlists-grid">
-            {#each smartPlaylists as smartPlaylist (smartPlaylist.id)}
-              {@render card(
-                smartPlaylist.id,
-                smartPlaylist.name,
-                m.smartPlaylist.badge,
-                smartPlaylist.description,
-                true
-              )}
-            {/each}
-          </div>
-        </section>
+    <!-- 取得に失敗した時は、「プレイリストがありません」ではなく、失敗を出す（取り直しの失敗で、前の一覧が
+         ある時は、一覧のまま） -->
+    <QueryState
+      loading={queryState.isLoading}
+      error={playlistsQuery.data && smartPlaylistsQuery.data ? null : queryState.error}
+    >
+      {#if playlists.length > 0 || smartPlaylists.length > 0}
+        {#if smartPlaylists.length > 0}
+          <section class="folder-section">
+            <h2 class="folder-title">{m.smartPlaylist.title}</h2>
+            <div class="playlists-grid">
+              {#each smartPlaylists as smartPlaylist (smartPlaylist.id)}
+                {@render card(
+                  smartPlaylist.id,
+                  smartPlaylist.name,
+                  m.smartPlaylist.badge,
+                  smartPlaylist.description,
+                  true
+                )}
+              {/each}
+            </div>
+          </section>
+        {/if}
+        {#each sections as section (section.id)}
+          <section class="folder-section">
+            {#if hasTitles}
+              <h2 class="folder-title">{section.title}</h2>
+            {/if}
+            <div class="playlists-grid">
+              {#each section.playlists as playlist (playlist.id)}
+                {@render card(
+                  playlist.id,
+                  playlist.name,
+                  m.common.trackCount(playlist.tracks.length),
+                  playlist.description,
+                  false
+                )}
+              {/each}
+            </div>
+          </section>
+        {/each}
+      {:else}
+        <div class="empty-state">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="empty-icon"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M4 6h16M4 10h16M4 14h16M4 18h16"
+            />
+          </svg>
+          <p>{m.playlists.empty}</p>
+          <p class="hint">{m.playlists.emptyHint}</p>
+        </div>
       {/if}
-      {#each sections as section (section.id)}
-        <section class="folder-section">
-          {#if hasTitles}
-            <h2 class="folder-title">{section.title}</h2>
-          {/if}
-          <div class="playlists-grid">
-            {#each section.playlists as playlist (playlist.id)}
-              {@render card(
-                playlist.id,
-                playlist.name,
-                m.common.trackCount(playlist.tracks.length),
-                playlist.description,
-                false
-              )}
-            {/each}
-          </div>
-        </section>
-      {/each}
-    {:else}
-      <div class="empty-state">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="empty-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M4 6h16M4 10h16M4 14h16M4 18h16"
-          />
-        </svg>
-        <p>{m.playlists.empty}</p>
-        <p class="hint">{m.playlists.emptyHint}</p>
-      </div>
-    {/if}
+    </QueryState>
   </div>
 </div>
 
@@ -167,10 +173,6 @@
 
   .playlists-content {
     @apply flex-1 overflow-auto p-4;
-  }
-
-  .loading {
-    @apply flex items-center justify-center h-full text-text-muted;
   }
 
   .playlists-grid {

@@ -5,6 +5,7 @@
   同期中は進捗を表示し、中止できる（閉じる操作は受け付けない）。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
   import { untrack } from 'svelte';
   import { events } from '#lib/bindings.js';
   import {
@@ -193,9 +194,7 @@
         {messages.copying(progress.current + 1, progress.total)}
       {/if}
     </p>
-    <div class="progress-bar-container">
-      <div class="progress-bar-fill" style="width: {percent}%"></div>
-    </div>
+    <ProgressBar {percent} label={messages.title(device.name)} size="large" />
     <div class="mt-2 flex flex-col items-center gap-1">
       <p class="text-center text-primary font-semibold m-0">{percent}%</p>
       {#if progress && progress.bytesTotal > 0}
@@ -396,13 +395,5 @@
 
   .more-items {
     @apply mt-1;
-  }
-
-  .progress-bar-container {
-    @apply w-full h-6 bg-base-400 rounded-full overflow-hidden;
-  }
-
-  .progress-bar-fill {
-    @apply h-full bg-primary transition-[width] duration-300;
   }
 </style>

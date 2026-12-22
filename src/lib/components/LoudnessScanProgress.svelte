@@ -4,26 +4,17 @@
   設定ウィンドウの「音量の解析」と、選んだ曲の解析の画面で使う。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
+  import { progressPercent } from '#lib/utils/progress.js';
   import { loudnessScan } from '#lib/stores/loudnessScan.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   const progress = $derived(loudnessScan.progress);
-  const percent = $derived(
-    progress && progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
-  );
+  const percent = $derived(progress ? progressPercent(progress.current, progress.total) : 0);
 </script>
 
 <div class="scan-progress" role="status">
-  <div
-    class="bar"
-    role="progressbar"
-    aria-label={m.loudnessScan.title}
-    aria-valuemin="0"
-    aria-valuemax="100"
-    aria-valuenow={percent}
-  >
-    <div class="bar-fill" style="width: {percent}%"></div>
-  </div>
+  <ProgressBar {percent} label={m.loudnessScan.title} />
   <p class="status">
     {#if loudnessScan.isCancelling}
       {m.loudnessScan.cancelling}
@@ -43,14 +34,6 @@
 
   .scan-progress {
     @apply mt-3;
-  }
-
-  .bar {
-    @apply h-1.5 rounded-full bg-surface-active overflow-hidden;
-  }
-
-  .bar-fill {
-    @apply h-full bg-primary transition-all duration-200;
   }
 
   .status {

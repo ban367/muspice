@@ -37,6 +37,7 @@ import { musicFolderMessage } from '#lib/utils/musicFolder.js';
 import { showSuccess, showWarning, toErrorMessage } from './error.svelte.js';
 import { ui } from './ui.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
+import { progressPercent } from '#lib/utils/progress.js';
 
 class Importer {
   /** 登録済みのファイルの扱い（フォルダ・ファイルを選ぶインポートで使う） */
@@ -270,7 +271,7 @@ class Importer {
         this.processedFiles = current;
         this.totalFiles = total;
         this.currentFile = currentFile;
-        this.progress = total > 0 ? Math.round((current / total) * 100) : 0;
+        this.progress = progressPercent(current, total);
         showDialog();
       });
 

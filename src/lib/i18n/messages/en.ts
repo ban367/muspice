@@ -25,6 +25,7 @@ export const en: Messages = {
     saving: 'Saving...',
     apply: 'Apply',
     loading: 'Loading...',
+    loadFailed: 'Could not load',
     errorOccurred: 'An error occurred',
     unknownError: 'Unknown error',
     unknownArtist: 'Unknown Artist',
