@@ -41,7 +41,7 @@ pub async fn stop_music_analysis(app: AppHandle) -> AppResult<()> {
     music_analysis::stop(&app)
 }
 
-/// 曲の解析の結果をすべて消す（実行中は`LOCK`）
+/// 曲の解析の結果をすべて消す（実行中は`BUSY`）
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_music_analysis(
@@ -49,7 +49,7 @@ pub async fn delete_music_analysis(
     analysis: State<'_, MusicAnalysisState>,
 ) -> AppResult<MusicAnalysisStatus> {
     if analysis.is_running() {
-        return Err(AppError::Lock(
+        return Err(AppError::Busy(
             "曲の解析を実行中です。止めてから削除してください".to_string(),
         ));
     }

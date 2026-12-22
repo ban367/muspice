@@ -88,9 +88,9 @@ function isAppError(value: unknown): value is AppError {
  *
  * バックエンドの構造化エラーはcodeで分類してユーザー向けメッセージ（`m.errors.byCode`）に
  * 変換し、それ以外（フロントエンド内で発生したエラー等）はメッセージをそのまま使う。
- * 技術的な詳細を見せないコード（LOCK・DATABASEなど）は常に汎用メッセージにする。
- * NOT_FOUND / VALIDATION のバックエンドのメッセージは日本語のユーザー向けの文言のため、
- * 日本語ではそのまま表示し、英語では汎用メッセージにする。
+ * 技術的な詳細を見せないコード（LOCK・DATABASE・IOなど）は常に汎用メッセージにする。
+ * NOT_FOUND / VALIDATION / BUSY / UNAVAILABLE のバックエンドのメッセージは日本語のユーザー向けの
+ * 文言のため、日本語ではそのまま表示し、英語では汎用メッセージにする。
  * 画面内にエラーを表示する場合も`String(error)`ではなくこれを使うこと
  * （`AppError`はオブジェクトのため、文字列化すると"[object Object]"になる）。
  */

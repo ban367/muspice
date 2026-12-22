@@ -477,7 +477,7 @@ playlistCount: number } | null>("set_music_folder", { source }),
 	/**
 	 *  デバイスへ同期する（削除 → リネーム → コピー → プレイリストの書き出し）
 	 * 
-	 *  `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`LOCK`。
+	 *  `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`BUSY`。
 	 *  同期する対象を選んでいない場合と、空き容量が足りない場合は`VALIDATION`。
 	 *  ファイル単位の失敗は結果の`errors`に入れて続ける。
 	 */
@@ -495,7 +495,7 @@ playlistCount: number } | null>("set_music_folder", { source }),
 	 * 
 	 *  転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。フォルダの
 	 *  管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
-	 *  同期の実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
+	 *  同期の実行中は`BUSY`。ほかのアプリがファイルを開いているなどで取り出せない時は`UNAVAILABLE`。
 	 */
 	ejectSyncDevice: (deviceId: string) => __TAURI_INVOKE<null>("eject_sync_device", { deviceId }),
 	/**  現在の設定を取得 */
@@ -670,7 +670,7 @@ includesSettings: boolean } |
 	 *  計画は呼ばれた時点で立て直し、動かせる曲だけを移す（移動先がふさがっている曲などは動かさない）。
 	 *  トラックのID・お気に入り・再生回数・プレイリストへの登録は、変えない。
 	 *  移せなかった曲は、結果の`errors`へ理由を入れて残りを続ける。曲ごとに`OrganizeProgress`を送り、
-	 *  `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`LOCK`。
+	 *  `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`BUSY`。
 	 */
 	organizeFiles: (trackIds: string[], template: string, destination: OrganizeDestination) => __TAURI_INVOKE<OrganizeResult>("organize_files", { trackIds, template, destination }),
 	/**
@@ -699,7 +699,7 @@ includesSettings: boolean } |
 	 *  置き換えでは、元のファイルと同じ場所に変換後のファイルを作り、曲のIDを保ったまま入れ替えて、
 	 *  元のファイルをOSのゴミ箱へ移す。
 	 * 
-	 *  終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`LOCK`。
+	 *  終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`BUSY`。
 	 *  変換できなかった曲は、結果の`errors`へ理由を入れて残りを続ける。
 	 */
 	convertTracks: (trackIds: string[], options: ConvertOptions) => __TAURI_INVOKE<{
@@ -730,7 +730,7 @@ includesSettings: boolean } |
 	 *  全曲に書く（アルバムのほかの曲も読む）。
 	 * 
 	 *  終わるまで返らない（`LoudnessScanProgress`を送り、終わると`LoudnessScanFinished`を送る）。
-	 *  同時に実行できる解析は1つで、実行中は`LOCK`。解析できなかった・書き込めなかった曲は、
+	 *  同時に実行できる解析は1つで、実行中は`BUSY`。解析できなかった・書き込めなかった曲は、
 	 *  結果の`errors`へ理由を入れて残りを続ける。
 	 */
 	startLoudnessScan: (trackIds: string[] | null) => __TAURI_INVOKE<LoudnessScanResult>("start_loudness_scan", { trackIds }),
@@ -751,7 +751,7 @@ includesSettings: boolean } |
 	startMusicAnalysis: () => __TAURI_INVOKE<null>("start_music_analysis"),
 	/**  実行中の曲の解析を止める（解析中の曲が終わってから止まる）。次の起動でも再開しない */
 	stopMusicAnalysis: () => __TAURI_INVOKE<null>("stop_music_analysis"),
-	/**  曲の解析の結果をすべて消す（実行中は`LOCK`） */
+	/**  曲の解析の結果をすべて消す（実行中は`BUSY`） */
 	deleteMusicAnalysis: () => __TAURI_INVOKE<MusicAnalysisStatus>("delete_music_analysis"),
 	/**
 	 *  AIシャッフルで、今の曲の次に足す曲を選ぶ（選び方は設定の`aiShuffleMode`）
@@ -1352,7 +1352,21 @@ export type AppError =
 /**  メタデータの抽出・書き込みエラー */
 { code: "METADATA"; message: string } | 
 /**  再生エンジンのエラー（デコードできない・出力デバイスを使えない） */
-{ code: "PLAYBACK"; message: string };
+{ code: "PLAYBACK"; message: string } | 
+/**
+ *  アプリのほかの処理が実行中のため、今はできない
+ * 
+ *  messageは、何が実行中かを書いた利用者向けの文で、フロントエンドはそのまま出す
+ *  （`Lock`は、ロックを取れなかったなどの技術的な失敗で、汎用の文になる）。
+ */
+{ code: "BUSY"; message: string } | 
+/**
+ *  デバイス・ドライブが、今は使えない状態にある（外れた・ほかのアプリが使っている）
+ * 
+ *  messageは、理由を書いた利用者向けの文で、フロントエンドはそのまま出す
+ *  （`Io`は、OSのエラーを含む技術的な失敗で、汎用の文になる）。
+ */
+{ code: "UNAVAILABLE"; message: string };
 
 /**
  *  アーティストの一覧の1件（アルバムと曲は含めない。`get_artist_albums`で取得する）

@@ -154,7 +154,7 @@ impl Device<'_> {
         if self.root.is_dir() {
             Ok(())
         } else {
-            Err(AppError::Io(
+            Err(AppError::Unavailable(
                 "デバイスが見つからなくなったため、同期を中止しました".to_string(),
             ))
         }

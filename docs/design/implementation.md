@@ -303,7 +303,7 @@ src-tauri/src/
   - 項目の名前は、項目のIDから表示名への対応表をコンポーネントに作らず、`m.fields[id]`をテンプレートで読む（曲の一覧の列は`#lib/utils/trackColumns`の`trackColumnLabel`）。イコライザのビルトインのプリセットの名前も、表示の言語に合わせる（`m.equalizer.presets`）
 - 日付・数値の書式は`i18n.locale`（例: `ja-JP`）を使う（`#lib/utils/format`）
 - 言語は設定の`language`。メインウィンドウは`SettingsSync`、設定ウィンドウは設定画面が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
-- エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）
+- エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）
 - Rust側の文言はメニューバーと設定ウィンドウのタイトルだけ（`menu.rs`）。言語を変えて保存すると`save_settings`が作り直す
 
 ### 一覧の選択とキーボード操作
@@ -411,7 +411,9 @@ src-tauri/src/
 ### エラーハンドリング
 
 - Rustコマンドは `AppResult<T>`（`error.rs` の `AppError`）を返す。エラーは `{ code, message }` 形式でシリアライズされ、messageは日本語のユーザー向け文言とする（英語の表示ではcodeごとの汎用メッセージを使う。「多言語化」参照）
-- エラーコード: `LOCK` / `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK`
+- エラーコード: `LOCK` / `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK` / `BUSY` / `UNAVAILABLE`
+  - フロントエンドがmessageをそのまま出すのは、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`（利用者向けに書いた文だけを入れる。OS・SQLiteのエラーの文を入れない）。ほかのコードは、コードごとの汎用の文になる（messageはログに残る）
+  - 利用者が読んで動ける理由は、`LOCK`・`IO`で返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）。`LOCK`は、ロックを取れなかったなどの技術的な失敗に使う
 - フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`

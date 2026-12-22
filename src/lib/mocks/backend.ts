@@ -2206,7 +2206,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   ): Promise<ConvertResult | null> {
     // 入力の誤りは、実行中かどうかを調べる前に知らせる
     conversionPlan(trackIds, convertOptions, null);
-    if (conversionJob.running) fail('LOCK', '形式の変換を実行中です');
+    if (conversionJob.running) fail('BUSY', '形式の変換を実行中です');
     const { format, mode } = convertOptions;
     const exportFolder = mode === 'export' ? convertExportFolder : null;
     // 書き出すフォルダを選ぶダイアログで、選ばなかった
@@ -2287,7 +2287,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       if (trackIds.length === 0) fail('VALIDATION', '解析する曲が指定されていません');
       trackIds.forEach(validateTrackId);
     }
-    if (loudnessScan.running) fail('LOCK', '音量の解析を実行中です');
+    if (loudnessScan.running) fail('BUSY', '音量の解析を実行中です');
 
     const selected = trackIds === null ? null : new Set(trackIds);
     const isTarget = (track: Track) =>
@@ -2801,7 +2801,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
   /** デバイスへ同期する（1曲ずつ進捗を送り、中止の要求があれば次の曲の前で止める） */
   async function runDeviceSync(deviceId: string): Promise<DeviceSyncResult> {
     const device = findSyncDevice(deviceId);
-    if (isSyncRunning) fail('LOCK', '他のデバイスへの同期が実行中です');
+    if (isSyncRunning) fail('BUSY', '他のデバイスへの同期が実行中です');
     const { toCopy, toDelete, toRename, summary } = planSync(device);
     if (!device.syncAll && devicePlaylistCount(device) === 0) {
       fail('VALIDATION', '同期する対象（全曲またはプレイリスト）を選択してください');
@@ -3082,7 +3082,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     },
     deleteMusicAnalysis: () => {
       if (musicAnalysis.running) {
-        fail('LOCK', '曲の解析を実行中です。止めてから削除してください');
+        fail('BUSY', '曲の解析を実行中です。止めてから削除してください');
       }
       musicFeatures.clear();
       return musicAnalysisStatus();
@@ -3100,7 +3100,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     // 実ファイルは存在しないため、動かせる曲は常に移せたものとして扱う（1曲ごとに進み具合を送り、
     // 中止されたら次の曲の前で止まる）
     organizeFiles: async (trackIds, template, organizeDestination) => {
-      if (isOrganizing) fail('LOCK', 'ファイルの整理を実行中です');
+      if (isOrganizing) fail('BUSY', 'ファイルの整理を実行中です');
       const { entries, moves, copyBytes, musicFolder } = organizePlan(
         trackIds,
         template,
@@ -4284,7 +4284,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     // ドライブを取り出した（接続されていない状態にする）
     ejectSyncDevice: (deviceId) => {
       const device = findSyncDevice(deviceId);
-      if (isSyncRunning) fail('LOCK', '同期の実行中は、デバイスを取り出せません');
+      if (isSyncRunning) fail('BUSY', '同期の実行中は、デバイスを取り出せません');
       if (!/^\/Volumes\/[^/]+/.test(device.path)) {
         fail('VALIDATION', 'このデバイスは、取り出せる場所にありません');
       }

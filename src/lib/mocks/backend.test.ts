@@ -328,7 +328,7 @@ describe('音量の解析', () => {
     const running = commands.startLoudnessScan(null);
     await Promise.resolve();
     expect(await commands.getLoudnessScanStatus()).toMatchObject({ running: true, current: 0 });
-    await expect(commands.startLoudnessScan(null)).rejects.toMatchObject({ code: 'LOCK' });
+    await expect(commands.startLoudnessScan(null)).rejects.toMatchObject({ code: 'BUSY' });
     await commands.cancelLoudnessScan();
     release();
     expect((await running).cancelled).toBe(true);
@@ -386,7 +386,7 @@ describe('曲の解析とAIシャッフル', () => {
 
     await commands.startMusicAnalysis();
     expect((await commands.getMusicAnalysisStatus()).running).toBe(true);
-    await expect(commands.deleteMusicAnalysis()).rejects.toMatchObject({ code: 'LOCK' });
+    await expect(commands.deleteMusicAnalysis()).rejects.toMatchObject({ code: 'BUSY' });
 
     await commands.stopMusicAnalysis();
     release();
@@ -627,7 +627,7 @@ describe('音楽フォルダへ集める', () => {
     await vi.waitFor(() => expect(events.map((e) => e.event)).toContain('organize-progress'));
     // 実行中は、ほかの整理を始めない
     await expect(commands.organizeFiles([backup[0].id], '', 'musicFolder')).rejects.toMatchObject({
-      code: 'LOCK'
+      code: 'BUSY'
     });
     await commands.cancelFileOrganize();
     release();
