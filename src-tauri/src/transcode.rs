@@ -274,6 +274,9 @@ fn run_afconvert(
             }
             Ok(None) => {}
             Err(e) => {
+                // 動いたままのエンコーダーを残さない（出力のファイルへ書き続ける）
+                child.kill().ok();
+                child.wait().ok();
                 return Err(AppError::Io(format!(
                     "エンコーダーの終了を待てませんでした: {}",
                     e

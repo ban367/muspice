@@ -137,14 +137,74 @@ fn manifest_path(root: &Path) -> PathBuf {
     root.join(MANIFEST_DIR).join(MANIFEST_FILE)
 }
 
+/// 読み込む管理ファイルの大きさの上限
+///
+/// 1曲の記録は200〜300バイトほどで、数十万曲でも収まる。接続の判定（`read_device_id`）は、登録した
+/// デバイスのフォルダを数秒おきに読むため、管理ファイルの場所に大きなファイルが置かれたボリュームが
+/// 付いた時に、操作なしでメモリを使わないようにする。
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
+
+/// 管理ファイルを開く（リンクをたどらず、名前付きパイプでも待たない）
+///
+/// 種類を確かめてから開くと、その間に差し替えられたリンク・パイプを開いてしまうため、開いてから
+/// 種類を確かめる（`read_manifest_bytes`）。`O_NOFOLLOW`は、管理ファイルがリンクなら開かない。
+/// `O_NONBLOCK`は、名前付きパイプを、書き手を待たずに開く（通常のファイルの読み込みは変わらない）。
+fn open_manifest_file(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "管理ファイルが、通常のファイルではありません",
+        ));
+    }
+    options.open(path)
+}
+
+/// 管理ファイルの中身を読む（通常のファイルで、上限までの大きさのものだけ）
+///
+/// 管理ファイルは、別名で書いてから置き換えるため、通常のファイルになる。シンボリックリンク・
+/// フォルダ・名前付きパイプなどは読まない（リンク先のファイルを読まない。パイプを開いて待ち続けない）。
+fn read_manifest_bytes(root: &Path) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = open_manifest_file(&manifest_path(root))?;
+    // 開いたファイルそのものの種類と大きさを確かめる
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "管理ファイルが、通常のファイルではありません",
+        ));
+    }
+    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "管理ファイルが大きすぎます");
+    if metadata.len() > MAX_MANIFEST_BYTES {
+        return Err(too_large());
+    }
+    // 確かめた後に大きくなったファイルも、上限までしか読まない
+    let mut content = Vec::new();
+    file.take(MAX_MANIFEST_BYTES + 1)
+        .read_to_end(&mut content)?;
+    if content.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(too_large());
+    }
+    Ok(content)
+}
+
 /// 管理ファイルを読む（ない場合はNone）
 ///
 /// 壊れている・新しい形式で読めない場合はエラーにする（空として扱うと、デバイス上の
-/// 曲を管理外とみなして、同じ曲を別の名前でもう一度コピーしてしまうため）。
+/// 曲を管理外とみなして、同じ曲を別の名前でもう一度コピーしてしまうため）。通常のファイルでない・
+/// 大きすぎる（`MAX_MANIFEST_BYTES`）管理ファイルも、同じくエラーにする。
 /// フォルダの外を指すパスの記録は読み込まない。
 pub fn read_manifest(root: &Path) -> AppResult<Option<Manifest>> {
     let path = manifest_path(root);
-    let content = match fs::read(&path) {
+    let content = match read_manifest_bytes(root) {
         Ok(content) => content,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         // 転送先のフォルダ自体がない（デバイスが外れている）場合も「ない」として扱う
@@ -192,7 +252,8 @@ pub fn read_manifest(root: &Path) -> AppResult<Option<Manifest>> {
 
 /// 管理ファイルに記録されたデバイスのID（管理ファイルがない・読めない場合はNone）
 ///
-/// 接続の判定に使う。ファイルの一覧は読み込まない。
+/// 接続の判定に使う。ファイルの一覧は読み込まない。通常のファイルでない・大きすぎる管理ファイルは
+/// 読まない（`read_manifest_bytes`）。
 pub fn read_device_id(root: &Path) -> Option<String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -200,7 +261,7 @@ pub fn read_device_id(root: &Path) -> Option<String> {
         device_id: String,
     }
 
-    let content = fs::read(manifest_path(root)).ok()?;
+    let content = read_manifest_bytes(root).ok()?;
     serde_json::from_slice::<Header>(&content)
         .ok()
         .map(|header| header.device_id)
@@ -441,5 +502,59 @@ mod tests {
             read_manifest(dir.path()),
             Err(AppError::Validation(_))
         ));
+    }
+
+    /// 管理ファイルの場所にあるシンボリックリンク・フォルダ・名前付きパイプ・大きすぎるファイルは、読まない
+    #[test]
+    fn test_read_manifest_reads_only_a_regular_file_within_the_limit() {
+        let dir = TempDir::new();
+        let root = dir.path().join("device");
+        fs::create_dir_all(root.join(MANIFEST_DIR)).unwrap();
+        let assert_unreadable = |what: &str| {
+            assert!(
+                matches!(read_manifest(&root), Err(AppError::Io(_))),
+                "{what}"
+            );
+            assert_eq!(read_device_id(&root), None, "{what}");
+        };
+
+        // フォルダ
+        fs::create_dir(manifest_path(&root)).unwrap();
+        assert_unreadable("folder");
+        fs::remove_dir(manifest_path(&root)).unwrap();
+
+        // デバイスの外の、正しい管理ファイルを指すリンク
+        #[cfg(unix)]
+        {
+            let outside = dir.path().join("outside");
+            fs::create_dir_all(&outside).unwrap();
+            write_manifest(&outside, &Manifest::new("device-1")).unwrap();
+            std::os::unix::fs::symlink(manifest_path(&outside), manifest_path(&root)).unwrap();
+            assert_unreadable("symlink");
+            fs::remove_file(manifest_path(&root)).unwrap();
+        }
+
+        // 名前付きパイプ（書き手を待って止まらない）
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let path = std::ffi::CString::new(manifest_path(&root).as_os_str().as_bytes()).unwrap();
+            // SAFETY: `path`は、NULで終わる正しいパス
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            assert_unreadable("fifo");
+            fs::remove_file(manifest_path(&root)).unwrap();
+        }
+
+        // 上限を1バイト超えるファイル（中身は書かない）
+        let file = fs::File::create(manifest_path(&root)).unwrap();
+        file.set_len(MAX_MANIFEST_BYTES + 1).unwrap();
+        drop(file);
+        assert_unreadable("too large");
+
+        // 通常の管理ファイルは読める
+        fs::remove_file(manifest_path(&root)).unwrap();
+        write_manifest(&root, &Manifest::new("device-1")).unwrap();
+        assert_eq!(read_device_id(&root).as_deref(), Some("device-1"));
+        assert!(read_manifest(&root).unwrap().is_some());
     }
 }

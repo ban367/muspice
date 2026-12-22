@@ -85,6 +85,10 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 
+[target.'cfg(unix)'.dependencies]
+# デバイスの管理ファイルを、リンクをたどらず・待たずに開く（`O_NOFOLLOW`・`O_NONBLOCK`の値）
+libc = "0.2"
+
 # OSのメディアキー・Now Playing（media_controls/macos.rs）。Tauriが使っているものと同じobjc2系で、
 # MediaPlayerフレームワークを呼ぶ。使うクラスの機能だけを有効にする
 # （NSFileManager・NSErrorは、ファイルをゴミ箱へ移す処理（trash.rs）が使う）
