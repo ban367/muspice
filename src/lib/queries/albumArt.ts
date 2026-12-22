@@ -40,7 +40,7 @@ export function useAlbumArtInfoQuery(trackId: string) {
 function afterAlbumArtChange(queryClient: QueryClient, trackIds: string[]) {
   // 表示中の画像を読み直させる
   refreshAlbumArt(trackIds);
-  queryClient.invalidateQueries({ queryKey: queryKeys.albumArtInfo.all });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.albumArtInfo.all });
   // ファイルのサイズが変わる
   invalidateTrackListQueries(queryClient);
 }

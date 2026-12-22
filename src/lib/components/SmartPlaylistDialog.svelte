@@ -150,7 +150,7 @@
         });
       } else {
         const created = await createMutation.mutateAsync({ name: newName, rules: result.rules });
-        goto(resolve(`smart-playlists/${created.id}`));
+        void goto(resolve(`smart-playlists/${created.id}`));
       }
       onClose();
     } catch (error) {
@@ -172,7 +172,7 @@
     id="smart-playlist-form"
     onsubmit={(e) => {
       e.preventDefault();
-      handleSave();
+      void handleSave();
     }}
   >
     <div class="form-group">

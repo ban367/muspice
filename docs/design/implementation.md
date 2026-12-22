@@ -513,6 +513,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - 変更前後で最低限以下を確認する（`npm run verify`で、CIと同じ並びで、まとめて流せる。失敗した所で止まり、そのチェックの終了コードで終わる。`-- --frontend`・`-- --backend`で、片方だけを流す。先に、`node_modules`が`package-lock.json`と合っているかを確かめ、合っていなければ流さない（古い`node_modules`のままでも、チェックは通ってしまうため）。CIのコマンドを変えたら、`scripts/verify.mjs`も変える（食い違うと、`verify.test.mjs`が落ちる））
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）
   - Lint（`npm run lint`）: 警告も失敗扱い（`--max-warnings 0`）
+    - アプリのコード（`src/`）には、型を使うルールもかける（`no-floating-promises`・`no-misused-promises`）。待たないPromiseは、失敗が黙って消える（未処理の拒否になる）ため、待つか、結果を使わないことを`void`で書く
+    - `void`にしてよいのは、失敗を自分で扱う呼び出しだけ: 失敗をトーストにする関数・ミューテーション（`withErrorToast`を通すもの。`mutate()`）、キャッシュの無効化（`queryClient.invalidateQueries`）、画面の移動（`goto`）。結果を待って続きを行う時は、`await`して、`catch`の中に「トーストで知らせ済み」と書く（`console.error`だけにしない。後から調べたい失敗は`reportError`）
   - フロントエンドテスト（`npm test`）
   - Rust静的検査（`cargo clippy --all-targets ... -D warnings`。`--all-targets`で、テストのコードも見る。CIは、`--locked`も付ける（`Cargo.toml`だけを変えて`Cargo.lock`を上げ忘れた変更を、黙って解決せずに落とす））
   - Rustテスト（`cargo test`。CIは、`--locked`を付ける）

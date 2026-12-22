@@ -108,6 +108,23 @@ export default defineConfig(
     }
   },
   {
+    // 型を使うルール（アプリのコードだけ。型の情報を読むため、lintが少し遅くなる）
+    files: ['src/**/*.ts', 'src/**/*.svelte'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname
+      }
+    },
+    rules: {
+      // 待たないPromiseは、失敗が黙って消える（未処理の拒否になる）。待つか、結果を使わないことを
+      // `void`で書く（失敗を自分でトーストにする関数・ミューテーションに限る）
+      '@typescript-eslint/no-floating-promises': 'error',
+      // Promiseを返す関数を、戻り値を見ない所（イベントの属性など）に、そのまま渡さない
+      '@typescript-eslint/no-misused-promises': 'error'
+    }
+  },
+  {
     files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
     languageOptions: {
       parserOptions: {

@@ -119,7 +119,7 @@ export function useCreatePlaylistMutation() {
       withErrorToast(m.operations.createPlaylist, () => commands.createPlaylist(name)),
     onSuccess: () => {
       // プレイリスト一覧を再取得
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       showSuccess(m.notices.playlistCreated);
     }
   }));
@@ -247,7 +247,7 @@ export function useCreatePlaylistWithTracksMutation() {
         commands.createPlaylistWithTracks(name, trackIds)
       ),
     onSuccess: (playlist) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       showSuccess(m.notices.playlistCreatedWithTracks(playlist.name, playlist.tracks.length));
     }
   }));
@@ -281,7 +281,7 @@ export function useUpdatePlaylistInfoMutation() {
     },
     // 名前だけ変わって説明の変更に失敗した場合も、一覧を取り直す
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
     }
   }));
 }
@@ -299,8 +299,8 @@ export function usePlaylistFoldersQuery() {
 
 /** フォルダの変更の後に、フォルダとプレイリストの一覧を取り直す */
 function invalidatePlaylistFolderQueries(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
-  queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
 }
 
 /**
@@ -313,7 +313,7 @@ export function useCreatePlaylistFolderMutation() {
     mutationFn: (name: string) =>
       withErrorToast(m.operations.createPlaylistFolder, () => commands.createPlaylistFolder(name)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -330,7 +330,7 @@ export function useRenamePlaylistFolderMutation() {
         commands.renamePlaylistFolder(folderId, name)
       ),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -423,7 +423,7 @@ export function useReorderPlaylistFoldersMutation() {
       }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -488,7 +488,7 @@ export function useImportM3uMutation() {
     mutationFn: () => withErrorToast(m.operations.importM3u, () => commands.importM3uPlaylists()),
     onSuccess: (results) => {
       if (results.some((result) => result.playlistId !== null)) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       }
     }
   }));

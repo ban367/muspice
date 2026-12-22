@@ -71,7 +71,7 @@
     try {
       await removeMutation.mutateAsync(id);
       showSuccess(m.devices.removed);
-      if (isOpen) goto(resolve('library/songs'));
+      if (isOpen) void goto(resolve('library/songs'));
     } catch {
       // 失敗はミューテーション内でトースト通知済み
     }
