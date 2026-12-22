@@ -558,6 +558,32 @@ pub fn extract_all_file_info(file_path: &Path) -> AppResult<FileInfo> {
 /// 埋め込める画像・フォルダの画像として読む画像のサイズの上限
 pub const MAX_ALBUM_ART_BYTES: u64 = 10 * 1024 * 1024;
 
+/// 表示する埋め込みの画像のサイズの上限
+///
+/// ほかのアプリが埋め込んだ画像は、`MAX_ALBUM_ART_BYTES`より大きいことがある。表示はするが、
+/// とても大きな画像（壊れたタグ・細工されたファイル）を、表示のたびにメモリへ写さないよう、上限を置く
+/// （画像のキャッシュの上限の半分。これより大きい画像は、埋め込みの画像がないものとして扱う）。
+pub const MAX_DISPLAYED_ART_BYTES: usize = 32 * 1024 * 1024;
+
+/// 中身で判定できない画像（JPEG・PNG以外）を配信する時の種類
+const UNKNOWN_IMAGE_MIME_TYPE: &str = "application/octet-stream";
+
+/// タグに書かれた画像の種類のうち、配信する時の`Content-Type`に使うもの（決まった種類だけ）
+///
+/// タグの文字列は、ファイルを作った人が自由に書ける。そのまま`Content-Type`に使うと、画像でない
+/// 種類（`text/html`など）で配信することになるため、画像の種類の一覧にあるものだけを使う。
+fn served_image_mime_type(tagged: &str) -> Option<&'static str> {
+    match tagged.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/gif" => Some("image/gif"),
+        "image/bmp" => Some("image/bmp"),
+        "image/tiff" => Some("image/tiff"),
+        "image/webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
 /// 画像データの先頭から、画像の種類（MIMEタイプ）を判定する（JPEG・PNGだけを扱う）
 ///
 /// 拡張子ではなく中身で判定する（拡張子と中身が違うファイルを、誤った種類で埋め込まないため）。
@@ -601,27 +627,41 @@ pub fn extract_album_art(file_path: &Path) -> AppResult<Option<EmbeddedPicture>>
     Ok(tag.and_then(|tag| {
         let pictures = tag.pictures();
         let picture = &pictures[displayed_picture_index(pictures)?];
-        Some(EmbeddedPicture {
-            data: picture.data().to_vec(),
-            mime_type: picture_mime_type(picture),
-        })
+        let embedded = embedded_picture(picture);
+        if embedded.is_none() {
+            log::warn!(
+                "Embedded picture is too large to display ({} bytes): {}",
+                picture.data().len(),
+                file_path.display()
+            );
+        }
+        embedded
     }))
+}
+
+/// 表示する画像にする（`MAX_DISPLAYED_ART_BYTES`より大きい画像はNone）
+fn embedded_picture(picture: &Picture) -> Option<EmbeddedPicture> {
+    (picture.data().len() <= MAX_DISPLAYED_ART_BYTES).then(|| EmbeddedPicture {
+        data: picture.data().to_vec(),
+        mime_type: picture_mime_type(picture),
+    })
 }
 
 /// 埋め込みの画像の種類（MIMEタイプ。配信する時の`Content-Type`・情報の表示に使う）
 ///
 /// 中身で判定する。ほかのアプリが書いたタグには、`image/jpg`・`JPG`のような正しくない種類が
 /// 書かれていることがあり、そのまま使うとWebViewが表示しないため。中身で判定できない画像
-/// （JPEG・PNG以外）だけ、タグに書かれた種類を使う。
+/// （JPEG・PNG以外）だけ、タグに書かれた種類を使う（画像の種類の一覧にあるものだけ。
+/// `served_image_mime_type`）。どちらでも決まらない画像は、種類の分からないデータとして配信する。
 fn picture_mime_type(picture: &Picture) -> String {
     sniff_image_mime_type(picture.data())
-        .map(str::to_string)
         .or_else(|| {
             picture
                 .mime_type()
-                .map(|m| m.to_string().to_ascii_lowercase())
+                .and_then(|tagged| served_image_mime_type(&tagged.to_string()))
         })
-        .unwrap_or_else(|| "image/jpeg".to_string())
+        .unwrap_or(UNKNOWN_IMAGE_MIME_TYPE)
+        .to_string()
 }
 
 /// 画像を、アルバムアートとして音楽ファイルに埋め込む
@@ -2740,6 +2780,21 @@ mod tests {
             picture_mime_type(&picture(b"GIF89a".to_vec(), "IMAGE/GIF")),
             "image/gif"
         );
+        // とても大きな画像は、表示しない
+        let mut huge = jpeg(4, 4);
+        huge.resize(MAX_DISPLAYED_ART_BYTES, 0);
+        assert!(embedded_picture(&picture(huge.clone(), "image/jpeg")).is_some());
+        huge.push(0);
+        assert!(embedded_picture(&picture(huge, "image/jpeg")).is_none());
+
+        // 画像の種類の一覧にない種類は、そのまま使わない（タグの文字列を、配信の種類にしない）
+        for tagged in ["text/html", "image/svg+xml", "application/javascript", ""] {
+            assert_eq!(
+                picture_mime_type(&picture(b"<html>".to_vec(), tagged)),
+                "application/octet-stream",
+                "{tagged}"
+            );
+        }
 
         // ファイルから読んだ画像も同じ
         let dir = temp_dir();

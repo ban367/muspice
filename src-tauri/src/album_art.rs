@@ -371,6 +371,8 @@ fn picture_response(picture: Option<EmbeddedPicture>) -> Response<Vec<u8>> {
         Some(picture) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, picture.mime_type)
+            // 中身から別の種類（HTMLなど）を推し量らせない（種類は、Rust側が決めたものだけ）
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
             // 表示の一貫性はRust側のキャッシュで担保し、WebViewには保持させない
             .header(header::CACHE_CONTROL, "no-store")
             .body(picture.data)
@@ -581,6 +583,24 @@ mod tests {
         // 捨てた分の容量が空く（空いていなければ、cの追加でbが捨てられる）
         cache.insert("c".into(), picture(10));
         assert!(cache.get("b").is_some());
+    }
+
+    /// 画像の応答は、種類をRust側が決めたものにし、中身から推し量らせない
+    #[test]
+    fn test_picture_response_sets_the_type_and_forbids_sniffing() {
+        let response = picture_response(Some(EmbeddedPicture {
+            data: vec![1, 2, 3],
+            mime_type: "image/png".to_string(),
+        }));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        assert_eq!(response.body(), &[1, 2, 3]);
+
+        assert_eq!(picture_response(None).status(), StatusCode::NOT_FOUND);
     }
 
     #[test]
