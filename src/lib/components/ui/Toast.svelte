@@ -45,6 +45,15 @@
       {getIcon(notification.type)}
     </span>
     <p class="flex-1 text-sm">{notification.message}</p>
+    {#if notification.action}
+      <button
+        type="button"
+        class="flex-shrink-0 text-sm font-semibold underline underline-offset-2 hover:opacity-70 transition-opacity"
+        onclick={() => notifications.runAction(notification.id)}
+      >
+        {notification.action.label}
+      </button>
+    {/if}
     <button
       class="flex-shrink-0 hover:opacity-70 transition-opacity"
       onclick={() => removeNotification(notification.id)}

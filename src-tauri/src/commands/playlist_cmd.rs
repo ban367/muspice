@@ -1,7 +1,7 @@
 //! プレイリスト管理コマンド
 
 use crate::error::{AppError, AppResult};
-use crate::models::PlaylistFolder;
+use crate::models::{PlaylistFolder, PlaylistTrack};
 use crate::state::AppState;
 use crate::validation::{
     validate_playlist_description, validate_playlist_folder_id, validate_playlist_folder_name,
@@ -93,6 +93,39 @@ pub async fn remove_tracks_from_playlist(
     let removed = state
         .with_db(|db| crate::playlist::remove_tracks_from_playlist(db, &playlist_id, &track_ids))?;
     crate::library::to_count(removed)
+}
+
+/// 外した曲を、プレイリストの元の位置へ戻す（「元に戻す」）
+///
+/// `tracks`は、外す前の位置と追加日時。すでに入っている曲と、ライブラリにもうない曲は飛ばし、
+/// 戻した曲数を返す。
+#[tauri::command]
+#[specta::specta]
+pub async fn restore_playlist_tracks(
+    playlist_id: String,
+    tracks: Vec<PlaylistTrack>,
+    state: State<'_, AppState>,
+) -> AppResult<u32> {
+    validate_playlist_id(&playlist_id)?;
+    if tracks.is_empty() {
+        return Err(AppError::Validation(
+            "トラックIDが指定されていません".to_string(),
+        ));
+    }
+    for track in &tracks {
+        validate_track_id(&track.track_id)?;
+        if track.position < 0 {
+            return Err(AppError::Validation("不正な位置です".to_string()));
+        }
+        // 追加日時は、そのまま保存する。日時として読めない値は受け取らない
+        if crate::datetime::parse_rfc3339(&track.added_at).is_none() {
+            return Err(AppError::Validation("不正な追加日時です".to_string()));
+        }
+    }
+
+    let restored =
+        state.with_db(|db| crate::playlist::restore_playlist_tracks(db, &playlist_id, &tracks))?;
+    crate::library::to_count(restored)
 }
 
 /// 渡した曲を入れた状態で、プレイリストを作成（再生キューをプレイリストとして保存する時に使う）
