@@ -23,7 +23,7 @@ Closes #
 - [ ] Markdownのlint通過 (`npm run lint:md`)
 - [ ] フロントエンドのテスト通過 (`npm test`)
 - [ ] Rustのフォーマット確認通過 (`cargo fmt --check`)
-- [ ] Clippy通過 (`cargo clippy -- -D warnings`)
+- [ ] Clippy通過 (`cargo clippy --all-targets -- -D warnings`)
 - [ ] Rustテスト通過 (`cargo test`)
 
 ## スクリーンショット

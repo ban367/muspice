@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(track_ids(&conn, &smart.id), ["track1", "track2", "track3"]);
 
         let all = get_all_smart_playlists(&conn).unwrap();
-        assert_eq!(all, [smart.clone()]);
+        assert_eq!(all, std::slice::from_ref(&smart));
         assert_eq!(
             smart_playlist_track_ids(&conn, &all[0], context()).unwrap(),
             ["track1", "track2", "track3"]

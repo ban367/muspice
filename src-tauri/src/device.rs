@@ -828,7 +828,7 @@ mod tests {
         selected.smart_playlist_ids = vec![smart.id.clone(), manual.id.clone()];
         update_device_config(&mut conn, "d1", &selected).unwrap();
         let device = find_device(&conn, "d1").unwrap();
-        assert_eq!(device.smart_playlist_ids, [smart.id.clone()]);
+        assert_eq!(device.smart_playlist_ids, std::slice::from_ref(&smart.id));
         assert!(device.playlist_ids.is_empty());
         assert!(!device.has_no_source());
 

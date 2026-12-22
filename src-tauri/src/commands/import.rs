@@ -2027,7 +2027,10 @@ mod tests {
                 if event.phase == ImportPhase::Copying && event.current == 51 && !blocked.get() {
                     blocked.set(true);
                     state
-                        .with_db(|db| Ok(db.execute_batch("BEGIN").unwrap()))
+                        .with_db(|db| {
+                            db.execute_batch("BEGIN").unwrap();
+                            Ok(())
+                        })
                         .unwrap();
                 }
             },
@@ -2035,7 +2038,10 @@ mod tests {
 
         assert!(imported.is_err());
         state
-            .with_db(|db| Ok(db.execute_batch("ROLLBACK").unwrap()))
+            .with_db(|db| {
+                db.execute_batch("ROLLBACK").unwrap();
+                Ok(())
+            })
             .unwrap();
         // 1つ目のバッチ（アルバムAとアルバムBの49曲）は登録したまま、アルバムAの画像もコピーした
         assert_eq!(track_paths(&state).len(), 50);

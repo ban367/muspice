@@ -33,7 +33,7 @@ npm test                      # Vitest（フロントエンドの単体テスト
 npm run format                # Prettierフォーマット
 cd src-tauri && cargo test    # Rustテスト
 cd src-tauri && cargo fmt     # Rustフォーマット
-cd src-tauri && cargo clippy -- -D warnings  # Clippy
+cd src-tauri && cargo clippy --all-targets -- -D warnings  # Clippy（テストのコードも見る）
 npm run tauri build           # 本番ビルド
 ```
 
