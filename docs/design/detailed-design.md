@@ -630,6 +630,7 @@ export interface SmartPlaylist {
 | ヘルプ     | Muspice について・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                                                                       |
 
 - `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）
+- メインウィンドウでダイアログを開く・表示を切り替える項目（「フォルダをインポート...」「ファイルをインポート...」「Muspice について」「ミニプレーヤー」。イベントは`OpenImportDialog`・`ImportFilesRequested`・`ShowAboutDialog`・`ToggleMiniPlayer`）も、`MenuCommand`と同じ決まりで送る（`menu::send_to_main_window`: 曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し、ほかの時はメインウィンドウを前面に出してから送る。メニューバーに常駐して隠している間に選んでも、見えない所でダイアログを開かない）。フロントエンドは、ダイアログを開いている間は受け付けない（`menuCommands`の`isMenuBlocked`。開いているダイアログの上に、別のダイアログを重ねない。ADR-156）
 - フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索は、ミニプレーヤーの間は通常の表示に戻してから行う
   - 新規プレイリスト: サイドバーの「+」と同じく、名前の入力を開く（サイドバーのプレイリストの一覧が受け持つ）
   - 検索: 表示中の画面の一覧の検索欄（`LibraryHeader`の入力欄）へ移り、文字を選ぶ。検索欄のない画面では、曲の画面を開いてから移る。Now Playingの画面は閉じる
