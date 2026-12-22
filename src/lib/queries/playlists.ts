@@ -154,11 +154,16 @@ export function useAddTracksToPlaylistMutation() {
         }),
       ({ playlistId }) => playlistId
     ),
-    onSuccess: (addedCount) => {
+    onSuccess: (addedCount, { playlistId }) => {
+      // どのプレイリストに入れたかを出す（サイドバーへのドラッグで、隣のプレイリストに落とした時に気づける）
+      const name =
+        queryClient
+          .getQueryData<Playlist[]>(queryKeys.playlists)
+          ?.find((playlist) => playlist.id === playlistId)?.name ?? '';
       showSuccess(
         addedCount > 0
-          ? m.notices.tracksAddedToPlaylist(addedCount)
-          : m.notices.tracksAlreadyInPlaylist
+          ? m.notices.tracksAddedToPlaylist(addedCount, name)
+          : m.notices.tracksAlreadyInPlaylist(name)
       );
     }
   }));

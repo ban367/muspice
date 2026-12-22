@@ -39,7 +39,6 @@ export const en: Messages = {
     addToQueue: 'Add to End of Queue',
     replaceQueue: 'Replace Queue and Play',
     albumArt: 'Album art',
-    off: 'Off',
     trackCount: (count) => plural(count, 'track', 'tracks'),
     addToFavorites: 'Add to Favorites',
     removeFromFavorites: 'Remove from Favorites',
@@ -223,9 +222,9 @@ export const en: Messages = {
     countSmartPlaylistTracks: 'Counting matching tracks',
     reshuffleSmartPlaylists: 'Reshuffling tracks',
     createPlaylist: 'Creating the playlist',
-    addTrackToPlaylist: 'Adding the track',
-    removeTrackFromPlaylist: 'Removing the track',
-    restorePlaylistTracks: 'Putting the tracks back',
+    addTrackToPlaylist: 'Adding the track to the playlist',
+    removeTrackFromPlaylist: 'Removing the track from the playlist',
+    restorePlaylistTracks: 'Putting the tracks back in the playlist',
     updatePlaylistInfo: 'Updating the playlist',
     movePlaylist: 'Moving the playlist',
     fetchPlaylistFolders: 'Loading folders',
@@ -266,7 +265,6 @@ export const en: Messages = {
     fetchMusicFolder: 'Loading the music folder',
     setMusicFolder: 'Setting the music folder',
     pickMusicFolder: 'Choosing the music folder',
-    previewMusicFolderTemplate: 'Loading the format examples',
     fetchDevices: 'Loading devices',
     registerDevice: 'Adding the device',
     updateDevice: 'Changing the device settings',
@@ -282,10 +280,11 @@ export const en: Messages = {
     smartPlaylistCreated: 'Auto playlist created',
     smartPlaylistUpdated: 'Auto playlist updated',
     smartPlaylistDeleted: 'Auto playlist deleted',
-    tracksAddedToPlaylist: (count) => `Added ${plural(count, 'track', 'tracks')} to the playlist`,
+    tracksAddedToPlaylist: (count, name) =>
+      `Added ${plural(count, 'track', 'tracks')} to "${name}"`,
     cueTracksSkipped: (count) =>
       `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
-    tracksAlreadyInPlaylist: 'Already in the playlist',
+    tracksAlreadyInPlaylist: (name) => `Already in "${name}"`,
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
     tracksRestoredToPlaylist: (count) =>
@@ -882,7 +881,6 @@ export const en: Messages = {
     missingExcluded: (count) =>
       `${plural(count, 'track', 'tracks')} with a missing file will be left out`,
     allMissing: 'The file is missing, so the art cannot be changed',
-    nothingToRemove: 'None of the tracks had an embedded image',
     partiallyFailed: (failed) =>
       `The album art could not be written to ${plural(failed, 'file', 'files')}`,
     allFailed: (reason) => `Could not write the album art: ${reason}`
@@ -954,8 +952,7 @@ export const en: Messages = {
     renameConfirm: 'Rename',
     confirmDeletePlaylist: (name) => `Delete the playlist "${name}"?`,
     moveToFolder: 'Move to Folder',
-    noFolder: 'Outside folders',
-    noFolders: 'No folders'
+    noFolder: 'Outside folders'
   },
 
   removedTracks: {
@@ -1658,7 +1655,6 @@ export const en: Messages = {
     pendingHint:
       'When you click Apply, the music folder changes and the library is replaced with the contents of this folder (you are asked before any tracks are removed).',
     badge: 'Music folder',
-    setting: 'Setting the music folder...',
     set: (path) => `Set the music folder to "${path}"`,
     setWithTracks: (path, count) =>
       `Set the music folder to "${path}" and added ${plural(count, 'track', 'tracks')}`,
