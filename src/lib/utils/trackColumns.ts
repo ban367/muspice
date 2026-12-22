@@ -74,7 +74,7 @@ export const TRACK_COLUMNS: Record<TrackColumnId, TrackColumn> = {
   lastPlayedAt: { width: 110, minWidth: 80, align: 'left' },
   createdAt: { width: 110, minWidth: 80, align: 'left' },
   duration: { width: 64, minWidth: 52, align: 'right' },
-  format: { width: 64, minWidth: 48, align: 'left' },
+  format: { width: 84, minWidth: 48, align: 'left' },
   bitrate: { width: 88, minWidth: 64, align: 'right' },
   sampleRate: { width: 88, minWidth: 64, align: 'right' },
   bitDepth: { width: 64, minWidth: 48, align: 'right' },
@@ -181,8 +181,9 @@ export function trackCellText(track: Track, id: TrackColumnId): string {
     case 'duration':
       return formatDuration(track.duration);
     case 'format':
-      // Rust側が、表示する名前（`MP3`・`AIFF`・`WavPack`など）で記録している
-      return track.format;
+      // Rust側が、表示する名前（`MP3`・`AIFF`・`WavPack`など）で記録している。CUEシートの曲は、印を付ける
+      // （編集・整理などに対応していない曲を、一覧で見分けられるようにする）
+      return track.cue ? m.common.cueFormat(track.format) : track.format;
     case 'bitrate':
       return track.bitrate ? `${track.bitrate} kbps` : '';
     case 'sampleRate':

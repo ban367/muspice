@@ -11,6 +11,7 @@ function plural(count: number, one: string, other: string): string {
 export const en: Messages = {
   common: {
     rangeSeparator: '–',
+    cueFormat: (format) => `${format} (CUE)`,
     ok: 'OK',
     cancel: 'Cancel',
     close: 'Close',
@@ -282,6 +283,8 @@ export const en: Messages = {
     smartPlaylistUpdated: 'Auto playlist updated',
     smartPlaylistDeleted: 'Auto playlist deleted',
     tracksAddedToPlaylist: (count) => `Added ${plural(count, 'track', 'tracks')} to the playlist`,
+    cueTracksSkipped: (count) =>
+      `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
     tracksAlreadyInPlaylist: 'Already in the playlist',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
@@ -476,7 +479,8 @@ export const en: Messages = {
     tags: 'Tags',
     file: 'File',
     history: 'Play History',
-    edit: 'Edit Song Info'
+    edit: 'Edit Song Info',
+    editUnavailableForCue: "Song info can't be edited for cue sheet tracks"
   },
 
   miniPlayer: {
@@ -933,6 +937,7 @@ export const en: Messages = {
 
   contextMenu: {
     selectedCount: (count) => `${plural(count, 'track', 'tracks')} selected`,
+    cueTracksUnsupported: 'Not available for cue sheet tracks',
     editMetadata: 'Edit Song Info...',
     tagTools: 'Tag Tools...',
     fileOrganize: 'Organize Files...',

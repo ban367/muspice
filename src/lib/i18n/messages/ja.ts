@@ -14,6 +14,8 @@ export const ja = {
   common: {
     /** 範囲の区切り（「1990 〜 1999」） */
     rangeSeparator: '〜',
+    /** CUEシートの曲の形式（形式の列・曲の情報。「FLAC（CUE）」） */
+    cueFormat: (format: string) => `${format}（CUE）`,
     ok: 'OK',
     cancel: 'キャンセル',
     close: '閉じる',
@@ -227,6 +229,9 @@ export const ja = {
     smartPlaylistUpdated: 'オートプレイリストを変更しました',
     smartPlaylistDeleted: 'オートプレイリストを削除しました',
     tracksAddedToPlaylist: (count: number) => `${count}曲をプレイリストに追加しました`,
+    /** 選んだ曲から、ファイルを書き換える操作に対応していないCUEシートの曲を除いた */
+    cueTracksSkipped: (count: number) =>
+      `CUEシートの曲（${count}曲）は、対応していないため除きました`,
     tracksAlreadyInPlaylist: 'すでにプレイリストに入っています',
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
     tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
@@ -437,7 +442,9 @@ export const ja = {
     file: 'ファイル',
     history: '再生の記録',
     /** 曲の情報の編集画面を開くボタン */
-    edit: '曲の情報を編集'
+    edit: '曲の情報を編集',
+    /** 編集のボタンが無効な理由（ツールチップ） */
+    editUnavailableForCue: 'CUEシートの曲は、曲の情報を編集できません'
   },
 
   /** ミニプレーヤー（メインウィンドウの小さな表示） */
@@ -924,6 +931,8 @@ export const ja = {
 
   contextMenu: {
     selectedCount: (count: number) => `${count}曲を選択中`,
+    /** 無効にした項目（編集・整理・変換・音量の解析）の理由（選んだ曲が、すべてCUEシートの曲） */
+    cueTracksUnsupported: 'CUEシートの曲では使えません',
     editMetadata: '曲の情報を編集...',
     tagTools: 'タグの一括ツール...',
     fileOrganize: 'ファイルを整理...',

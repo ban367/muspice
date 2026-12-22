@@ -178,6 +178,9 @@ describe('trackCellText', () => {
     expect(trackCellText(track, 'skipCount')).toBe('0');
     expect(trackCellText(track, 'duration')).toBe('3:05');
     expect(trackCellText(track, 'format')).toBe('FLAC');
+    // CUEシートの曲は、形式に印を付ける（編集・整理などに対応していない曲を見分ける）
+    const cueTrack = { ...track, cue: { source: '/music/album.flac' } } as Track;
+    expect(trackCellText(cueTrack, 'format')).toBe('FLAC（CUE）');
     expect(trackCellText(track, 'bitrate')).toBe('1411 kbps');
     expect(trackCellText(track, 'sampleRate')).toBe('44.1 kHz');
     expect(trackCellText(track, 'fileSize')).toBe('3.0 MB');
