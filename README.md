@@ -101,8 +101,8 @@ npm run format:check
 npm run lint:md
 
 # Rustのフォーマット・チェック
-cd src-tauri && cargo fmt
-cd src-tauri && cargo clippy --all-targets -- -D warnings
+cargo fmt --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
 # 上のチェックとテストを、CIと同じ並びでまとめて流す（失敗した所で止まる）
 npm run verify
