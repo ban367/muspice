@@ -355,7 +355,9 @@ fn extract_disc_number(tag: &Tag) -> Option<i32> {
                 .next()
                 .and_then(|n| n.trim().parse::<i32>().ok())
         })
-        .or_else(|| tag.disk().map(|d| d as i32))
+        .or_else(|| tag.disk().and_then(|d| i32::try_from(d).ok()))
+        // 壊れたタグの、負の番号は使わない
+        .filter(|number| *number >= 0)
 }
 
 /// タグから、複数の値を持てる項目（アーティスト・ジャンル）を取得する
@@ -380,7 +382,7 @@ fn library_metadata(tag: &Tag) -> Metadata {
         album: extract_text(tag, ItemKey::AlbumTitle),
         genre: extract_multi_value(tag, ItemKey::Genre),
         year: extract_year(tag),
-        track_number: tag.track().map(|t| t as i32),
+        track_number: tag.track().and_then(|t| i32::try_from(t).ok()),
         disc_number: extract_disc_number(tag),
         album_artist: extract_album_artist(tag),
         composer: extract_text(tag, ItemKey::Composer),
@@ -414,8 +416,8 @@ fn editor_metadata(tag: &Tag) -> Metadata {
         .map(|bpm| bpm.round() as i32)
         .filter(|bpm| BPM_RANGE.contains(bpm));
     Metadata {
-        track_total: tag.track_total().map(|t| t as i32),
-        disc_total: tag.disk_total().map(|t| t as i32),
+        track_total: tag.track_total().and_then(|t| i32::try_from(t).ok()),
+        disc_total: tag.disk_total().and_then(|t| i32::try_from(t).ok()),
         grouping: extract_text(tag, ItemKey::ContentGroup),
         bpm,
         comment: tag
@@ -534,9 +536,12 @@ pub fn extract_all_file_info(file_path: &Path) -> AppResult<FileInfo> {
 
     // オーディオプロパティ抽出
     let properties = tagged_file.properties();
-    let duration = Some(properties.duration().as_secs() as i32);
-    let bitrate = properties.audio_bitrate().map(|b| b as i32);
-    let sample_rate = properties.sample_rate().map(|s| s as i32);
+    // 壊れたファイルの、i32に収まらない値は、上限にする（負の値をDBに入れない）
+    let duration = Some(i32::try_from(properties.duration().as_secs()).unwrap_or(i32::MAX));
+    let bitrate = properties
+        .audio_bitrate()
+        .and_then(|b| i32::try_from(b).ok());
+    let sample_rate = properties.sample_rate().and_then(|s| i32::try_from(s).ok());
     let details = track_details(tag, Some(properties));
 
     Ok(FileInfo {
