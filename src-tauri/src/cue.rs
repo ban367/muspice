@@ -63,6 +63,8 @@ pub struct CueSheet {
     pub date: Option<String>,
     pub disc_number: Option<i32>,
     pub files: Vec<CueFile>,
+    /// 番号を読めない`TRACK`の行があった（その曲は`files`に入らない。`is_expandable`で見る）
+    pub has_unreadable_track: bool,
 }
 
 /// 行の残りから、値を1つ取り出す（`"…"`で囲んだ値は、囲みを外す）
@@ -142,6 +144,7 @@ pub fn parse(text: &str) -> CueSheet {
                     .next()
                     .and_then(|number| number.parse().ok());
                 in_unreadable_track = number.is_none();
+                sheet.has_unreadable_track |= number.is_none();
                 if let (Some(number), Some(file)) = (number, sheet.files.last_mut()) {
                     file.tracks.push(CueTrack {
                         number,
@@ -205,13 +208,16 @@ impl CueSheet {
     /// 曲に分けられるCUEシートか（曲の番号が、どれも1〜99で、重なっていない）
     ///
     /// 曲は、CUEシートのパスと番号で見分ける（`virtual_path`）ため、同じ番号が2回あると、
-    /// どちらの曲かを決められない。
+    /// どちらの曲かを決められない。番号を読めない`TRACK`（数ではない・大きすぎる）があるCUEシートも、
+    /// 範囲の外の番号として、曲に分けない（その曲だけを除くと、前の曲がその分だけ長くなる）。
     pub fn is_expandable(&self) -> bool {
         let mut seen = HashSet::new();
-        self.files
-            .iter()
-            .flat_map(|file| &file.tracks)
-            .all(|track| TRACK_NUMBERS.contains(&track.number) && seen.insert(track.number))
+        !self.has_unreadable_track
+            && self
+                .files
+                .iter()
+                .flat_map(|file| &file.tracks)
+                .all(|track| TRACK_NUMBERS.contains(&track.number) && seen.insert(track.number))
     }
 }
 
@@ -646,6 +652,16 @@ FILE "Kind of Blue.wav" WAVE
         // 番号が0・100
         for number in [0, 100] {
             let text = format!("FILE album.flac WAVE\n{}{}", track(1, 0), track(number, 10));
+            assert_eq!(expand_with(&text), [audio.clone()]);
+            assert!(read_track(&virtual_path(&cue, 1)).is_err());
+        }
+        // 番号を読めない（数ではない・`u32`に収まらない）。ほかの曲の番号が正しくても、分けない
+        for number in ["4294967296", "abc", "-1"] {
+            let text = format!(
+                "FILE album.flac WAVE\n{}{}TRACK {number} AUDIO\nINDEX 01 00:20:00\n",
+                track(1, 0),
+                track(2, 10)
+            );
             assert_eq!(expand_with(&text), [audio.clone()]);
             assert!(read_track(&virtual_path(&cue, 1)).is_err());
         }

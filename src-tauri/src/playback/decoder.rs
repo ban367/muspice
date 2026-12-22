@@ -539,8 +539,12 @@ impl SymphoniaDecoder {
     ///
     /// 曲の長さを超える位置は、曲の終わりになる（次の`next_chunk`がNoneを返す）。
     fn seek(&mut self, seconds: f64) -> AppResult<f64> {
+        // 位置は、下で符号付きの数にして、ファイルの中の位置に直す。符号付きの数に収まらない位置
+        // （CUEシートに書かれた、とても大きい位置）は、負の数になって曲の頭へ移動してしまうため、
+        // 上限にする
+        const MAX_TARGET: u64 = i64::MAX as u64;
         let rate = f64::from(self.sample_rate);
-        let target = (seconds.max(0.0) * rate).round() as u64;
+        let target = ((seconds.max(0.0) * rate).round() as u64).min(MAX_TARGET);
         self.pending = 0..0;
         self.consecutive_errors = 0;
         if let Some(total) = self.total_frames
@@ -562,7 +566,10 @@ impl SymphoniaDecoder {
 
         // ファイルの中の位置に直し、少し手前から読み始める
         let preroll = i64::from(self.sample_rate / SEEK_PREROLL_DIVISOR);
-        let file_frames = (target as i64 + self.offset - preroll).max(0);
+        let file_frames = (target as i64)
+            .saturating_add(self.offset)
+            .saturating_sub(preroll)
+            .max(0);
         let time = Time::try_from_secs_f64(file_frames as f64 / rate)
             .ok_or_else(|| AppError::Playback("再生位置が正しくありません".to_string()))?;
         match self.format.seek(
@@ -847,6 +854,23 @@ pub(crate) mod tests {
             frames += chunk.len();
         }
         assert_eq!(frames, 2_000);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 長さの分からないファイルで、符号付きの数に収まらない位置へシークしても、曲の頭へ戻らない
+    #[test]
+    fn test_seek_beyond_the_signed_range_ends_a_track_of_unknown_length() {
+        let dir = temp_dir("huge-seek");
+        let path = dir.join("a.wav");
+        write_wav(&path, 8_000, 1, 2_000);
+        for seconds in [u64::MAX as f64 / 8_000.0, f64::MAX, f64::INFINITY] {
+            let mut decoder = SymphoniaDecoder::open(&path).unwrap();
+            decoder.total_frames = None;
+            // 移動できない位置としてエラーになるのはよい。曲の頭から鳴らさない
+            if decoder.seek(seconds).is_ok() {
+                assert!(decoder.next_chunk_limited(None).unwrap().is_none());
+            }
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
