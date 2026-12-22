@@ -86,6 +86,22 @@ pub fn menu_command(id: &str) -> Option<MenuCommand> {
 /// 前面に出す（ADR-094）。ほかのウィンドウ（設定など）を前面にしている時・メインウィンドウを隠している時・
 /// 最小化している時は、メインウィンドウを前面に出してから送る。
 pub fn send_menu_command<R: Runtime>(app: &AppHandle<R>, command: MenuCommand) {
+    send_to_main_window(app, command);
+}
+
+/// メインウィンドウで画面を開く・表示を切り替えるイベントを、フロントエンドへ送る
+///
+/// メニューバーの「フォルダをインポート...」「ファイルをインポート...」「Muspice について」
+/// 「ミニプレーヤー」と、メインウィンドウで行う操作（`send_menu_command`）が使う。
+///
+/// - 曲の情報の編集画面を開いている間は、送らずに編集画面を前面に出す（メインウィンドウは、覆いを重ねて
+///   操作を受け付けない。その上にダイアログを開かない。ADR-094）
+/// - ほかは、メインウィンドウを前面に出してから送る（メニューバーに常駐して隠している間・最小化している間に
+///   選ぶと、見えない所でダイアログが開いてしまう）
+pub fn send_to_main_window<R: Runtime, E: Event + serde::Serialize + Clone>(
+    app: &AppHandle<R>,
+    event: E,
+) {
     if app
         .get_webview_window(commands::TRACK_EDITOR_WINDOW)
         .is_some()
@@ -94,8 +110,8 @@ pub fn send_menu_command<R: Runtime>(app: &AppHandle<R>, command: MenuCommand) {
         return;
     }
     tray::show_main_window(app);
-    if let Err(e) = command.emit(app) {
-        log::warn!("Failed to send the menu command to the main window: {}", e);
+    if let Err(e) = event.emit(app) {
+        log::warn!("Failed to send a menu event to the main window: {}", e);
     }
 }
 

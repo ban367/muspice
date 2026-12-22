@@ -47,14 +47,19 @@ export function watchMenuCommands(): () => void {
   return () => stopListening(listening);
 }
 
-/** ダイアログ・編集画面を開いていて、メニューの操作を受け付けない時 */
-function isBlocked(): boolean {
+/**
+ * ダイアログ・編集画面を開いていて、メニューの操作を受け付けない時
+ *
+ * メニューバーの項目のうち、メインウィンドウでダイアログを開く・表示を切り替えるもの（インポート・
+ * About・ミニプレーヤー）も、これを見る（開いているダイアログの上に、別のダイアログを重ねない）。
+ */
+export function isMenuBlocked(): boolean {
   return ui.isTrackEditorOpen || document.querySelector('dialog[open]') !== null;
 }
 
 /** メニューの操作を行う */
 export async function runMenuCommand(command: MenuCommand): Promise<void> {
-  if (isBlocked()) return;
+  if (isMenuBlocked()) return;
   switch (command.type) {
     case 'newPlaylist':
       await showNormalView();

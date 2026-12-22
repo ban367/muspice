@@ -613,17 +613,19 @@ pub fn run() {
                         .build();
                     }
                 }
+                // メインウィンドウでダイアログを開く項目は、メインウィンドウを前面に出してから送る
+                // （編集画面を開いている間は送らない。`menu::send_to_main_window`）
                 "about" => {
                     // Aboutダイアログを表示するイベントをフロントエンドに送信
-                    let _ = events::ShowAboutDialog.emit(app);
+                    menu::send_to_main_window(app, events::ShowAboutDialog);
                 }
                 "import_folder" => {
                     // インポートダイアログを開くイベントをフロントエンドに送信
-                    let _ = events::OpenImportDialog.emit(app);
+                    menu::send_to_main_window(app, events::OpenImportDialog);
                 }
                 "import_files" => {
                     // ファイルを選ぶダイアログは、フロントエンドがコマンドで開く（進み具合を表示するため）
-                    let _ = events::ImportFilesRequested.emit(app);
+                    menu::send_to_main_window(app, events::ImportFilesRequested);
                 }
                 "toggle_sidebar" => {
                     // サイドバー切替イベントをフロントエンドに送信
@@ -631,7 +633,7 @@ pub fn run() {
                 }
                 "toggle_mini_player" => {
                     // ミニプレーヤーの切り替えは、フロントエンドが行う（画面も切り替えるため）
-                    let _ = events::ToggleMiniPlayer.emit(app);
+                    menu::send_to_main_window(app, events::ToggleMiniPlayer);
                 }
                 "toggle_fullscreen" => {
                     // フルスクリーン切替
