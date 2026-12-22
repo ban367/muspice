@@ -144,14 +144,38 @@ fn manifest_path(root: &Path) -> PathBuf {
 /// 付いた時に、操作なしでメモリを使わないようにする。
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
+/// 管理ファイルを開く（リンクをたどらず、名前付きパイプでも待たない）
+///
+/// 種類を確かめてから開くと、その間に差し替えられたリンク・パイプを開いてしまうため、開いてから
+/// 種類を確かめる（`read_manifest_bytes`）。`O_NOFOLLOW`は、管理ファイルがリンクなら開かない。
+/// `O_NONBLOCK`は、名前付きパイプを、書き手を待たずに開く（通常のファイルの読み込みは変わらない）。
+fn open_manifest_file(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "管理ファイルが、通常のファイルではありません",
+        ));
+    }
+    options.open(path)
+}
+
 /// 管理ファイルの中身を読む（通常のファイルで、上限までの大きさのものだけ）
 ///
 /// 管理ファイルは、別名で書いてから置き換えるため、通常のファイルになる。シンボリックリンク・
-/// 名前付きパイプなどは読まない（リンク先のファイルを読まない。パイプを開いて待ち続けない）。
+/// フォルダ・名前付きパイプなどは読まない（リンク先のファイルを読まない。パイプを開いて待ち続けない）。
 fn read_manifest_bytes(root: &Path) -> io::Result<Vec<u8>> {
     use std::io::Read;
-    let path = manifest_path(root);
-    let metadata = fs::symlink_metadata(&path)?;
+    let file = open_manifest_file(&manifest_path(root))?;
+    // 開いたファイルそのものの種類と大きさを確かめる
+    let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -164,8 +188,7 @@ fn read_manifest_bytes(root: &Path) -> io::Result<Vec<u8>> {
     }
     // 確かめた後に大きくなったファイルも、上限までしか読まない
     let mut content = Vec::new();
-    fs::File::open(&path)?
-        .take(MAX_MANIFEST_BYTES + 1)
+    file.take(MAX_MANIFEST_BYTES + 1)
         .read_to_end(&mut content)?;
     if content.len() as u64 > MAX_MANIFEST_BYTES {
         return Err(too_large());
@@ -481,7 +504,7 @@ mod tests {
         ));
     }
 
-    /// 管理ファイルの場所にあるシンボリックリンク・フォルダ・大きすぎるファイルは、読まない
+    /// 管理ファイルの場所にあるシンボリックリンク・フォルダ・名前付きパイプ・大きすぎるファイルは、読まない
     #[test]
     fn test_read_manifest_reads_only_a_regular_file_within_the_limit() {
         let dir = TempDir::new();
@@ -508,6 +531,17 @@ mod tests {
             write_manifest(&outside, &Manifest::new("device-1")).unwrap();
             std::os::unix::fs::symlink(manifest_path(&outside), manifest_path(&root)).unwrap();
             assert_unreadable("symlink");
+            fs::remove_file(manifest_path(&root)).unwrap();
+        }
+
+        // 名前付きパイプ（書き手を待って止まらない）
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let path = std::ffi::CString::new(manifest_path(&root).as_os_str().as_bytes()).unwrap();
+            // SAFETY: `path`は、NULで終わる正しいパス
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            assert_unreadable("fifo");
             fs::remove_file(manifest_path(&root)).unwrap();
         }
 

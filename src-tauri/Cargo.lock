@@ -2585,6 +2585,7 @@ dependencies = [
  "encoding_rs",
  "fs4",
  "jiff 0.2.46",
+ "libc",
  "lofty",
  "log",
  "notify-debouncer-mini",
