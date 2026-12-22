@@ -8,6 +8,7 @@ const listeners = new Set<(event: { payload: MenuCommand }) => void>();
 vi.mock('#lib/bindings.js', () => ({
   commands: {
     showInFolder: vi.fn(async () => {}),
+    locateTrackFile: vi.fn(async () => null),
     logFrontendMessage: vi.fn(async () => {})
   },
   events: {
@@ -193,6 +194,20 @@ describe('runMenuCommand', () => {
     expect(notifications.items.map((item) => [item.type, item.message])).toEqual([
       ['warning', 'CUEシートの曲は、曲の情報を編集できません']
     ]);
+  });
+
+  it('ファイルの場所を開くは、見つからない曲では、場所を指定する（エラーにしない）', async () => {
+    const found = track('t1');
+    ui.selectedTrack = { track: found, count: 1, tracks: [found] };
+    await runMenuCommand({ type: 'showInFinder' });
+    expect(commands.showInFolder).toHaveBeenCalledWith('t1');
+
+    vi.clearAllMocks();
+    const missing = { ...track('t2'), isMissing: true } as Track;
+    ui.selectedTrack = { track: missing, count: 1, tracks: [missing] };
+    await runMenuCommand({ type: 'showInFinder' });
+    expect(commands.showInFolder).not.toHaveBeenCalled();
+    expect(commands.locateTrackFile).toHaveBeenCalledWith('t2');
   });
 
   it('選んでいる曲がない・ミニプレーヤーの間は、編集画面もFinderも開かない', async () => {
