@@ -122,7 +122,7 @@ pub use playlist_cmd::{
     delete_playlist, delete_playlist_folder, get_playlist_folders, get_playlist_tracks,
     get_playlists, move_playlist, remove_tracks_from_playlist, rename_playlist,
     rename_playlist_folder, reorder_playlist_folders, reorder_playlist_tracks, reorder_playlists,
-    set_playlist_description,
+    restore_playlist_tracks, set_playlist_description,
 };
 
 // オートプレイリスト（条件で曲を集めるプレイリスト。ADR-127）

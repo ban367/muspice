@@ -3480,6 +3480,36 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       if (removed > 0) playlist.updatedAt = now();
       return removed;
     },
+    restorePlaylistTracks: (playlistId, entries) => {
+      validatePlaylistId(playlistId);
+      if (entries.length === 0) {
+        fail('VALIDATION', 'トラックIDが指定されていません');
+      }
+      for (const entry of entries) {
+        validateTrackId(entry.trackId);
+        if (!Number.isInteger(entry.position) || entry.position < 0) {
+          fail('VALIDATION', '不正な位置です');
+        }
+        if (Number.isNaN(Date.parse(entry.addedAt))) {
+          fail('VALIDATION', '不正な追加日時です');
+        }
+      }
+      const playlist = findPlaylist(playlistId);
+      // 位置の小さい順に、元の位置へ入れる（すでに入っている曲・ライブラリにない曲は飛ばす）
+      const order = [...playlist.tracks].sort((a, b) => a.position - b.position);
+      let restored = 0;
+      for (const entry of [...entries].sort((a, b) => a.position - b.position)) {
+        if (order.some((current) => current.trackId === entry.trackId)) continue;
+        if (!tracks.some((track) => track.id === entry.trackId)) continue;
+        order.splice(Math.min(entry.position, order.length), 0, { ...entry });
+        restored++;
+      }
+      if (restored > 0) {
+        playlist.tracks = order.map((entry, position) => ({ ...entry, position }));
+        playlist.updatedAt = now();
+      }
+      return restored;
+    },
     reorderPlaylistTracks: (playlistId, trackIds) => {
       validatePlaylistId(playlistId);
       trackIds.forEach(validateTrackId);

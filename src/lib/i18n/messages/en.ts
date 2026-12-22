@@ -14,6 +14,7 @@ export const en: Messages = {
     ok: 'OK',
     cancel: 'Cancel',
     close: 'Close',
+    undo: 'Undo',
     discardConfirm: 'Discard what you entered and close?',
     keepEditing: 'Keep Editing',
     discardAndClose: 'Discard and Close',
@@ -143,6 +144,7 @@ export const en: Messages = {
     createPlaylist: 'Creating the playlist',
     addTrackToPlaylist: 'Adding the track',
     removeTrackFromPlaylist: 'Removing the track',
+    restorePlaylistTracks: 'Putting the tracks back',
     updatePlaylistInfo: 'Updating the playlist',
     movePlaylist: 'Moving the playlist',
     fetchPlaylistFolders: 'Loading folders',
@@ -203,6 +205,8 @@ export const en: Messages = {
     tracksAlreadyInPlaylist: 'Already in the playlist',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
+    tracksRestoredToPlaylist: (count) =>
+      `Put ${plural(count, 'track', 'tracks')} back in the playlist`,
     playlistCreatedWithTracks: (name, count) =>
       `Created the playlist "${name}" (${plural(count, 'track', 'tracks')})`,
     playlistInfoUpdated: 'Playlist updated',

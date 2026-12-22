@@ -5,7 +5,7 @@ import {
   type QueryClient
 } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
-import type { Playlist, PlaylistFolder } from '#lib/types/models.js';
+import type { Playlist, PlaylistFolder, PlaylistTrack } from '#lib/types/models.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
@@ -167,30 +167,65 @@ export function useAddTracksToPlaylistMutation() {
 /**
  * プレイリストからトラックを外すミューテーション（Optimistic Update付き）
  *
- * 複数のトラックを1回で外す。通知は、外した曲数で1回だけ出す。
+ * 複数のトラックを1回で外す。通知は、外した曲数で1回だけ出し、「元に戻す」を付ける
+ * （外す前の確認はしない。ADR-145）。
+ *
+ * @param entries - 外す曲の、プレイリストでの位置と追加日時（元に戻す時に使う）
  */
 export function useRemoveTracksFromPlaylistMutation() {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: ({ playlistId, trackIds }: { playlistId: string; trackIds: string[] }) =>
+    mutationFn: ({ playlistId, entries }: { playlistId: string; entries: PlaylistTrack[] }) =>
       withErrorToast(m.operations.removeTrackFromPlaylist, () =>
-        commands.removeTracksFromPlaylist(playlistId, trackIds)
+        commands.removeTracksFromPlaylist(
+          playlistId,
+          entries.map((entry) => entry.trackId)
+        )
       ),
-    ...optimisticPlaylistUpdate<{ playlistId: string; trackIds: string[] }>(
+    ...optimisticPlaylistUpdate<{ playlistId: string; entries: PlaylistTrack[] }>(
       queryClient,
-      (playlists, { playlistId, trackIds }) =>
-        playlists.map((pl) =>
+      (playlists, { playlistId, entries }) => {
+        const removedIds = new Set(entries.map((entry) => entry.trackId));
+        return playlists.map((pl) =>
           pl.id === playlistId
-            ? { ...pl, tracks: pl.tracks.filter((t) => !trackIds.includes(t.trackId)) }
+            ? { ...pl, tracks: pl.tracks.filter((t) => !removedIds.has(t.trackId)) }
             : pl
-        ),
+        );
+      },
       ({ playlistId }) => playlistId
     ),
-    onSuccess: (removedCount) => {
-      if (removedCount > 0) showSuccess(m.notices.tracksRemovedFromPlaylist(removedCount));
+    onSuccess: (removedCount, { playlistId, entries }) => {
+      if (removedCount === 0) return;
+      showSuccess(m.notices.tracksRemovedFromPlaylist(removedCount), {
+        label: m.common.undo,
+        run: () => void restorePlaylistTracks(queryClient, playlistId, entries)
+      });
     }
   }));
+}
+
+/**
+ * 外した曲を、プレイリストの元の位置へ戻す（通知の「元に戻す」）
+ *
+ * 通知から呼ぶため、ミューテーションではなく関数にしている（プレイリストの画面を離れた後でも
+ * 押せる）。失敗は、トーストで知らせる。
+ */
+export async function restorePlaylistTracks(
+  queryClient: QueryClient,
+  playlistId: string,
+  entries: PlaylistTrack[]
+): Promise<void> {
+  try {
+    const restoredCount = await withErrorToast(m.operations.restorePlaylistTracks, () =>
+      commands.restorePlaylistTracks(playlistId, entries)
+    );
+    if (restoredCount > 0) showSuccess(m.notices.tracksRestoredToPlaylist(restoredCount));
+  } catch (error) {
+    console.error('Failed to restore playlist tracks:', error);
+  } finally {
+    invalidatePlaylistQueries(queryClient, playlistId);
+  }
 }
 
 /**
