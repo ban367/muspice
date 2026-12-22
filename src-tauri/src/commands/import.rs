@@ -1241,10 +1241,6 @@ pub(super) fn import_audio_files(
                 cancelled = true;
                 break;
             }
-            let file_path_str = file_path
-                .to_str()
-                .ok_or_else(|| AppError::Io("ファイルパスの変換に失敗しました".to_string()))?;
-
             // 進捗イベントを送信
             processed_count += 1;
             on_progress(ImportProgress {
@@ -1253,6 +1249,17 @@ pub(super) fn import_audio_files(
                 total: total_files,
                 current_file: display_file_name(file_path),
             });
+
+            // 名前をUTF-8として扱えないファイル（SMB・NFSなど）は、そのファイルだけを取り込めなかった
+            // ものとして、続ける（残りのファイルの取り込みを止めない）
+            let Some(file_path_str) = file_path.to_str() else {
+                errors.push(format!(
+                    "{}: ファイルの名前を扱えません",
+                    file_path.display()
+                ));
+                error_count += 1;
+                continue;
+            };
 
             // 重複チェック
             // insertは未登録のパスの場合にtrueを返すため、falseなら重複
@@ -1581,6 +1588,38 @@ mod tests {
         let removed = plan(&state);
         assert_eq!(removed.to_mark_missing.len(), 2);
         assert_eq!(removed.to_add.len(), 1);
+    }
+
+    /// 名前をUTF-8として扱えないファイルは、そのファイルだけを取り込めなかったものとして、続ける
+    #[cfg(unix)]
+    #[test]
+    fn test_a_file_name_that_is_not_utf8_does_not_stop_the_import() {
+        use std::os::unix::ffi::OsStringExt;
+        let dir = crate::device_manifest::test_support::TempDir::new();
+        let readable = dir.path().join("a.wav");
+        crate::playback::test_audio::write_wav(&readable, 8_000, 1, 8_000);
+        // ファイルは作らない（名前を文字列にできないことだけを確かめる。macOSは、UTF-8でない
+        // 名前のファイルを作れない）
+        let unreadable = dir.path().join(std::ffi::OsString::from_vec(vec![
+            b'b', 0xff, b'.', b'w', b'a', b'v',
+        ]));
+        let state = test_state();
+
+        let result = import_audio_files(
+            &[unreadable, readable.clone()],
+            DuplicateAction::Skip,
+            &state,
+            &|_| {},
+        )
+        .unwrap();
+
+        assert_eq!(result.imported_count, 1);
+        assert_eq!(result.error_count, 1);
+        assert_eq!(result.errors.len(), 1);
+        let paths = state
+            .with_db(|db| crate::repository::find_all_file_paths(db))
+            .unwrap();
+        assert!(paths.contains(readable.to_str().unwrap()));
     }
 
     fn test_state() -> AppState {

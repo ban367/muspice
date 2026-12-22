@@ -24,6 +24,16 @@ pub const FRAMES_PER_SECOND: u64 = 75;
 /// 読み込むCUEシートの大きさの上限（CUEシートではない大きなファイルを読まない）
 const MAX_CUE_BYTES: u64 = 1024 * 1024;
 
+/// CUEシートの曲の番号の範囲（CUEシートの仕様。CDの曲数の上限）
+///
+/// 範囲の外の番号・同じ番号が2回出てくるCUEシートは、曲に分けない（`is_expandable`）。曲の数に
+/// 上限を置くことにもなる（曲ごとにCUEシートと音声ファイルを読むため、数万の`TRACK`を書いた
+/// CUEシートで、取り込み・再スキャンを止めない）。
+const TRACK_NUMBERS: std::ops::RangeInclusive<u32> = 1..=99;
+
+/// CUEシートの`REM DATE`から読む年の範囲（タグの年と同じ）
+const YEAR_RANGE: std::ops::RangeInclusive<i32> = 1000..=9999;
+
 /// CUEシートの1曲
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CueTrack {
@@ -93,7 +103,12 @@ fn position(text: &str) -> Option<u64> {
     if parts.next().is_some() || seconds >= 60 || frames >= FRAMES_PER_SECOND {
         return None;
     }
-    Some((minutes * 60 + seconds) * FRAMES_PER_SECOND + frames)
+    // 分は、とても大きく書けるため、あふれを確かめる（あふれる位置は、読めない行として扱う）
+    minutes
+        .checked_mul(60)?
+        .checked_add(seconds)?
+        .checked_mul(FRAMES_PER_SECOND)?
+        .checked_add(frames)
 }
 
 /// CUEシートの文字列を読む（読めない行は飛ばす）
@@ -186,6 +201,20 @@ pub fn read(path: &Path) -> AppResult<CueSheet> {
     Ok(parse(&crate::m3u::decode(&bytes)))
 }
 
+impl CueSheet {
+    /// 曲に分けられるCUEシートか（曲の番号が、どれも1〜99で、重なっていない）
+    ///
+    /// 曲は、CUEシートのパスと番号で見分ける（`virtual_path`）ため、同じ番号が2回あると、
+    /// どちらの曲かを決められない。
+    pub fn is_expandable(&self) -> bool {
+        let mut seen = HashSet::new();
+        self.files
+            .iter()
+            .flat_map(|file| &file.tracks)
+            .all(|track| TRACK_NUMBERS.contains(&track.number) && seen.insert(track.number))
+    }
+}
+
 /// CUEシートの曲の仮のパス（`CUEシートのパス#03`）
 pub fn virtual_path(cue_path: &Path, number: u32) -> String {
     format!("{}#{:02}", cue_path.to_string_lossy(), number)
@@ -241,8 +270,8 @@ fn resolve_audio(cue_dir: &Path, name: &str, audio_files: &[&Path]) -> Option<Pa
 /// 走査で見つけた音声ファイルのうち、CUEシートが2曲以上を書いているものを、その曲の仮のパスに置き換える
 ///
 /// 同じ音声ファイルを複数のCUEシートが指す場合は、名前の順で最初のCUEシートを使う。読めない
-/// CUEシート・曲が1つのファイル・`INDEX 01`のない曲があるファイルは、置き換えない（ふつうのファイルの
-/// まま）。
+/// CUEシート・曲の番号が1〜99でない・重なっているCUEシート・曲が1つのファイル・`INDEX 01`のない曲が
+/// あるファイルは、置き換えない（ふつうのファイルのまま）。
 pub fn expand(audio_files: Vec<PathBuf>, cue_files: &[PathBuf]) -> Vec<PathBuf> {
     if cue_files.is_empty() {
         return audio_files;
@@ -272,6 +301,13 @@ pub fn expand(audio_files: Vec<PathBuf>, cue_files: &[PathBuf]) -> Vec<PathBuf> 
                 continue;
             }
         };
+        if !sheet.is_expandable() {
+            log::warn!(
+                "CUE sheet {} has track numbers out of range or repeated; not splitting",
+                cue_path.display()
+            );
+            continue;
+        }
         for file in &sheet.files {
             if file.tracks.len() < 2 || file.tracks.iter().any(|track| track.start.is_none()) {
                 continue;
@@ -319,6 +355,10 @@ pub fn read_track(virtual_path: &str) -> AppResult<CueTrackSource> {
         || AppError::NotFound(format!("CUEシートの曲が見つかりません: {}", virtual_path));
     let (cue_path, number) = parse_virtual(virtual_path).ok_or_else(not_found)?;
     let sheet = read(&cue_path)?;
+    // 曲に分けないCUEシート（走査で、仮のパスにしない）の曲は、ない曲として扱う
+    if !sheet.is_expandable() {
+        return Err(not_found());
+    }
     let dir = cue_path.parent().ok_or_else(not_found)?;
     let dir_audio: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| AppError::Io(format!("フォルダを読めません: {}", e)))?
@@ -387,6 +427,7 @@ pub fn build_track(virtual_path: &str) -> AppResult<crate::models::Track> {
         .as_deref()
         .and_then(|date| date.get(..4))
         .and_then(|year| year.parse().ok())
+        .filter(|year| YEAR_RANGE.contains(year))
         .or(info.metadata.year);
     let now = crate::datetime::now_rfc3339();
     let file_name = Path::new(virtual_path)
@@ -570,6 +611,88 @@ FILE "Kind of Blue.wav" WAVE
         assert_eq!(read_track(&virtual_path(&cue, 3)).unwrap().end, None);
         assert!(read_track(&virtual_path(&cue, 9)).is_err());
         assert!(file_state(&virtual_path(&cue, 1)).is_some());
+    }
+
+    /// 位置の分がとても大きくても、あふれない（読めない行として扱う）
+    #[test]
+    fn test_position_does_not_overflow() {
+        assert_eq!(position("99999:59:74"), Some((99_999 * 60 + 59) * 75 + 74));
+        assert_eq!(position("18446744073709551615:00:00"), None);
+        // u64に収まる最後の分と、その次
+        assert!(position("4099276460824344:00:00").is_some());
+        assert_eq!(position("4099276460824345:00:00"), None);
+
+        let sheet = parse(
+            "FILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 18446744073709551615:00:00\n",
+        );
+        assert_eq!(sheet.files[0].tracks[1].start, None);
+    }
+
+    /// 曲の番号が1〜99でない・重なっているCUEシートは、曲に分けない
+    #[test]
+    fn test_sheets_with_invalid_track_numbers_are_not_expanded() {
+        let dir = TempDir::new();
+        let audio = dir.path().join("album.flac");
+        fs::write(&audio, b"x").unwrap();
+        let cue = dir.path().join("album.cue");
+        let expand_with = |text: &str| {
+            fs::write(&cue, text).unwrap();
+            expand(vec![audio.clone()], std::slice::from_ref(&cue))
+        };
+        let track = |number: u32, seconds: u32| {
+            format!("TRACK {number} AUDIO\nINDEX 01 00:{seconds:02}:00\n")
+        };
+
+        // 番号が0・100
+        for number in [0, 100] {
+            let text = format!("FILE album.flac WAVE\n{}{}", track(1, 0), track(number, 10));
+            assert_eq!(expand_with(&text), [audio.clone()]);
+            assert!(read_track(&virtual_path(&cue, 1)).is_err());
+        }
+        // 同じ番号が2回（別の`FILE`でも）
+        let text = format!(
+            "FILE album.flac WAVE\n{}{}FILE other.flac WAVE\n{}",
+            track(1, 0),
+            track(2, 10),
+            track(2, 0)
+        );
+        assert_eq!(expand_with(&text), [audio.clone()]);
+
+        // とても多くの曲を書いたCUEシートも、曲に分けない
+        let many: String = (1..=30_000).map(|number| track(number, 0)).collect();
+        assert_eq!(
+            expand_with(&format!("FILE album.flac WAVE\n{many}")),
+            [audio.clone()]
+        );
+
+        // 99曲までは、曲に分ける
+        let full: String = (1..=99).map(|number| track(number, number % 60)).collect();
+        assert_eq!(
+            expand_with(&format!("FILE album.flac WAVE\n{full}")).len(),
+            99
+        );
+    }
+
+    /// `REM DATE`の年は、1000〜9999だけを使う
+    #[test]
+    fn test_date_outside_the_year_range_is_ignored() {
+        let dir = TempDir::new();
+        crate::playback::test_audio::write_wav(&dir.path().join("a.wav"), 7_500, 1, 30_000);
+        let cue = dir.path().join("a.cue");
+        let year_of = |date: &str| {
+            fs::write(
+                &cue,
+                format!(
+                    "REM DATE {date}\nFILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:01:00\n"
+                ),
+            )
+            .unwrap();
+            build_track(&virtual_path(&cue, 1)).unwrap().year
+        };
+
+        assert_eq!(year_of("1959-08-17"), Some(1959));
+        assert_eq!(year_of("0042"), None);
+        assert_eq!(year_of("-123"), None);
     }
 
     #[test]
