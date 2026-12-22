@@ -936,6 +936,9 @@ export const ja = {
     convert: '形式を変換...',
     showInFolder: 'ファイルの場所を開く',
     locateFile: 'ファイルの場所を指定...',
+    /** 見つからないCUEシートの曲は、1つのファイルに結び付けられない */
+    locateUnavailableForCue:
+      'CUEシートの曲は、ファイルの場所を指定できません。「見つからない曲」の「フォルダから探す...」で結び付け直してください',
     goToAlbum: 'アルバムへ移動',
     goToArtist: 'アーティストへ移動',
     deleteEllipsis: '削除...',
@@ -943,7 +946,6 @@ export const ja = {
     noPlaylists: 'プレイリストがありません',
     rename: '名前を変更',
     renameConfirm: '変更',
-    confirmDeletePlaylist: (name: string) => `プレイリスト「${name}」を削除しますか？`,
     moveToFolder: 'フォルダへ移動',
     noFolder: 'フォルダの外'
   },

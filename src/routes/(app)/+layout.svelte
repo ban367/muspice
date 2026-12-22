@@ -24,12 +24,18 @@
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
   import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
   import PlaylistInfoDialogHost from '#lib/components/PlaylistInfoDialogHost.svelte';
+  import PlaylistExportDialog from '#lib/components/PlaylistExportDialog.svelte';
+  import { playlistExportDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import SettingsSync from '#lib/components/SettingsSync.svelte';
   import { ui, saveLastPage } from '#lib/stores/ui.svelte.js';
   import { importer } from '#lib/stores/importer.svelte.js';
   import { clearQueue } from '#lib/stores/player.svelte.js';
   import { watchOpenedFiles } from '#lib/stores/openedFiles.js';
-  import { provideMenuCommand, watchMenuCommands } from '#lib/stores/menuCommands.js';
+  import {
+    isMenuBlocked,
+    provideMenuCommand,
+    watchMenuCommands
+  } from '#lib/stores/menuCommands.js';
   import { reloadLibrary } from '#lib/stores/libraryReload.js';
   import { showStartupNotices } from '#lib/stores/startupNotices.js';
   import { handleError } from '#lib/stores/error.svelte.js';
@@ -73,13 +79,18 @@
     // 起動の途中で起きた問題（DBを開けずに空のライブラリで起動した、など）を知らせる
     showStartupNotices().catch((error) => handleError(error, m.startup.context));
 
+    // メニューバーの、ダイアログを開く・表示を切り替える項目は、ダイアログ・曲の情報の編集画面を
+    // 開いている間は受け付けない（メインウィンドウで行う操作（`watchMenuCommands`）と同じ決まり）
+
     // インポートダイアログを開くイベント
     const unlistenImport = events.openImportDialog.listen(() => {
+      if (isMenuBlocked()) return;
       ui.isImportDialogOpen = true;
     });
 
     // メニュー「ファイルをインポート...」: ファイルを選ぶダイアログを開いて、インポートする
     const unlistenImportFiles = events.importFilesRequested.listen(() => {
+      if (isMenuBlocked()) return;
       void importer.importFiles();
     });
 
@@ -100,11 +111,13 @@
 
     // Aboutダイアログイベント
     const unlistenAbout = events.showAboutDialog.listen(() => {
+      if (isMenuBlocked()) return;
       ui.isAboutDialogOpen = true;
     });
 
     // メニュー「ミニプレーヤー」: 小さな表示と通常の表示を切り替える
     const unlistenMiniPlayer = events.toggleMiniPlayer.listen(() => {
+      if (isMenuBlocked()) return;
       void miniPlayer.toggle();
     });
 
@@ -296,6 +309,12 @@
 
   <!-- プレイリストの情報（名前と説明）の編集画面 -->
   <PlaylistInfoDialogHost />
+
+  <!-- M3U8への書き出し（サイドバーのメニュー・プレイリストの画面から開く） -->
+  <PlaylistExportDialog
+    playlist={playlistExportDialog.target}
+    onClose={() => playlistExportDialog.close()}
+  />
 
   <!-- テキスト入力ダイアログ（promptText()で表示） -->
   <TextPromptDialog />

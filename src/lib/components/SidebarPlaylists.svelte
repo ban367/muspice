@@ -49,10 +49,9 @@
     playlistsIn,
     sortPlaylistItems
   } from '#lib/utils/playlistTree.js';
-  import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
+  import { playlistExportDialog, playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { provideMenuCommand } from '#lib/stores/menuCommands.js';
   import type { Playlist, PlaylistFolder } from '#lib/types/models.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     BaseContextMenu,
     MenuHeading,
@@ -62,7 +61,6 @@
     MenuSeparator
   } from '#lib/components/ui/index.js';
   import PlaylistContextMenu from './PlaylistContextMenu.svelte';
-  import PlaylistExportDialog from './PlaylistExportDialog.svelte';
   import PlaylistIcon from './PlaylistIcon.svelte';
   import PlaylistImportButton from './PlaylistImportButton.svelte';
   import MarqueeText from './MarqueeText.svelte';
@@ -97,7 +95,6 @@
   let folderMenu = $state<{ x: number; y: number; folder: PlaylistFolder } | null>(null);
   let sectionMenu = $state<{ x: number; y: number } | null>(null);
   // M3U8へ書き出すプレイリスト（書き方を選ぶダイアログを表示する）
-  let exportingPlaylist = $state.raw<PlaylistExportTarget | 'all' | null>(null);
 
   function openPlaylistMenu(event: MouseEvent, playlist: Playlist) {
     event.preventDefault();
@@ -370,7 +367,7 @@
         class="btn-icon w-6 h-6 p-0"
         title={m.playlists.exportAll}
         aria-label={m.playlists.exportAll}
-        onclick={() => (exportingPlaylist = 'all')}
+        onclick={() => playlistExportDialog.open('all')}
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -538,7 +535,6 @@
     playlist={playlistMenu.playlist}
     {folders}
     onClose={() => (playlistMenu = null)}
-    onExport={(playlist) => (exportingPlaylist = playlist)}
   />
 {/if}
 
@@ -577,8 +573,6 @@
     </MenuRadioGroup>
   </BaseContextMenu>
 {/if}
-
-<PlaylistExportDialog playlist={exportingPlaylist} onClose={() => (exportingPlaylist = null)} />
 
 <style>
   @reference "../../app.css";

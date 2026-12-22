@@ -7,7 +7,6 @@
 -->
 <script lang="ts">
   import type { Playlist, PlaylistFolder } from '#lib/types/models.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     BaseContextMenu,
     MenuHeading,
@@ -22,8 +21,8 @@
     usePlacePlaylistMutation,
     usePlaylistTracksQuery
   } from '#lib/queries/playlists.js';
-  import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
-  import { playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
+  import { deletePlaylistWithConfirm } from '#lib/utils/playlistActions.js';
+  import { playlistExportDialog, playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // Props
@@ -34,11 +33,9 @@
     /** 移す先に出すフォルダ（1つもなければ、「フォルダへ移動」を出さない） */
     folders?: readonly PlaylistFolder[];
     onClose: () => void;
-    /** 「M3U8で書き出す」を選んだ時に呼ぶ（省略すると、項目を出さない） */
-    onExport?: (target: PlaylistExportTarget) => void;
   }
 
-  let { x, y, playlist, folders = [], onClose, onExport }: Props = $props();
+  let { x, y, playlist, folders = [], onClose }: Props = $props();
 
   // ミューテーション
   const deletePlaylistMutation = useDeletePlaylistMutation();
@@ -73,10 +70,10 @@
   }
 
   /**
-   * プレイリストをM3U8へ書き出す（書き方を選ぶダイアログは、呼び出し側が表示する）
+   * プレイリストをM3U8へ書き出す（書き方を選ぶダイアログは、`(app)/+layout.svelte`が表示する）
    */
   function handleExport() {
-    onExport?.({ kind: 'playlist', id: playlist.id, name: playlist.name });
+    playlistExportDialog.open({ kind: 'playlist', id: playlist.id, name: playlist.name });
     onClose();
   }
 
@@ -87,10 +84,10 @@
     // メニューを閉じるとこのコンポーネントは破棄されるため、使う値は先に取り出しておく
     const { id, name } = playlist;
     onClose();
-
-    if (await confirmDestructive(m.contextMenu.confirmDeletePlaylist(name), m.common.delete)) {
-      deletePlaylistMutation.mutate(id);
-    }
+    // プレイリストの画面の削除と同じ操作（確認の文も、開いていたら一覧へ移るのも同じ）
+    await deletePlaylistWithConfirm({ id, name }, (playlistId) =>
+      deletePlaylistMutation.mutateAsync(playlistId)
+    );
   }
 </script>
 
@@ -125,27 +122,25 @@
     {m.playlists.editInfoEllipsis}
   </MenuItem>
 
-  {#if onExport}
-    <MenuItem onSelect={handleExport}>
-      {#snippet icon()}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-          />
-        </svg>
-      {/snippet}
-      {m.playlists.exportM3u}
-    </MenuItem>
-  {/if}
+  <MenuItem onSelect={handleExport}>
+    {#snippet icon()}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="menu-icon"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+      >
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+        />
+      </svg>
+    {/snippet}
+    {m.playlists.exportM3u}
+  </MenuItem>
 
   {#if folders.length > 0}
     <MenuSeparator />

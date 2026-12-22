@@ -20,6 +20,8 @@
   import { formatDuration, formatTotalDuration } from '#lib/utils/format.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
+  import { trackTotals } from '#lib/utils/trackTotals.js';
+  import ContextMenu from '../ContextMenu.svelte';
   import PlayingIndicator from '../library/PlayingIndicator.svelte';
   import RatingStars from '../library/RatingStars.svelte';
   import FavoriteButton from '../library/FavoriteButton.svelte';
@@ -62,7 +64,7 @@
 
   // 表示順の曲（選択・再生はこの順で行う）
   const tracks = $derived(sections.flatMap((section) => section.tracks));
-  const totalDuration = $derived(tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0));
+  const totalDuration = $derived(trackTotals(tracks).duration);
 
   /** アルバムの見出しの3行目（ジャンル・年・曲数と時間。曲数と時間は、曲を取得してから足す） */
   const albumStats = $derived(
@@ -137,6 +139,16 @@
       shiftKey: event.shiftKey,
       toggleKey: event.ctrlKey || event.metaKey
     });
+  }
+
+  /** 開いている曲のメニュー（右クリックした位置と曲） */
+  let trackMenu = $state<{ x: number; y: number; track: Track } | null>(null);
+
+  /** 曲のメニューを開く（右クリックした曲が選択になければ、その曲だけを選ぶ。ほかの曲の一覧と同じ） */
+  function openTrackMenu(event: MouseEvent, track: Track) {
+    event.preventDefault();
+    selection.ensureSelected(track.id);
+    trackMenu = { x: event.clientX, y: event.clientY, track };
   }
 
   // 選択中の曲の上で始めた場合は選択中の曲すべて、そうでなければその曲だけを運ぶ
@@ -262,6 +274,7 @@
               ondragstart={(e) => handleDragStart(e, track.id)}
               onclick={(e) => handleTrackClick(track.id, e)}
               ondblclick={() => playNow([track])}
+              oncontextmenu={(e) => openTrackMenu(e, track)}
               role="option"
               aria-selected={selection.has(track.id)}
               data-track-id={track.id}
@@ -301,6 +314,18 @@
     </SidePanelSection>
   {/if}
 </SidePanel>
+
+{#if trackMenu}
+  <ContextMenu
+    x={trackMenu.x}
+    y={trackMenu.y}
+    track={trackMenu.track}
+    {tracks}
+    selectedTrackIds={selection.ids}
+    onClose={() => (trackMenu = null)}
+    onDeleteClose={() => selection.clear()}
+  />
+{/if}
 
 <style>
   @reference "../../../app.css";

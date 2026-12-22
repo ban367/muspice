@@ -9,18 +9,14 @@
 import { tick } from 'svelte';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { commands, events, type MenuCommand } from '#lib/bindings.js';
-import { withErrorToast } from '#lib/queries/shared.js';
-import { openTrackEditor } from '#lib/queries/trackEditor.js';
+import { events, type MenuCommand } from '#lib/bindings.js';
 import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
 import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
 import { ui } from '#lib/stores/ui.svelte.js';
-import { showWarning } from '#lib/stores/error.svelte.js';
-import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
+import { editTracks, runFileLocationAction } from '#lib/utils/trackActions.js';
 import { reportError } from '#lib/utils/errorLog.js';
 import { artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
 import { stopListening } from '#lib/utils/listen.js';
-import { m } from '#lib/i18n/i18n.svelte.js';
 
 /** 画面の部品が受け持つ操作（部品を表示している間だけ、`provideMenuCommand`で登録する） */
 type ProvidedCommand = Extract<MenuCommand['type'], 'newPlaylist' | 'reloadLibrary'>;
@@ -51,14 +47,19 @@ export function watchMenuCommands(): () => void {
   return () => stopListening(listening);
 }
 
-/** ダイアログ・編集画面を開いていて、メニューの操作を受け付けない時 */
-function isBlocked(): boolean {
+/**
+ * ダイアログ・編集画面を開いていて、メニューの操作を受け付けない時
+ *
+ * メニューバーの項目のうち、メインウィンドウでダイアログを開く・表示を切り替えるもの（インポート・
+ * About・ミニプレーヤー）も、これを見る（開いているダイアログの上に、別のダイアログを重ねない）。
+ */
+export function isMenuBlocked(): boolean {
   return ui.isTrackEditorOpen || document.querySelector('dialog[open]') !== null;
 }
 
 /** メニューの操作を行う */
 export async function runMenuCommand(command: MenuCommand): Promise<void> {
-  if (isBlocked()) return;
+  if (isMenuBlocked()) return;
   switch (command.type) {
     case 'newPlaylist':
       await showNormalView();
@@ -104,38 +105,23 @@ function selectedTracks() {
   return selected.tracks ?? [selected.track];
 }
 
-/** 「曲の情報を編集...」: 選んでいる曲（一覧の順）の編集画面を開く */
+/** 「曲の情報を編集...」: 選んでいる曲（一覧の順）の編集画面を開く（右クリックのメニューと同じ操作） */
 async function editSelectedTracks(): Promise<void> {
-  const selected = selectedTracks();
-  if (selected.length === 0) return;
-  // CUEシートの曲は編集できない（ADR-123）。混ざった選択では除いて開き、CUEシートの曲だけなら理由を知らせる
-  const tracks = rewritableTracks(selected);
-  if (tracks.length === 0) {
-    showWarning(m.trackInfo.editUnavailableForCue);
-    return;
-  }
   // 1曲の編集では、一覧の並びも渡す（編集画面から前後の曲へ移れる。ADR-119）
-  const sequence = rewritableTracks(ui.selectedTrack?.listTracks ?? []).map((track) => track.id);
-  await openTrackEditor(
-    tracks.map((track) => track.id),
-    sequence
-  )
-    .then(() => notifyCueTracksSkipped(selected.length, tracks.length))
-    .catch(() => {
-      // トーストで知らせ済み
-    });
+  await editTracks(selectedTracks(), ui.selectedTrack?.listTracks ?? []);
 }
 
-/** 「ファイルの場所を開く」: 最後に選んだ曲のファイルを、Finderで表示する */
+/**
+ * 「ファイルの場所を開く」: 最後に選んだ曲のファイルを、Finderで表示する
+ *
+ * 右クリックのメニューと同じ操作（見つからない曲は、ファイルを選ぶダイアログで場所を指定する。
+ * 見つからないCUEシートの曲は、できない理由を知らせる）。
+ */
 async function showSelectedTrackInFinder(): Promise<void> {
   if (selectedTracks().length === 0) return;
   const track = ui.selectedTrack?.track;
   if (!track) return;
-  await withErrorToast(m.operations.showInFolder, () => commands.showInFolder(track.id)).catch(
-    () => {
-      // トーストで知らせ済み
-    }
-  );
+  await runFileLocationAction(track);
 }
 
 /**

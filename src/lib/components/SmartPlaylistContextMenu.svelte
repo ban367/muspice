@@ -6,7 +6,6 @@
 -->
 <script lang="ts">
   import type { SmartPlaylist } from '#lib/types/models.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     BaseContextMenu,
     MenuItem,
@@ -17,12 +16,12 @@
     useDeleteSmartPlaylistMutation,
     useSmartPlaylistTracksQuery
   } from '#lib/queries/smartPlaylists.js';
-  import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
+  import { deleteSmartPlaylistWithConfirm } from '#lib/utils/playlistActions.js';
   import {
     promptSaveAsPlaylistName,
     smartPlaylistDialog
   } from '#lib/stores/smartPlaylist.svelte.js';
-  import { playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
+  import { playlistExportDialog, playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -30,13 +29,11 @@
     y: number;
     smartPlaylist: SmartPlaylist;
     onClose: () => void;
-    /** 「M3U8で書き出す」を選んだ時に呼ぶ（書き方を選ぶダイアログは、呼び出し側が表示する） */
-    onExport: (target: PlaylistExportTarget) => void;
     /** 「プレイリストとして保存...」で、名前を決めた時に呼ぶ */
     onSaveAsPlaylist: (smartPlaylistId: string, name: string) => void;
   }
 
-  let { x, y, smartPlaylist, onClose, onExport, onSaveAsPlaylist }: Props = $props();
+  let { x, y, smartPlaylist, onClose, onSaveAsPlaylist }: Props = $props();
 
   const deleteMutation = useDeleteSmartPlaylistMutation();
 
@@ -64,7 +61,12 @@
   }
 
   function handleExport() {
-    onExport({ kind: 'smartPlaylist', id: smartPlaylist.id, name: smartPlaylist.name });
+    // 書き方を選ぶダイアログは、`(app)/+layout.svelte`が表示する
+    playlistExportDialog.open({
+      kind: 'smartPlaylist',
+      id: smartPlaylist.id,
+      name: smartPlaylist.name
+    });
     onClose();
   }
 
@@ -72,9 +74,10 @@
     const { id, name } = smartPlaylist;
     onClose();
 
-    if (await confirmDestructive(m.smartPlaylist.confirmDelete(name), m.common.delete)) {
-      deleteMutation.mutate(id);
-    }
+    // オートプレイリストの画面の削除と同じ操作（開いていたら、一覧へ移る）
+    await deleteSmartPlaylistWithConfirm({ id, name }, (smartPlaylistId) =>
+      deleteMutation.mutateAsync(smartPlaylistId)
+    );
   }
 </script>
 
