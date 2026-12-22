@@ -20,6 +20,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:md": "markdownlint --dot --ignore-path .gitignore --ignore src-tauri/target \"**/*.md\"",
+    "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },
   "license": "MIT",

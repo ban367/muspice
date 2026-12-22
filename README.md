@@ -29,6 +29,7 @@ macOSだけに対応しています。Linuxは、CIでビルドとテストを�
 - Node.js 24.15以上（`.node-version`の26.13.1を使う）
 - npm 11以上（Node.js 26に同梱）
 - Rust（`rust-toolchain.toml`の版。rustupが自動で入れる）
+- 曲の解析（AIシャッフルの「似た曲」）を組み込むには、Xcode 27以降（macOS 27のSDK）。なければ、曲の解析を組み込まずにビルドする（ほかの機能は、そのまま使える）。Xcode 27があっても組み込まない側を確かめる時は、環境変数`MUSPICE_SKIP_MUSIC_ANALYSIS`を付けてビルドする
 - CコンパイラとCMake（Opusのデコーダーの`symphonia-adapter-libopus`が、同梱のlibopusをビルドするため。macOSではXcodeのCommand Line Toolsと、Homebrewなどで入れたCMake）
 - Linux（対応の対象外。ビルドとテストだけを通す）では、Tauri（WebKitGTK・GTK・トレイ）と音声の出力（ALSA）に要るシステムのパッケージ（CIの`.github/workflows/ci.yml`で入れているものと同じ）。Ubuntuの場合（`build-essential`・`cmake`は、上のCコンパイラとCMake）:
 
@@ -98,6 +99,13 @@ npm run format:check
 
 # Markdownのlint（markdownlint）
 npm run lint:md
+
+# Rustのフォーマット・チェック
+cd src-tauri && cargo fmt
+cd src-tauri && cargo clippy --all-targets -- -D warnings
+
+# 上のチェックとテストを、CIと同じ並びでまとめて流す（失敗した所で止まる）
+npm run verify
 ```
 
 ### テスト

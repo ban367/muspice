@@ -3,12 +3,16 @@ use std::path::PathBuf;
 
 /// DBの表の作りの版（`app_meta`の`schema_version`に記録する。ADR-088）
 ///
-/// 前の版のアプリが、このDBを正しく扱えなくなる変更をした時に上げる（列・表を足すだけで、前の版が
-/// そのまま読み書きできる変更では上げない）。記録が新しい版のDBは開かない（`DbOpenError::NewerSchema`）。
-/// 全文検索の表の版（`FTS_SCHEMA_VERSION`。`PRAGMA user_version`）とは別に持つ。
+/// **リリースの前は、表・索引の定義（`schema_sql`）を変えたら、どんな変更でも上げる**（列・表を足す
+/// だけでも上げる）。移行を持たず、表を最終の形のまま書き直すため、前の版が作ったDBには、足した列・表が
+/// ない（ADR-129）。上げ忘れると、テストは新しいDBで通るのに、手元のDBでは実行時に「no such column」に
+/// なる。上げ忘れは、テスト（`test_schema_change_requires_a_version_bump`）が落として知らせる。
 ///
-/// リリースの前は移行を持たず、表の作りを変えたら、表を最終の形のまま書き直して版を上げる（ADR-129）。
-/// 記録が古い版のDB（リリースの前の版のアプリが作ったDB）も開かない（`DbOpenError::OlderSchema`）。
+/// 記録が新しい版のDBは開かない（`DbOpenError::NewerSchema`）。記録が古い版のDB（リリースの前の版の
+/// アプリが作ったDB）も開かない（`DbOpenError::OlderSchema`）。全文検索の表の版（`FTS_SCHEMA_VERSION`。
+/// `PRAGMA user_version`）とは別に持つ。
+///
+/// リリースの後は、前の版のアプリがこのDBを正しく扱えなくなる変更をした時に上げ、移行を書く。
 ///
 /// - 3: リリースの前の移行をやめ、表を最終の形で作り直した（ADR-129）
 /// - 4: 転送先デバイスに、プレイリストの形式（`sync_devices.playlist_format`）を足した（ADR-138）
@@ -416,6 +420,50 @@ mod tests {
 
     fn count(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
+    /// 表の定義（`schema_sql`）の指紋（FNV-1a 64ビット。空白の違いは無視する）
+    ///
+    /// Rustの版で値の変わらないハッシュにするため、自分で計算する（`DefaultHasher`の値は、
+    /// 版をまたいで同じとは決まっていない）。
+    fn schema_fingerprint() -> u64 {
+        let normalized = schema_sql()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        normalized
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+    }
+
+    /// 表の定義の指紋を記録した時の、版と指紋
+    ///
+    /// `schema_sql`を変えたら、`DB_SCHEMA_VERSION`を上げてから、ここを新しい組に書き換える。
+    const RECORDED_SCHEMA: (i64, u64) = (4, 0x661f_2aa3_f794_1f5a);
+
+    /// 表の定義を変えて、版を上げ忘れると落ちる（ADR-129）
+    ///
+    /// 上げ忘れると、テストは新しいDBで通るのに、前からあるDBでは、実行時に列・表が見つからない。
+    #[test]
+    fn test_schema_change_requires_a_version_bump() {
+        let (recorded_version, recorded_fingerprint) = RECORDED_SCHEMA;
+        let fingerprint = schema_fingerprint();
+        if fingerprint == recorded_fingerprint {
+            assert_eq!(
+                DB_SCHEMA_VERSION, recorded_version,
+                "DB_SCHEMA_VERSION changed without a schema change; update RECORDED_SCHEMA to ({DB_SCHEMA_VERSION}, {fingerprint:#018x})"
+            );
+            return;
+        }
+        assert_ne!(
+            DB_SCHEMA_VERSION, recorded_version,
+            "schema_sql() changed; bump DB_SCHEMA_VERSION (existing databases do not have the new schema), then update RECORDED_SCHEMA"
+        );
+        panic!(
+            "schema_sql() and DB_SCHEMA_VERSION changed; update RECORDED_SCHEMA to ({DB_SCHEMA_VERSION}, {fingerprint:#018x})"
+        );
     }
 
     /// 接続の設定で外部キーが有効になり、曲・プレイリストを削除すると関連する行も消えること
