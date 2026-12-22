@@ -20,6 +20,7 @@
   import { formatDuration, formatTotalDuration } from '#lib/utils/format.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
+  import { trackTotals } from '#lib/utils/trackTotals.js';
   import ContextMenu from '../ContextMenu.svelte';
   import PlayingIndicator from '../library/PlayingIndicator.svelte';
   import RatingStars from '../library/RatingStars.svelte';
@@ -63,7 +64,7 @@
 
   // 表示順の曲（選択・再生はこの順で行う）
   const tracks = $derived(sections.flatMap((section) => section.tracks));
-  const totalDuration = $derived(tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0));
+  const totalDuration = $derived(trackTotals(tracks).duration);
 
   /** アルバムの見出しの3行目（ジャンル・年・曲数と時間。曲数と時間は、曲を取得してから足す） */
   const albumStats = $derived(

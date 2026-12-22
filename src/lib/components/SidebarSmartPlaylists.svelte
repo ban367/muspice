@@ -16,7 +16,6 @@
     useSaveSmartPlaylistAsPlaylistMutation,
     useSmartPlaylistsQuery
   } from '#lib/queries/smartPlaylists.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     PLAYLIST_SORTS,
     isPlaylistSort,
@@ -33,7 +32,6 @@
     MenuRadioItem
   } from '#lib/components/ui/index.js';
   import SmartPlaylistContextMenu from './SmartPlaylistContextMenu.svelte';
-  import PlaylistExportDialog from './PlaylistExportDialog.svelte';
   import PlaylistIcon from './PlaylistIcon.svelte';
   import MarqueeText from './MarqueeText.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -56,7 +54,6 @@
   let itemMenu = $state<{ x: number; y: number; smartPlaylist: SmartPlaylist } | null>(null);
   let sectionMenu = $state<{ x: number; y: number } | null>(null);
   // M3U8へ書き出すオートプレイリスト（書き方を選ぶダイアログを表示する）
-  let exporting = $state.raw<PlaylistExportTarget | null>(null);
 
   function openItemMenu(event: MouseEvent, smartPlaylist: SmartPlaylist) {
     event.preventDefault();
@@ -201,7 +198,6 @@
     y={itemMenu.y}
     smartPlaylist={itemMenu.smartPlaylist}
     onClose={() => (itemMenu = null)}
-    onExport={(target) => (exporting = target)}
     onSaveAsPlaylist={(smartPlaylistId, name) =>
       saveAsPlaylistMutation.mutate({ smartPlaylistId, name })}
   />
@@ -223,8 +219,6 @@
     </MenuRadioGroup>
   </BaseContextMenu>
 {/if}
-
-<PlaylistExportDialog playlist={exporting} onClose={() => (exporting = null)} />
 
 <style>
   @reference "../../app.css";

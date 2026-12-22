@@ -24,6 +24,8 @@
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
   import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
   import PlaylistInfoDialogHost from '#lib/components/PlaylistInfoDialogHost.svelte';
+  import PlaylistExportDialog from '#lib/components/PlaylistExportDialog.svelte';
+  import { playlistExportDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import SettingsSync from '#lib/components/SettingsSync.svelte';
   import { ui, saveLastPage } from '#lib/stores/ui.svelte.js';
   import { importer } from '#lib/stores/importer.svelte.js';
@@ -296,6 +298,12 @@
 
   <!-- プレイリストの情報（名前と説明）の編集画面 -->
   <PlaylistInfoDialogHost />
+
+  <!-- M3U8への書き出し（サイドバーのメニュー・プレイリストの画面から開く） -->
+  <PlaylistExportDialog
+    playlist={playlistExportDialog.target}
+    onClose={() => playlistExportDialog.close()}
+  />
 
   <!-- テキスト入力ダイアログ（promptText()で表示） -->
   <TextPromptDialog />

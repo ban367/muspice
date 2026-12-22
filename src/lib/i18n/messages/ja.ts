@@ -946,7 +946,6 @@ export const ja = {
     noPlaylists: 'プレイリストがありません',
     rename: '名前を変更',
     renameConfirm: '変更',
-    confirmDeletePlaylist: (name: string) => `プレイリスト「${name}」を削除しますか？`,
     moveToFolder: 'フォルダへ移動',
     noFolder: 'フォルダの外'
   },
