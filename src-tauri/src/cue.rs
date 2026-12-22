@@ -652,7 +652,7 @@ FILE "Kind of Blue.wav" WAVE
         // 番号が0・100
         for number in [0, 100] {
             let text = format!("FILE album.flac WAVE\n{}{}", track(1, 0), track(number, 10));
-            assert_eq!(expand_with(&text), [audio.clone()]);
+            assert_eq!(expand_with(&text), std::slice::from_ref(&audio));
             assert!(read_track(&virtual_path(&cue, 1)).is_err());
         }
         // 番号を読めない（数ではない・`u32`に収まらない）。ほかの曲の番号が正しくても、分けない
@@ -662,7 +662,7 @@ FILE "Kind of Blue.wav" WAVE
                 track(1, 0),
                 track(2, 10)
             );
-            assert_eq!(expand_with(&text), [audio.clone()]);
+            assert_eq!(expand_with(&text), std::slice::from_ref(&audio));
             assert!(read_track(&virtual_path(&cue, 1)).is_err());
         }
         // 同じ番号が2回（別の`FILE`でも）
@@ -672,13 +672,13 @@ FILE "Kind of Blue.wav" WAVE
             track(2, 10),
             track(2, 0)
         );
-        assert_eq!(expand_with(&text), [audio.clone()]);
+        assert_eq!(expand_with(&text), std::slice::from_ref(&audio));
 
         // とても多くの曲を書いたCUEシートも、曲に分けない
         let many: String = (1..=30_000).map(|number| track(number, 0)).collect();
         assert_eq!(
             expand_with(&format!("FILE album.flac WAVE\n{many}")),
-            [audio.clone()]
+            std::slice::from_ref(&audio)
         );
 
         // 99曲までは、曲に分ける

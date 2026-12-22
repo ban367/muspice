@@ -474,7 +474,7 @@ npm run lint:md
 npm test
 npm run format
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
@@ -505,8 +505,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）
   - Lint（`npm run lint`）: 警告も失敗扱い（`--max-warnings 0`）
   - フロントエンドテスト（`npm test`）
-  - Rust静的検査（`cargo clippy ... -D warnings`）
-  - Rustテスト（`cargo test`）
+  - Rust静的検査（`cargo clippy --all-targets ... -D warnings`。`--all-targets`で、テストのコードも見る。CIは、`--locked`も付ける（`Cargo.toml`だけを変えて`Cargo.lock`を上げ忘れた変更を、黙って解決せずに落とす））
+  - Rustテスト（`cargo test`。CIは、`--locked`を付ける）
 
 ### 長い一覧の描画（仮想スクロール）
 
