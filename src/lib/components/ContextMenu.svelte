@@ -25,6 +25,7 @@
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
   import { convertDialog } from '#lib/stores/convert.svelte.js';
+  import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
   import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -37,7 +38,8 @@
     tracks?: Track[];
     selectedTrackIds?: ReadonlySet<string>;
     onClose: () => void;
-    onDelete?: () => void;
+    /** 削除の画面を閉じた時（削除した時も、やめた時も）に呼ぶ（一覧が、選択を解除するのに使う） */
+    onDeleteClose?: () => void;
     /** 選択した曲を、この一覧（プレイリスト）から外す操作（指定した一覧だけに項目を出す） */
     onRemoveFromList?: () => void;
     /** 一覧から外す項目の表示名 */
@@ -51,7 +53,7 @@
     tracks = [],
     selectedTrackIds = EMPTY_ID_SET,
     onClose,
-    onDelete,
+    onDeleteClose,
     onRemoveFromList,
     removeFromListLabel
   }: Props = $props();
@@ -183,12 +185,10 @@
   }
 
   /**
-   * トラックを削除
+   * 選択した曲の、削除の画面を開く（`(app)/+layout.svelte`が表示する。どの一覧のメニューからも開ける）
    */
   function handleDelete() {
-    if (onDelete) {
-      onDelete();
-    }
+    deleteTrackDialog.open(selectedTracks, onDeleteClose);
     onClose();
   }
 </script>
@@ -408,9 +408,7 @@
     {track.isMissing ? m.contextMenu.locateFile : m.contextMenu.showInFolder}
   </MenuItem>
 
-  {#if onRemoveFromList || onDelete}
-    <MenuSeparator />
-  {/if}
+  <MenuSeparator />
 
   {#if onRemoveFromList}
     <MenuItem
@@ -439,25 +437,23 @@
     </MenuItem>
   {/if}
 
-  {#if onDelete}
-    <MenuItem onSelect={handleDelete} danger>
-      {#snippet icon()}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-          />
-        </svg>
-      {/snippet}
-      {m.contextMenu.deleteEllipsis}
-    </MenuItem>
-  {/if}
+  <MenuItem onSelect={handleDelete} danger>
+    {#snippet icon()}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="menu-icon"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+      >
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+        />
+      </svg>
+    {/snippet}
+    {m.contextMenu.deleteEllipsis}
+  </MenuItem>
 </BaseContextMenu>

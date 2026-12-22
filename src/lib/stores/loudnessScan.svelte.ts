@@ -15,6 +15,7 @@ import {
 import { handleError, showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { stopListening } from '#lib/utils/listen.js';
+import { TrackDialogState } from './trackDialog.svelte.js';
 
 /**
  * 結果を、通知に出す文にする
@@ -132,19 +133,5 @@ class LoudnessScanState {
 /** 音量の解析（設定ウィンドウの「ライブラリ」と、曲のメニューの「音量を解析...」が使う） */
 export const loudnessScan = new LoudnessScanState();
 
-class LoudnessScanDialogState {
-  /** 解析する曲（閉じている間はnull） */
-  tracks = $state.raw<Track[] | null>(null);
-
-  /** 選んだ曲の、音量の解析の画面を開く（曲がなければ開かない） */
-  open(tracks: Track[]): void {
-    if (tracks.length > 0) this.tracks = tracks;
-  }
-
-  close(): void {
-    this.tracks = null;
-  }
-}
-
 /** 選んだ曲の音量の解析の画面（曲のメニューから開き、`(app)/+layout.svelte`が表示する） */
-export const loudnessScanDialog = new LoudnessScanDialogState();
+export const loudnessScanDialog = new TrackDialogState();

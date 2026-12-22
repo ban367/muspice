@@ -515,6 +515,7 @@
     tracks={displayTracks}
     selectedTrackIds={selection.ids}
     onClose={() => (trackMenu = null)}
+    onDeleteClose={() => selection.clear()}
   />
 {/if}
 
