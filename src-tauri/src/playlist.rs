@@ -855,7 +855,7 @@ mod tests {
             playlists
                 .iter()
                 .find(|p| p.id == id)
-                .expect("プレイリストが見つかりません")
+                .expect("the playlist should exist")
         };
 
         // それぞれ自分のトラックだけを持ち、position順に並ぶ

@@ -1944,7 +1944,7 @@ mod tests {
                 genre
             ],
         )
-        .expect("テストトラック挿入に失敗");
+        .expect("failed to insert a test track");
     }
 
     #[test]
@@ -2112,7 +2112,7 @@ mod tests {
         };
         update_track_stats(&conn, "t1", &stats).unwrap();
         assert_eq!(find_track_stats(&conn).unwrap()["t1"], stats);
-        let first = favorited_at(&conn).expect("お気に入りにした日時を記録する");
+        let first = favorited_at(&conn).expect("the favorited time should be recorded");
 
         // すでにお気に入りなら、日時を変えない。お気に入りでない値では、お気に入りを外さない
         update_track_stats(&conn, "t1", &stats).unwrap();
@@ -4457,7 +4457,7 @@ mod tests {
              VALUES (?1, ?2, 'f.mp3', 'mp3', 1000, ?3, datetime('now'), datetime('now'))",
             rusqlite::params![id, path, modified_at],
         )
-        .expect("テストトラック挿入に失敗");
+        .expect("failed to insert a test track");
     }
 
     #[test]

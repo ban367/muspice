@@ -1916,7 +1916,7 @@ mod tests {
         .unwrap()
         {
             ImportRun::Imported(report) => report,
-            _ => panic!("取り込んでいない"),
+            _ => panic!("not imported"),
         }
     }
 
@@ -1942,7 +1942,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
 
         // タグのない曲は、アーティスト・アルバムが既定の名前で、タイトルはファイル名
@@ -2331,7 +2331,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
         drop(scope);
 
@@ -2368,7 +2368,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
         drop(scope);
 

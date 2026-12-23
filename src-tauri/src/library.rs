@@ -856,7 +856,8 @@ mod tests {
         let file = dir.join("a.mp3");
         fs::write(&file, b"dummy").unwrap();
 
-        let modified = get_file_modified_at(&file).expect("更新日時を取得できること");
+        let modified =
+            get_file_modified_at(&file).expect("the modification time should be readable");
         assert!(modified > 0);
         assert_eq!(get_file_modified_at(&dir.join("missing.mp3")), None);
 

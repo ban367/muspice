@@ -410,7 +410,7 @@ mod tests {
             bytes[FLAGS_OFFSET..FLAGS_OFFSET + 4].copy_from_slice(&(flags | flag).to_le_bytes());
             match from_bytes(bytes) {
                 Err(AppError::Playback(message)) => message,
-                _ => panic!("エラーにならない"),
+                _ => panic!("expected an error"),
             }
         };
 

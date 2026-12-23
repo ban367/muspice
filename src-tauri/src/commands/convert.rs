@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn test_only_one_conversion_runs_at_a_time() {
         let state = ConvertState::default();
-        let running = state.begin().expect("始められるはず");
+        let running = state.begin().expect("the job should start");
         assert!(state.begin().is_none());
         drop(running);
         assert!(state.begin().is_some());

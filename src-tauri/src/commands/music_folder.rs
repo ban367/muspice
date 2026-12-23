@@ -1015,7 +1015,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("置き換えていない: {:?}", result);
+            panic!("not replaced: {:?}", result);
         };
         assert_eq!(imported.imported_count, 1);
         assert_eq!(replaced.removed_track_count, 1);
@@ -1213,7 +1213,7 @@ mod tests {
 
         // アプリの経路でも、既知のアプリのフォルダを読み込まないフォルダとして記録する
         let MusicFolderChange::Set { imported, .. } = change(&state, &new) else {
-            panic!("音楽フォルダにしていない");
+            panic!("not set as the music folder");
         };
         assert_eq!(imported.unwrap().imported_count, 1);
         let exclusions = state
@@ -1279,7 +1279,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("確かめずに音楽フォルダにしていない: {:?}", result);
+            panic!("not set as the music folder without asking: {:?}", result);
         };
         assert_eq!(tracks(&state), [("a.wav".to_string(), 0)]);
         assert_eq!(folder_paths(&state), [path_str(dir.path())]);
@@ -1336,7 +1336,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("音楽フォルダにしていない: {:?}", result);
+            panic!("not set as the music folder: {:?}", result);
         };
         assert_eq!(imported.imported_count, 1);
         assert_eq!(*progress.borrow(), ["01.wav"]);

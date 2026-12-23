@@ -394,7 +394,9 @@ mod tests {
 
         let opened = open_database(dir.path()).unwrap();
 
-        let quarantined = opened.quarantined.expect("別の名前で残すこと");
+        let quarantined = opened
+            .quarantined
+            .expect("the file should be kept under another name");
         assert_eq!(track_count(&opened.conn), 0);
         // 残したDBは、そのまま（曲も残る）
         assert_eq!(track_count(&Connection::open(quarantined).unwrap()), 1);

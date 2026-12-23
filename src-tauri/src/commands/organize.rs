@@ -912,7 +912,7 @@ mod tests {
             &Execution {
                 cancel: &AtomicBool::new(false),
                 on_progress: &|_| {},
-                discard: &|_| panic!("元は消さない"),
+                discard: &|_| panic!("the source must not be removed"),
             },
         )
         .unwrap();

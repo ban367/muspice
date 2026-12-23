@@ -293,7 +293,7 @@ mod tests {
                 .unwrap()
                 .last()
                 .cloned()
-                .expect("OSへ何も伝えていません")
+                .expect("nothing was sent to the OS")
         }
     }
 

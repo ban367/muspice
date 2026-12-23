@@ -1094,7 +1094,7 @@ mod tests {
                 assert_eq!(info.replay_gain, gain, "{format:?}");
                 let art = extract_album_art(&output)
                     .unwrap()
-                    .expect("画像が写っているはず");
+                    .expect("the picture should have been copied");
                 assert_eq!(art.data, picture.data, "{format:?}");
                 assert_eq!(art.mime_type, picture.mime_type, "{format:?}");
                 std::fs::remove_file(&output).unwrap();

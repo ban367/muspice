@@ -1058,7 +1058,7 @@ pub(crate) mod tests {
 
     /// フィクスチャの元の音源をWAVとして書き出す（フィクスチャを作り直すときに使う）
     #[test]
-    #[ignore]
+    #[ignore = "writes the fixture sources (set FIXTURE_SOURCE_DIR)"]
     fn write_fixture_sources() {
         let dir = PathBuf::from(std::env::var("FIXTURE_SOURCE_DIR").unwrap());
         write_wav_samples(

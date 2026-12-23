@@ -222,7 +222,7 @@ mod tests {
                 let _: AppResult<()> = state.with_db(|db| {
                     db.execute_batch("BEGIN; INSERT INTO items VALUES (1);")
                         .unwrap();
-                    panic!("処理の途中で止まる");
+                    panic!("stop in the middle of the operation");
                 });
             })
             .join()
@@ -236,7 +236,7 @@ mod tests {
                     .unwrap();
                 Ok((count, db.is_autocommit()))
             })
-            .expect("パニックの後もDBを使える");
+            .expect("the database should still work after a panic");
         assert_eq!((count, autocommit), (0, true));
         assert!(!state.db.is_poisoned());
     }

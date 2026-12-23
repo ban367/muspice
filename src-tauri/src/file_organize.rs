@@ -1183,7 +1183,7 @@ mod tests {
     fn parse_error(text: &str) -> String {
         match Template::parse(text) {
             Err(AppError::Validation(message)) => message,
-            other => panic!("入力の誤りになるはず: {:?}", other),
+            other => panic!("expected a validation error: {:?}", other),
         }
     }
 

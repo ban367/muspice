@@ -367,7 +367,7 @@ mod tests {
             includes_settings,
         } = plan_restore(&backup)
         else {
-            panic!("復元できるはず");
+            panic!("the restore should be possible");
         };
         assert_eq!(file_name, "a.muspicebackup");
         assert!(created_at.is_some());

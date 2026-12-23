@@ -363,7 +363,7 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
     Response::builder()
         .status(status)
         .body(Vec::new())
-        .expect("固定のヘッダーでレスポンスを組み立てるため失敗しない")
+        .expect("a response built from fixed headers cannot fail")
 }
 
 fn picture_response(picture: Option<EmbeddedPicture>) -> Response<Vec<u8>> {
