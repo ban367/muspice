@@ -23,6 +23,35 @@ describe('tauriArgs', () => {
     ]);
   });
 
+  it('cargoやアプリへ渡す引数の`--config`・`-c`は、設定の指定と取り違えない', () => {
+    expect(tauriArgs(['dev', '--', '--config', 'net.offline=true'], {})).toEqual([
+      'dev',
+      '--config',
+      DEV_CONFIG,
+      '--',
+      '--config',
+      'net.offline=true'
+    ]);
+    expect(tauriArgs(['dev', '--', '--', '-c', 'app.toml'], {})).toEqual([
+      'dev',
+      '--config',
+      DEV_CONFIG,
+      '--',
+      '--',
+      '-c',
+      'app.toml'
+    ]);
+    // Tauri CLIへの指定（`--`より前）は、今までどおり、その設定に任せる
+    expect(tauriArgs(['dev', '--config', 'other.json', '--', '--config', 'x'], {})).toEqual([
+      'dev',
+      '--config',
+      'other.json',
+      '--',
+      '--config',
+      'x'
+    ]);
+  });
+
   it('`dev`以外には、何も足さない', () => {
     expect(tauriArgs(['build'], {})).toEqual(['build']);
     expect(tauriArgs(['info'], {})).toEqual(['info']);

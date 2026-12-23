@@ -519,7 +519,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 - `npm run tauri dev`は、開発用の設定（`src-tauri/tauri.dev.conf.json`）を重ねて起動する（`scripts/tauri.mjs`。ADR-166）。`identifier`が`com.ban367.muspice.dev`になり、アプリのデータ（DB・設定・バックアップ）とログが、普段使いのアプリと別の場所になる。既定の音楽フォルダも`Muspice Dev`になる。普段使いのデータで確かめたい時は、`MUSPICE_REAL_DATA=1 npm run tauri dev`
-  - `tauri.dev.conf.json`に書くのは、`identifier`だけ（ほかの設定は、`tauri.conf.json`のものを使う）。`dev`以外（`build`など）と、`--config`を自分で指定した時は、何も重ねない
+  - `tauri.dev.conf.json`に書くのは、`identifier`だけ（ほかの設定は、`tauri.conf.json`のものを使う）。`dev`以外（`build`など）と、`--config`を自分で指定した時は、何も重ねない（見るのは、Tauri CLIの引数だけ。`--`より後ろの、cargoやアプリへ渡す引数の`--config`は、指定とみなさない）
   - 表の定義の版を上げたブランチを起動しても、普段使いのDBは、退避も書き換えもされない（開発用のDBが退避される。ADR-129）
 - `npm run lint:md`は、Markdownをmarkdownlint（markdownlint-cli。ADR-060）で確かめる。設定は`.markdownlint.jsonc`。対象はリポジトリのすべての`.md`（`.github`などドットで始まるフォルダを含む）で、`.gitignore`のものと`src-tauri/target`は除く
 - `vite.config.js`・`eslint.config.js`も、Prettier・ESLintの対象にする（Node.jsで動くため、ESLintではNode.jsのグローバル変数を使える）

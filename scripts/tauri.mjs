@@ -28,14 +28,15 @@ export const REAL_DATA_ENV = 'MUSPICE_REAL_DATA';
 export function tauriArgs(args, env) {
   if (args[0] !== 'dev') return args;
   if (env[REAL_DATA_ENV] === '1') return args;
-  // 自分で設定を指定した時は、その設定に任せる
-  if (args.some((arg) => arg === '--config' || arg === '-c' || arg.startsWith('--config='))) {
-    return args;
-  }
-  // `--`より後ろは、アプリへ渡す引数。設定は、その前に置く
+  // `--`より後ろは、cargoとアプリへ渡す引数（Tauri CLIの引数ではない）。設定は、その前に置く
   const separator = args.indexOf('--');
   const head = separator === -1 ? args : args.slice(0, separator);
   const tail = separator === -1 ? [] : args.slice(separator);
+  // 自分で設定を指定した時は、その設定に任せる（Tauri CLIの引数だけを見る。cargoやアプリへ渡す
+  // `--config`・`-c`を、設定の指定と取り違えない）
+  if (head.some((arg) => arg === '--config' || arg === '-c' || arg.startsWith('--config='))) {
+    return args;
+  }
   return [...head, '--config', DEV_CONFIG, ...tail];
 }
 
