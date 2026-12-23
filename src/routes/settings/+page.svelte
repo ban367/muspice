@@ -19,6 +19,7 @@
     GlobalShortcutAction
   } from '#lib/types/models.js';
   import { recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
+  import { SIDEBAR_ITEMS, libraryScreen } from '#lib/utils/libraryNav.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   // 設定の値の範囲はRust側（settings.rs）の定数をtauri-spectaで共有する
   import { AUTO_BACKUP_KEEP, DEFAULT_ACCENT_COLOR, LIBRARY_SCAN_INTERVALS } from '#lib/bindings.js';
@@ -39,20 +40,8 @@
   // AIシャッフルの選び方
   const aiShuffleModes: AiShuffleMode[] = ['similar', 'frequentlyPlayed', 'rarelyPlayed'];
   const startupPages: StartupPage[] = ['lastOpened', 'songs'];
-  // サイドバーの項目（サイドバーに並ぶ順）
-  const sidebarItems: SidebarItem[] = [
-    'songs',
-    'albums',
-    'artists',
-    'genres',
-    'folders',
-    'years',
-    'favorites',
-    'recentlyAdded',
-    'playHistory',
-    'mostPlayed',
-    'duplicates'
-  ];
+  // サイドバーの項目（サイドバーに並ぶ順。ライブラリの画面の表から作る）
+  const sidebarItems = SIDEBAR_ITEMS;
   const themes: Theme[] = ['dark', 'light', 'system'];
 
   // 言語の名前は、その言語で表示する（どの言語を表示中でも選べるように）
@@ -494,7 +483,7 @@
                     checked={!pending.hiddenSidebarItems.includes(item)}
                     onchange={(e) => setSidebarItemShown(item, e.currentTarget.checked)}
                   />
-                  {m.sidebar[item]}
+                  {libraryScreen(item).label()}
                 </label>
               {/each}
             </div>

@@ -10,7 +10,8 @@
   import PlaylistIcon from '#lib/components/PlaylistIcon.svelte';
   import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { buildPlaylistTree, sortPlaylistItems } from '#lib/utils/playlistTree.js';
-  import { QueryState } from '#lib/components/ui/index.js';
+  import { PageHeader, QueryState } from '#lib/components/ui/index.js';
+  import { PLAYLISTS_ICON } from '#lib/utils/libraryNav.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   const playlistsQuery = usePlaylistsQuery();
@@ -69,23 +70,7 @@
 {/snippet}
 
 <div class="playlists-page">
-  <div class="page-header">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="header-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        stroke-width="2"
-        d="M4 6h16M4 10h16M4 14h16M4 18h16"
-      />
-    </svg>
-    <h1 class="page-title">{m.playlists.title}</h1>
-  </div>
+  <PageHeader title={m.playlists.title} icon={PLAYLISTS_ICON} />
 
   <div class="playlists-content">
     <!-- 取得に失敗した時は、「プレイリストがありません」ではなく、失敗を出す（取り直しの失敗で、前の一覧が
@@ -159,18 +144,6 @@
   @reference "../../../app.css";
   .playlists-page {
     @apply flex flex-col h-full;
-  }
-
-  .page-header {
-    @apply flex items-center gap-3 p-4 border-b border-border;
-  }
-
-  .header-icon {
-    @apply w-6 h-6 text-primary;
-  }
-
-  .page-title {
-    @apply text-xl font-bold text-text-primary m-0;
   }
 
   .playlists-content {
