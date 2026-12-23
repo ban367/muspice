@@ -26,7 +26,6 @@ use specta::Type;
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
@@ -226,28 +225,17 @@ pub struct RelocationResult {
     pub rescan: Option<RescanResult>,
 }
 
-/// 付け替え先を選んでから、付け替えるかを決めるまで預かっている場所（Tauriの管理状態。多くても1つ）
-///
-/// 付け替えるコマンドは、WebViewから場所を受け取らない（ADR-065）。
-#[derive(Default)]
-pub struct PendingRelocation(Mutex<Option<HeldRelocation>>);
-
-/// 預かっている付け替え先
-struct HeldRelocation {
-    folder_id: String,
-    path: String,
+crate::held::held_state! {
+    /// 付け替え先を選んでから、付け替えるかを決めるまで預かっている場所（Tauriの管理状態。多くても1つ）
+    ///
+    /// 付け替えるコマンドは、WebViewから場所を受け取らない（ADR-065）。
+    pub struct PendingRelocation(HeldRelocation);
 }
 
-impl PendingRelocation {
-    fn hold(&self, relocation: HeldRelocation) {
-        if let Ok(mut pending) = self.0.lock() {
-            *pending = Some(relocation);
-        }
-    }
-
-    fn take(&self) -> Option<HeldRelocation> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
-    }
+/// 預かっている付け替え先
+pub struct HeldRelocation {
+    folder_id: String,
+    path: String,
 }
 
 /// ライブラリフォルダの付け替え先を選ぶダイアログを開き、付け替えられるかと、見つかる曲の数を返す

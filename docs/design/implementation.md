@@ -429,10 +429,10 @@ src-tauri/src/
 ### エラーハンドリング
 
 - Rustコマンドは `AppResult<T>`（`error.rs` の `AppError`）を返す。エラーは `{ code, message }` 形式でシリアライズされ、messageは日本語のユーザー向け文言とする（英語の表示ではcodeごとの汎用メッセージを使う。「多言語化」参照）
-- エラーコード: `LOCK` / `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK` / `BUSY` / `UNAVAILABLE`
+- エラーコード: `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK` / `BUSY` / `UNAVAILABLE`
   - フロントエンドがmessageをそのまま出すのは、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`（利用者向けに書いた文だけを入れる。OS・SQLiteのエラーの文を入れない）。ほかのコードは、コードごとの汎用の文になる（messageはログに残る）
   - 英語の表示でも理由を出したい文（利用者が画面で直せる理由）は、文字列を直接書かず、`error.rs`の`translatable_reasons!`に足して、`error::reason::名前`を使う（`AppError::Validation(reason::TEMPLATE_EMPTY.to_string())`）。値を付ける時は、文の後ろに足す（`format!("{}（{}MBまで）", reason::IMAGE_TOO_LARGE, …)`。英語では値は出ない）。足したら、bindingsを作り直し、`en.ts`の`errors.byReason`に英語の文を足す（足りないと型チェックで失敗する）。ほかの文の書き出しになる文は置けない（Rustのテストが確かめる）
-  - 利用者が読んで動ける理由は、`LOCK`・`IO`で返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）。`LOCK`は、ロックを取れなかったなどの技術的な失敗に使う
+  - 利用者が読んで動ける理由は、`IO`などで返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）。`LOCK`は、ロックを取れなかったなどの技術的な失敗に使う
 - フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない。例外は、英語の表示で理由を出す文の見分けだけで、Rustから生成した一覧`TRANSLATABLE_ERRORS`の文と、メッセージの書き出しを比べる。ADR-151）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`
@@ -444,10 +444,12 @@ src-tauri/src/
   - 中止は、`request_cancel()`（実行中の時だけ、印を付ける）と、処理の区切りで確かめる`cancel_flag()`・`is_cancel_requested()`
 - ファイルを書く時は、書きかけを残さない（`atomic_file`。ADR-158）。利用者が選んだ場所への書き出し（M3U・ライブラリのXMLとCSV）は`write_exported_file`（一時ファイルの名前にUUIDを入れ、利用者のファイルと重ならないようにする）、アプリのデータ（設定・再生状態・ミニプレーヤーの記録・デバイスの管理ファイル）は、決まった名前の一時ファイルで`replace_file`（異常終了で残っても、次の書き込みで消える）。`std::fs::write`で直に書かない（音楽ファイルへの書き込みは、`metadata::write_atomically`。ADR-074）
 - ライブラリを変えた後の後始末は、決まった関数を呼ぶ（ADR-158）: ほかのウィンドウへの通知は`commands::notify_library_changed(app)`（`LibraryChanged`を直に送らない）、アルバムアートのキャッシュは`AppState::clear_album_art_cache()`（ファイル・フォルダの画像が変わりうる操作の後）か`invalidate_album_art(&ids)`（書き換えた曲だけが分かる時）。曲のIDが同じままファイルが変わる操作（結び付け直し・形式の変換の置き換え）でも、キャッシュを消す
+- 状態を`Mutex`で持つ時は、壊れたロック（持ったままパニックしたスレッドがある）を回復して続ける（`.lock().unwrap_or_else(|poisoned| poisoned.into_inner())`。ADR-158）。エラーにしたり、黙って何もしなかったりしない（再起動するまで、その状態を使う操作がすべて失敗する・選んだものが消える）。`LOCK`のエラーコードは、ない
+  - 画面で確かめる間にRust側が預かる値（選んだファイル・フォルダなど。多くても1つ）は、`Mutex<Option<T>>`を自作せず、`held::held_state!`で型を作る（`hold`・`hold_if_empty`・`take`・`get`・`clear`・`read`）
 - DBアクセスはコマンド層で `AppState::with_db` を経由し、ロック取得エラーの処理を一元化する
   - 複数の書き込みを1つのトランザクションにまとめる時は、`AppState::with_transaction`を使う（クロージャが成功したらコミットし、失敗したら何も書き換えない。開始・コミットを自分で書かない）
   - SQLの失敗は、`error::db_error("操作の名前")`で`DATABASE`のエラーにする（`.map_err(db_error("曲の取得"))`。メッセージは「{操作}に失敗しました: {SQLiteのエラー}」）。見つからない時を区別する問い合わせは、`optional()`で`Option`にしてから、`NOT_FOUND`にする
-  - DBを使う処理がパニックした後も、`with_db`はロックを回復して続ける（回復しないと、再起動するまですべてのDBの操作が`LOCK`で失敗する）。途中で止まった処理のトランザクションが残っていれば取り消し、ログに残す
+  - DBを使う処理がパニックした後も、`with_db`はロックを回復して続ける（回復しないと、再起動するまですべてのDBの操作が失敗する）。途中で止まった処理のトランザクションが残っていれば取り消し、ログに残す
 - ファイルI/O・タグ解析・大量のDB書き込みなど重い同期処理は `commands::run_blocking` で実行する（asyncコマンド内で直接行うと非同期ランタイムのワーカーを占有する）。状態が必要な場合は `AppHandle` を受け取り、クロージャ内で `app.state::<AppState>()` から取得する
   - 軽いDB操作（1回の問い合わせで終わるもの。全曲の取得でも5万曲で約0.13秒）は、asyncの本体で`with_db`を呼んでよい（`run_blocking`へ移すスレッドの切り替えを省く）。DBのロックを長く持つ処理（バックアップの`VACUUM INTO`・インポートのまとめた書き込み）の間は、`with_db`を呼んだコマンドがロックを待ち、その間ワーカー（CPUのコア数）を1つ塞ぐ。待つ間に画面が取得を続けて呼ぶと、ほかのasyncのコマンドも遅れる。ロックを長く持つ処理を足す時は、画面がその間に取得を繰り返さないか（進捗のイベントのたびに取り直さないか）を確かめる
   - DBを使わない短い処理（`cancel_*`など、預かったものを手放すだけ）は、asyncにしない同期のコマンドにする（メインスレッドで動くため、ワーカーが塞がっていても待たない）。同期のコマンドも、ほかと同じく`AppResult<T>`を返す（バインディングの形をそろえる）

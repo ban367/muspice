@@ -1336,13 +1336,11 @@ export type AlbumSummary = {
 /**
  *  アプリケーション全体で使用するエラー型
  * 
- *  serdeのadjacently tagged表現により `{ "code": "LOCK", "message": "..." }`
+ *  serdeのadjacently tagged表現により `{ "code": "DATABASE", "message": "..." }`
  *  形式でシリアライズされる。specta::Typeによりコードのリテラル型union
  *  としてTypeScriptへエクスポートされる。
  */
 export type AppError = 
-/**  ロック取得の失敗（DBロック・ステートロック） */
-{ code: "LOCK"; message: string } | 
 /**  データベース操作の失敗 */
 { code: "DATABASE"; message: string } | 
 /**  対象（トラック・プレイリスト・ファイル等）が見つからない */
@@ -1359,7 +1357,7 @@ export type AppError =
  *  アプリのほかの処理が実行中のため、今はできない
  * 
  *  messageは、何が実行中かを書いた利用者向けの文で、フロントエンドはそのまま出す
- *  （`Lock`は、ロックを取れなかったなどの技術的な失敗で、汎用の文になる）。
+ *  （`Database`・`Io`は、技術的な失敗で、汎用の文になる）。
  */
 { code: "BUSY"; message: string } | 
 /**

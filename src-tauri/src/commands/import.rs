@@ -37,7 +37,6 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use uuid::Uuid;
@@ -104,12 +103,13 @@ pub enum FolderImportMode {
     Copy,
 }
 
-/// 参照かコピーかを選ぶまで預かっている取り込み（Tauriの管理状態。多くても1つ）
-#[derive(Default)]
-pub struct PendingImport(Mutex<Option<PendingTargets>>);
+crate::held::held_state! {
+    /// 参照かコピーかを選ぶまで預かっている取り込み（Tauriの管理状態。多くても1つ）
+    pub struct PendingImport(PendingTargets);
+}
 
 /// 預かっている取り込みの対象
-struct PendingTargets {
+pub struct PendingTargets {
     files: Vec<PathBuf>,
     folders: Vec<ScannedImportFolder>,
 }
@@ -120,32 +120,18 @@ impl PendingImport {
     /// 参照かコピーかを選ぶ画面を出している間に、別のフォルダをドロップ・選んだ場合に、先に預かった
     /// フォルダを黙って手放さない（取り込まれずに消えてしまう）。
     fn hold_new(&self, targets: PendingTargets) -> AppResult<()> {
-        let mut pending = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.is_some() {
-            return Err(AppError::Validation(
+        if self.hold_if_empty(targets) {
+            Ok(())
+        } else {
+            Err(AppError::Validation(
                 crate::error::reason::IMPORT_CHOICE_PENDING.to_string(),
-            ));
+            ))
         }
-        *pending = Some(targets);
-        Ok(())
     }
 
     /// 取り出した取り込みを、預かり直す（コピーできなかった時。その間に新しく預かったものは置き換えない）
     fn hold_again(&self, targets: PendingTargets) {
-        let mut pending = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.is_none() {
-            *pending = Some(targets);
-        }
-    }
-
-    fn take(&self) -> Option<PendingTargets> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
+        self.hold_if_empty(targets);
     }
 }
 
