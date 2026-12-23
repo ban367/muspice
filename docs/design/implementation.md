@@ -433,7 +433,7 @@ src-tauri/src/
 - エラーコード: `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK` / `BUSY` / `UNAVAILABLE`
   - フロントエンドがmessageをそのまま出すのは、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`（利用者向けに書いた文だけを入れる。OS・SQLiteのエラーの文を入れない）。ほかのコードは、コードごとの汎用の文になる（messageはログに残る）
   - 英語の表示でも理由を出したい文（利用者が画面で直せる理由）は、文字列を直接書かず、`error.rs`の`translatable_reasons!`に足して、`error::reason::名前`を使う（`AppError::Validation(reason::TEMPLATE_EMPTY.to_string())`）。値を付ける時は、文の後ろに足す（`format!("{}（{}MBまで）", reason::IMAGE_TOO_LARGE, …)`。英語では値は出ない）。足したら、bindingsを作り直し、`en.ts`の`errors.byReason`に英語の文を足す（足りないと型チェックで失敗する）。ほかの文の書き出しになる文は置けない（Rustのテストが確かめる）
-  - 利用者が読んで動ける理由は、`IO`などで返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）。`LOCK`は、ロックを取れなかったなどの技術的な失敗に使う
+  - 利用者が読んで動ける理由は、`IO`などで返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）
 - フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない。例外は、英語の表示で理由を出す文の見分けだけで、Rustから生成した一覧`TRANSLATABLE_ERRORS`の文と、メッセージの書き出しを比べる。ADR-151）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`
