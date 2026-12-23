@@ -173,6 +173,17 @@ pub use backup::{
     restore_library_backup,
 };
 
+/// ライブラリが変わったこと（`LibraryChanged`）を、すべてのウィンドウに知らせる
+///
+/// 曲の一覧・プレイリストなどのキャッシュを取り直させる。知らせられなくても、操作は成功として扱う
+/// （ログに残す）。イベントを直に送らず、ここを呼ぶ。
+pub(crate) fn notify_library_changed(app: &AppHandle) {
+    use tauri_specta::Event;
+    if let Err(e) = crate::events::LibraryChanged.emit(app) {
+        log::warn!("Failed to emit library change event: {}", e);
+    }
+}
+
 /// ファイルを選ぶダイアログ（メインウィンドウがあれば、その上に出す）
 ///
 /// 読み書きするファイルはRust側のダイアログで選び、WebViewからはパスを受け取らない（ADR-005）。

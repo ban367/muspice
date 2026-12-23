@@ -19,7 +19,7 @@
 //! 音楽フォルダにし（`ensure_music_folder`）、音楽フォルダのライブラリフォルダは削除できない（ADR-139）。
 
 use super::import::{FolderRegistration, ScannedImportFolder, import_scanned_folder};
-use super::library_folders::notify_library_changed;
+use super::notify_library_changed;
 use super::{pick_folder, run_blocking};
 use crate::backup::{BackupKind, BackupMeta, backups_dir, create_backup_in, settings_json};
 use crate::error::{AppError, AppResult};
@@ -38,7 +38,6 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
@@ -124,36 +123,20 @@ pub enum MusicFolderChange {
     },
 }
 
-/// 置き換えを確かめる間、預かっている音楽フォルダ（Tauriの管理状態。多くても1つ）
-#[derive(Default)]
-pub struct PendingMusicFolder(Mutex<Option<PendingChange>>);
+crate::held::held_state! {
+    /// 置き換えを確かめる間、預かっている音楽フォルダ（Tauriの管理状態。多くても1つ）
+    pub struct PendingMusicFolder(PendingChange);
+}
 
-/// 設定ウィンドウの「フォルダを変更...」で選んで、「適用」を待っているフォルダ（Tauriの管理状態）
-///
-/// 置き換えの確認でやめた後も、もう一度「適用」できるよう、音楽フォルダにするか、選び直すまで持つ。
-#[derive(Default)]
-pub struct PickedMusicFolder(Mutex<Option<PathBuf>>);
-
-impl PickedMusicFolder {
-    fn hold(&self, folder: PathBuf) {
-        if let Ok(mut picked) = self.0.lock() {
-            *picked = Some(folder);
-        }
-    }
-
-    fn get(&self) -> Option<PathBuf> {
-        self.0.lock().ok().and_then(|picked| picked.clone())
-    }
-
-    fn clear(&self) {
-        if let Ok(mut picked) = self.0.lock() {
-            *picked = None;
-        }
-    }
+crate::held::held_state! {
+    /// 設定ウィンドウの「フォルダを変更...」で選んで、「適用」を待っているフォルダ（Tauriの管理状態）
+    ///
+    /// 置き換えの確認でやめた後も、もう一度「適用」できるよう、音楽フォルダにするか、選び直すまで持つ。
+    pub struct PickedMusicFolder(PathBuf);
 }
 
 /// 預かっている音楽フォルダ
-struct PendingChange {
+pub struct PendingChange {
     folder: PathBuf,
     /// 置き換える時に、フォルダを作るか（預かった時になかった、既定の音楽フォルダ）。預かった時に
     /// あったフォルダは、置き換える時になくなっていたら、作り直さずにやめる
@@ -168,18 +151,6 @@ impl PendingChange {
             folder,
             create_if_missing,
         }
-    }
-}
-
-impl PendingMusicFolder {
-    fn hold(&self, change: PendingChange) {
-        if let Ok(mut pending) = self.0.lock() {
-            *pending = Some(change);
-        }
-    }
-
-    fn take(&self) -> Option<PendingChange> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
     }
 }
 

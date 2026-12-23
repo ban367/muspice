@@ -18,6 +18,8 @@ mod error;
 mod events;
 mod file_organize;
 mod global_shortcuts;
+mod held;
+mod job_state;
 mod library;
 mod library_export;
 mod library_folder;

@@ -28,6 +28,19 @@ pub fn replace_file(path: &Path, temp_path: &Path, content: &[u8]) -> io::Result
     Ok(())
 }
 
+/// 利用者が選んだ場所へ、ファイルを書く（書き出し。同じフォルダの一時ファイルに書いてから置き換える）
+///
+/// 書きかけのファイルを、書き出す先の名前で残さない（失敗した時は、前からあるファイルもそのまま）。
+/// 一時ファイルは、`.`で始まる名前にUUIDを入れる（`.muspice-{UUID}.tmp`）。`replace_file`は、
+/// 一時ファイルの名前にあるものを消してから書くため、利用者のフォルダでは、決まった名前を使わない。
+///
+/// アプリのデータ（設定・再生状態・デバイスの管理ファイル）は、決まった名前の一時ファイルで
+/// `replace_file`を使う（異常終了で残っても、次の書き込みで消える。UUIDの名前だと、残ったものが増える）。
+pub fn write_exported_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    let name = format!(".muspice-{}.tmp", uuid::Uuid::new_v4());
+    replace_file(path, &path.with_file_name(name), content)
+}
+
 /// 一時ファイルを作り、書いてディスクへ書き出す
 fn write_synced(temp_path: &Path, content: &[u8]) -> io::Result<()> {
     match fs::remove_file(temp_path) {
@@ -53,6 +66,32 @@ fn sync_dir(dir: &Path) {
 mod tests {
     use super::*;
     use crate::device_manifest::test_support::TempDir;
+
+    /// 書き出しは、同じフォルダに一時ファイルを残さず、失敗した時は、前からあるファイルを変えない
+    #[test]
+    fn test_exported_file_leaves_no_temp_file_and_keeps_the_old_file_on_failure() {
+        let dir = TempDir::new();
+        let path = dir.path().join("list.m3u8");
+        fs::write(&path, "old").unwrap();
+
+        write_exported_file(&path, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["list.m3u8"]);
+
+        // 書き出す先が、置き換えられないもの（フォルダ）: 失敗し、一時ファイルも残さない
+        let blocked = dir.path().join("blocked.m3u8");
+        fs::create_dir(&blocked).unwrap();
+        assert!(write_exported_file(&blocked, b"new").is_err());
+        assert!(blocked.is_dir());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+
+        // フォルダがない: 失敗する
+        assert!(write_exported_file(&dir.path().join("missing").join("a.m3u8"), b"x").is_err());
+    }
 
     #[test]
     fn test_replaces_the_file_and_leaves_no_temp_file() {

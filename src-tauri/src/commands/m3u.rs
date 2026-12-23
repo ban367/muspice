@@ -269,7 +269,8 @@ fn export_playlist(
     let tracks = source.tracks(state)?;
     let base = if relative_paths { path.parent() } else { None };
 
-    std::fs::write(path, m3u::build_m3u8(&tracks, base))
+    // 書きかけのファイルを残さない（「すべて書き出す」と同じく、一時ファイルに書いてから置き換える）
+    crate::atomic_file::write_exported_file(path, m3u::build_m3u8(&tracks, base).as_bytes())
         .map_err(|e| AppError::Io(format!("プレイリストを書き出せません: {}", e)))?;
 
     Ok(M3uExportResult {

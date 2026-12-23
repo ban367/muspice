@@ -79,6 +79,25 @@ impl AppState {
         }
     }
 
+    /// アルバムアートのキャッシュを、すべて消す（次に出す時に、ファイルから読み直す）
+    ///
+    /// 曲のファイル・フォルダの画像が変わりうる操作（取り込み・再スキャン・ファイルの整理・タグの
+    /// 読み直しなど）の後に呼ぶ。キャッシュは、失っても読み直せるだけなので、ロックが壊れていても続ける。
+    pub fn clear_album_art_cache(&self) {
+        self.album_art_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    /// 指定した曲のアルバムアートのキャッシュを消す（ファイルを書き換えた・別のファイルに結び付けた曲）
+    pub fn invalidate_album_art(&self, track_ids: &[String]) {
+        self.album_art_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .invalidate(track_ids);
+    }
+
     /// オートプレイリストの条件から曲を求める時の状況（現在の日時と、ランダムな並びの種）
     pub fn smart_playlist_context(&self) -> EvalContext {
         EvalContext {
