@@ -241,6 +241,10 @@ src-tauri/src/
 - 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）
   - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
   - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
+- 時間のかかる処理（進み具合を出す・中止できる）の状態は、画面を閉じても続くかで、持ち方を決める（ADR-161）
+  - **閉じても続く処理は、ストアで持つ**（`stores/convert.svelte.ts`が手本。ほかに音量の解析・取り込み・曲の解析）。`isRunning`・`isCancelling`・`progress`を持ち、進み具合の通知は、メインウィンドウを表示している間、ストアが購読する。結果は、トーストで知らせる
+  - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・デバイスへの同期・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
+  - 中止は、中止中の印（`isCancelling`など）を立ててからコマンドを呼び、**失敗したら、印を戻して知らせる**（もう一度押せるようにする。ストアは`handleError`、ダイアログは画面の中かトースト）。成功した時は、印を戻さない（処理が終わった時に戻す）
   - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
 - ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`NavIcon`が描く
   - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
