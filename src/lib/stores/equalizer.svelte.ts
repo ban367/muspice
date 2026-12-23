@@ -6,6 +6,8 @@
  * 設定は再生コントローラー（`./playback.svelte.ts`）がここから読んでエンジンへ送る。
  */
 
+import { STORAGE_KEYS, readStoredJson, writeStoredJson } from '#lib/utils/storage.js';
+
 // 10バンドの周波数定義
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 export type EQFrequency = (typeof EQ_FREQUENCIES)[number];
@@ -162,7 +164,6 @@ interface EqualizerSettings {
 }
 
 // ストレージキー
-const STORAGE_KEY = 'muspice:equalizer';
 
 // デフォルト設定
 const DEFAULT_SETTINGS: EqualizerSettings = {
@@ -219,9 +220,8 @@ function readCustomPresets(value: unknown): CustomPreset[] {
  */
 function loadSettings(): EqualizerSettings {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed: unknown = JSON.parse(stored);
+    const parsed = readStoredJson(STORAGE_KEYS.equalizer);
+    if (parsed !== null) {
       const settings = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<
         string,
         unknown
@@ -250,11 +250,9 @@ function loadSettings(): EqualizerSettings {
 
 // localStorageに設定を保存
 function saveSettings(settings: EqualizerSettings): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  } catch (error) {
-    // 保存エラーをログに記録（プライベートブラウジングモードや容量制限など）
-    console.warn('Failed to save equalizer settings:', error);
+  if (!writeStoredJson(STORAGE_KEYS.equalizer, settings)) {
+    // 保存できなかったことをログに残す（容量の制限など）
+    console.warn('Failed to save equalizer settings');
   }
 }
 

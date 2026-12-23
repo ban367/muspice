@@ -10,6 +10,13 @@ import { untrack } from 'svelte';
 import type { Track } from '#lib/types/models.js';
 import type { RevealGroup } from '#lib/utils/libraryReveal.js';
 import { TRACK_COLUMN_IDS, TRACK_COLUMNS, type TrackColumnId } from '#lib/utils/trackColumns.js';
+import {
+  STORAGE_KEYS,
+  readStoredJson,
+  readStoredText,
+  writeStoredJson,
+  writeStoredText
+} from '#lib/utils/storage.js';
 
 // 右サイドバーのパネル（queue: 再生キュー, sound: イコライザなどの音の加工の設定,
 // album: 再生中の曲とそのアルバム, track: 一覧で選んだ曲の情報（選択中の曲））
@@ -83,40 +90,17 @@ const DEFAULT_DISPLAY_MODES: DisplayModes = {
   genres: 'grid'
 };
 
-const RIGHT_SIDEBAR_PINNED_KEY = 'muspice:rightSidebarPinned';
-const AUTO_SHOW_SELECTED_TRACK_KEY = 'muspice:autoShowSelectedTrack';
-const GRID_DETAIL_HEIGHT_KEY = 'muspice:gridDetailHeight';
-const COLUMN_WIDTHS_KEY = 'muspice:columnWidths';
-const PLAYLIST_EXPORT_RELATIVE_KEY = 'muspice:playlistExportRelative';
-const DISPLAY_MODES_KEY = 'muspice:displayModes';
-
-/** localStorageのJSONを読む（ない・読めない・壊れている場合はnull） */
-function loadJson(key: string): unknown {
-  try {
-    const stored = localStorage.getItem(key);
-    return stored === null ? null : JSON.parse(stored);
-  } catch {
-    return null;
-  }
-}
-
-/** localStorageにJSONで保存する（保存できなくても動作には影響しない） */
-function saveJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 保存できなくても動作には影響しない
-  }
-}
+const loadJson = readStoredJson;
+const saveJson = writeStoredJson;
 
 /** 右サイドバーの固定（既定は固定。解除した時だけfalseを保存してある） */
 function loadRightSidebarPinned(): boolean {
-  return loadJson(RIGHT_SIDEBAR_PINNED_KEY) !== false;
+  return loadJson(STORAGE_KEYS.rightSidebarPinned) !== false;
 }
 
 /** 保存済みの、グリッドの下の中身の領域の高さ（ない・不正な値は既定値） */
 function loadGridDetailHeight(): number {
-  const stored = loadJson(GRID_DETAIL_HEIGHT_KEY);
+  const stored = loadJson(STORAGE_KEYS.gridDetailHeight);
   return typeof stored === 'number' && Number.isFinite(stored) && stored >= MIN_GRID_DETAIL_HEIGHT
     ? stored
     : DEFAULT_GRID_DETAIL_HEIGHT;
@@ -124,7 +108,7 @@ function loadGridDetailHeight(): number {
 
 /** 保存済みの列幅を読み込む（古いキーは捨て、ない列・不正な値は既定値で補う） */
 function loadColumnWidths(): ColumnWidths {
-  const stored = loadJson(COLUMN_WIDTHS_KEY);
+  const stored = loadJson(STORAGE_KEYS.columnWidths);
   const parsed =
     typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : null;
 
@@ -136,13 +120,13 @@ function loadColumnWidths(): ColumnWidths {
     })
   ) as ColumnWidths;
   // 古い不要なキー（checkbox・status）を除いた形で保存し直す
-  if (parsed !== null) saveJson(COLUMN_WIDTHS_KEY, widths);
+  if (parsed !== null) saveJson(STORAGE_KEYS.columnWidths, widths);
   return widths;
 }
 
 /** 保存済みの、画面ごとの表示モード（ない画面・不正な値は既定値で補う） */
 function loadDisplayModes(): DisplayModes {
-  const stored = loadJson(DISPLAY_MODES_KEY);
+  const stored = loadJson(STORAGE_KEYS.displayModes);
   const parsed =
     typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
   const pages = Object.keys(DEFAULT_DISPLAY_MODES) as DisplayModePage[];
@@ -218,10 +202,10 @@ class UiState {
   selectedTrack = $state.raw<SelectedTrack | null>(null);
 
   #isRightSidebarPinned = $state(loadRightSidebarPinned());
-  #autoShowSelectedTrack = $state(loadJson(AUTO_SHOW_SELECTED_TRACK_KEY) === true);
+  #autoShowSelectedTrack = $state(loadJson(STORAGE_KEYS.autoShowSelectedTrack) === true);
   #gridDetailHeight = $state(loadGridDetailHeight());
   #columnWidths = $state.raw<ColumnWidths>(loadColumnWidths());
-  #playlistExportRelative = $state(loadJson(PLAYLIST_EXPORT_RELATIVE_KEY) === true);
+  #playlistExportRelative = $state(loadJson(STORAGE_KEYS.playlistExportRelative) === true);
   #displayModes = $state.raw<DisplayModes>(loadDisplayModes());
 
   /**
@@ -234,7 +218,7 @@ class UiState {
 
   set displayModes(value: DisplayModes) {
     this.#displayModes = value;
-    saveJson(DISPLAY_MODES_KEY, value);
+    saveJson(STORAGE_KEYS.displayModes, value);
   }
 
   /** プレイリストの書き出しで、曲の場所を相対パスで書くか（前回の選択。localStorageに保存） */
@@ -244,7 +228,7 @@ class UiState {
 
   set playlistExportRelative(value: boolean) {
     this.#playlistExportRelative = value;
-    saveJson(PLAYLIST_EXPORT_RELATIVE_KEY, value);
+    saveJson(STORAGE_KEYS.playlistExportRelative, value);
   }
 
   /** 右サイドバーの固定（固定時は明示的に閉じるまで表示され続ける。localStorageに保存） */
@@ -254,7 +238,7 @@ class UiState {
 
   set isRightSidebarPinned(value: boolean) {
     this.#isRightSidebarPinned = value;
-    saveJson(RIGHT_SIDEBAR_PINNED_KEY, value);
+    saveJson(STORAGE_KEYS.rightSidebarPinned, value);
     // 固定した時は展開する
     if (value) {
       this.isRightSidebarExpanded = true;
@@ -271,7 +255,7 @@ class UiState {
 
   set autoShowSelectedTrack(value: boolean) {
     this.#autoShowSelectedTrack = value;
-    saveJson(AUTO_SHOW_SELECTED_TRACK_KEY, value);
+    saveJson(STORAGE_KEYS.autoShowSelectedTrack, value);
   }
 
   /**
@@ -286,7 +270,7 @@ class UiState {
   set gridDetailHeight(value: number) {
     const height = Math.max(MIN_GRID_DETAIL_HEIGHT, Math.round(value));
     this.#gridDetailHeight = height;
-    saveJson(GRID_DETAIL_HEIGHT_KEY, height);
+    saveJson(STORAGE_KEYS.gridDetailHeight, height);
   }
 
   /** トラック一覧の列幅（localStorageに保存。変更は列を書き換えず、オブジェクトごと代入する） */
@@ -296,7 +280,7 @@ class UiState {
 
   set columnWidths(value: ColumnWidths) {
     this.#columnWidths = value;
-    saveJson(COLUMN_WIDTHS_KEY, value);
+    saveJson(STORAGE_KEYS.columnWidths, value);
   }
 }
 
@@ -364,8 +348,6 @@ function showSelectedTrackPanel(): void {
 
 // ---------- 前回開いていた画面（起動時の復元に使う） ----------
 
-const LAST_PAGE_KEY = 'muspice:lastPage';
-
 /** 起動時に復元してよい画面（メインウィンドウのライブラリ・プレイリスト・オートプレイリスト） */
 function isRestorablePage(path: string): boolean {
   return (
@@ -380,12 +362,8 @@ function isRestorablePage(path: string): boolean {
  * 前回開いていた画面のパスを返す（記録がない・復元できない画面の場合はnull）
  */
 export function getLastPage(): string | null {
-  try {
-    const path = localStorage.getItem(LAST_PAGE_KEY);
-    return path !== null && isRestorablePage(path) ? path : null;
-  } catch {
-    return null;
-  }
+  const path = readStoredText(STORAGE_KEYS.lastPage);
+  return path !== null && isRestorablePage(path) ? path : null;
 }
 
 /**
@@ -393,9 +371,5 @@ export function getLastPage(): string | null {
  */
 export function saveLastPage(path: string): void {
   if (!isRestorablePage(path)) return;
-  try {
-    localStorage.setItem(LAST_PAGE_KEY, path);
-  } catch {
-    // 保存できなくても動作には影響しない
-  }
+  writeStoredText(STORAGE_KEYS.lastPage, path);
 }

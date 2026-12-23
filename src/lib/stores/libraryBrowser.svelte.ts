@@ -12,15 +12,10 @@ import {
   type BrowserSelection,
   type TrackFilters
 } from '#lib/utils/trackFilter.js';
-
-const VISIBLE_KEY = 'muspice:columnBrowserVisible';
+import { STORAGE_KEYS, readStoredText, writeStoredText } from '#lib/utils/storage.js';
 
 function loadVisible(): boolean {
-  try {
-    return localStorage.getItem(VISIBLE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readStoredText(STORAGE_KEYS.columnBrowserVisible) === 'true';
 }
 
 class LibraryBrowserState {
@@ -41,11 +36,7 @@ class LibraryBrowserState {
     this.#isVisible = value;
     // 隠している間の選択は見えないため、隠す時に解除する
     if (!value) this.selection = EMPTY_SELECTION;
-    try {
-      localStorage.setItem(VISIBLE_KEY, String(value));
-    } catch {
-      // 保存できなくても動作には影響しない
-    }
+    writeStoredText(STORAGE_KEYS.columnBrowserVisible, String(value));
   }
 
   /** カラムブラウザの選択か、フィルタで絞り込んでいるか */

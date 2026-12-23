@@ -10,6 +10,7 @@
 import type { Language } from '#lib/types/models.js';
 import { en } from './messages/en.js';
 import { ja, type Messages } from './messages/ja.js';
+import { STORAGE_KEYS, readStoredText, writeStoredText } from '#lib/utils/storage.js';
 
 export type { Messages };
 
@@ -19,7 +20,6 @@ const MESSAGES: Record<Language, Messages> = { ja, en };
 const LOCALES: Record<Language, string> = { ja: 'ja-JP', en: 'en-US' };
 
 /** 最後に反映した言語を保存するキー（次の起動で、設定を読み込む前に使う） */
-const LANGUAGE_STORAGE_KEY = 'muspice:language';
 
 class I18n {
   /** 表示の言語 */
@@ -57,21 +57,13 @@ function setLanguage(language: Language): void {
  */
 export function applyLanguage(language: Language): void {
   setLanguage(language);
-  try {
-    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
-  } catch {
-    // 保存できなくても、次の起動で設定を読み込むまで日本語になるだけ
-  }
+  // 保存できなくても、次の起動で設定を読み込むまで日本語になるだけ
+  writeStoredText(STORAGE_KEYS.language, language);
 }
 
 /** 前回反映した言語を反映する（起動直後、設定を読み込むまでの間の言語） */
 export function restoreLanguage(): void {
-  let language: string | null;
-  try {
-    language = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  } catch {
-    return;
-  }
+  const language = readStoredText(STORAGE_KEYS.language);
   if (isLanguage(language)) {
     setLanguage(language);
   }

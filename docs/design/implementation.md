@@ -198,6 +198,7 @@ src-tauri/src/
 - 読み書きはプロパティを直接使う（例: `ui.isSidebarOpen = false`）。`$`接頭辞や`get()`は不要で、コンポーネント外の`.ts`からも同じように読める
 - 配列・オブジェクトを丸ごと置き換える状態は`$state.raw`にし、中身を書き換えず代入で更新する（例: `notifications.items`、`ui.columnWidths`）
 - localStorageに保存する状態は、privateな`$state`とgetter/setterで実装し、setterで保存する（例: `ui.isRightSidebarPinned`）。保存値はモジュールの読み込み時に読み、localStorageが使えない環境でも例外にしない
+  - 読み書きは、`#lib/utils/storage`の関数で行う（`readStoredText`・`readStoredJson`・`writeStoredText`・`writeStoredJson`・`removeStored`。ADR-162）。`localStorage`を直に使わない（ESLintの`no-restricted-globals`で止める。テストと、ブラウザ確認用のモックは除く）。キーは、`STORAGE_KEYS`に足す（何を覚えているかが、1か所で分かる）。読んだ値の形は、使う側が確かめる（`readStoredJson`は`unknown`を返す）
 - 値から計算できるものは`$derived`のフィールドにする（例: `player.progress`・`player.upcomingEntries`）
 - 状態に付随する操作（追加・削除など）はクラスのメソッドか、モジュールの関数にする（例: `notifications.add()`、キュー操作の`playNow()`）。保存や外部への反映（例: イコライザのゲインを再生エンジンへ）が必要な状態は、getterだけを公開してメソッド経由で変更させる（例: `equalizer.setBandGain()`）
 - 状態の変化を受け取る処理は`$effect`で書く。コンポーネントの外（例: 再生コントローラー）では`$effect.root`で作り、破棄時に止める。`$effect`は変更の直後ではなくマイクロタスクで実行されるため、同期的な反映を前提にしない（テストでは`flushSync()`で反映させる）

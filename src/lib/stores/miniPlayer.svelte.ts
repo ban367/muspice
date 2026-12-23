@@ -8,16 +8,11 @@
 import { commands } from '#lib/bindings.js';
 import { handleError } from './error.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
-
-const ALWAYS_ON_TOP_KEY = 'muspice:miniPlayerAlwaysOnTop';
+import { STORAGE_KEYS, readStoredText, writeStoredText } from '#lib/utils/storage.js';
 
 function loadAlwaysOnTop(): boolean {
-  try {
-    // 既定は、手前に表示する（ほかのアプリを使いながら見るための表示のため）
-    return localStorage.getItem(ALWAYS_ON_TOP_KEY) !== 'false';
-  } catch {
-    return true;
-  }
+  // 既定は、手前に表示する（ほかのアプリを使いながら見るための表示のため）
+  return readStoredText(STORAGE_KEYS.miniPlayerAlwaysOnTop) !== 'false';
 }
 
 class MiniPlayerState {
@@ -62,11 +57,7 @@ class MiniPlayerState {
   /** 「常に手前に表示」を切り替える（ミニプレーヤーの間なら、すぐに反映する） */
   async setAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
     this.#alwaysOnTop = alwaysOnTop;
-    try {
-      localStorage.setItem(ALWAYS_ON_TOP_KEY, String(alwaysOnTop));
-    } catch {
-      // 保存できなくても動作には影響しない
-    }
+    writeStoredText(STORAGE_KEYS.miniPlayerAlwaysOnTop, String(alwaysOnTop));
     if (!this.#isActive) return;
     try {
       await commands.setMiniPlayer(true, alwaysOnTop);
