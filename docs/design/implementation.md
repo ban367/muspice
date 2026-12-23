@@ -200,6 +200,7 @@ src-tauri/src/
 - 読み書きはプロパティを直接使う（例: `ui.isSidebarOpen = false`）。`$`接頭辞や`get()`は不要で、コンポーネント外の`.ts`からも同じように読める
 - 配列・オブジェクトを丸ごと置き換える状態は`$state.raw`にし、中身を書き換えず代入で更新する（例: `notifications.items`、`ui.columnWidths`）
 - localStorageに保存する状態は、privateな`$state`とgetter/setterで実装し、setterで保存する（例: `ui.isRightSidebarPinned`）。保存値はモジュールの読み込み時に読み、localStorageが使えない環境でも例外にしない
+  - 読み書きは、`#lib/utils/storage`の関数で行う（`readStoredText`・`readStoredJson`・`writeStoredText`・`writeStoredJson`・`removeStored`。ADR-162）。`localStorage`を直に使わない（ESLintの`no-restricted-globals`で止める。テストと、ブラウザ確認用のモックは除く）。キーは、`STORAGE_KEYS`に足す（何を覚えているかが、1か所で分かる）。読んだ値の形は、使う側が確かめる（`readStoredJson`は`unknown`を返す）
 - 値から計算できるものは`$derived`のフィールドにする（例: `player.progress`・`player.upcomingEntries`）
 - 状態に付随する操作（追加・削除など）はクラスのメソッドか、モジュールの関数にする（例: `notifications.add()`、キュー操作の`playNow()`）。保存や外部への反映（例: イコライザのゲインを再生エンジンへ）が必要な状態は、getterだけを公開してメソッド経由で変更させる（例: `equalizer.setBandGain()`）
 - 状態の変化を受け取る処理は`$effect`で書く。コンポーネントの外（例: 再生コントローラー）では`$effect.root`で作り、破棄時に止める。`$effect`は変更の直後ではなくマイクロタスクで実行されるため、同期的な反映を前提にしない（テストでは`flushSync()`で反映させる）
@@ -243,6 +244,13 @@ src-tauri/src/
 - 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）
   - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
   - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
+- 時間のかかる処理（進み具合を出す・中止できる）の状態は、画面を閉じても続くかで、持ち方を決める（ADR-161）
+  - **閉じても続く処理は、ストアで持つ**（`stores/convert.svelte.ts`が手本。ほかに音量の解析・取り込み・曲の解析）。`isRunning`・`isCancelling`・`progress`を持ち、進み具合の通知は、メインウィンドウを表示している間、ストアが購読する。結果は、トーストで知らせる
+  - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・デバイスへの同期・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
+  - 中止は、中止中の印（`isCancelling`など）を立ててからコマンドを呼び、**失敗したら、印を戻して知らせる**（もう一度押せるようにする。ストアは`handleError`、ダイアログは画面の中かトースト）。成功した時は、印を戻さない（処理が終わった時に戻す）
+  - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
+- ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`NavIcon`が描く
+  - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
 - 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）

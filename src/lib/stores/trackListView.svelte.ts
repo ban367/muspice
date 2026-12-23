@@ -11,6 +11,13 @@ import {
   type TrackColumnId
 } from '#lib/utils/trackColumns.js';
 import type { TrackSort } from '#lib/utils/trackSort.js';
+import {
+  readStoredJson,
+  removeStored,
+  trackListViewKey,
+  writeStoredJson,
+  type StorageKey
+} from '#lib/utils/storage.js';
 
 /** 画面の既定の設定（保存していない間と、「既定に戻す」で使う） */
 export interface TrackListViewDefaults {
@@ -19,8 +26,6 @@ export interface TrackListViewDefaults {
   /** 並び順（nullは、渡された順のまま。省略時は、追加した日時の新しい順） */
   sort?: TrackSort | null;
 }
-
-const KEY_PREFIX = 'muspice:trackListView:';
 
 /** 省略時の並び順（追加した日時の新しい順） */
 const DEFAULT_SORT: TrackSort = { field: 'createdAt', direction: 'desc' };
@@ -42,7 +47,7 @@ function sameSort(a: TrackSort | null, b: TrackSort | null): boolean {
 /** 1つの画面の、曲の一覧の設定 */
 export class TrackListView {
   /** 保存先のキー（保存しない一覧はnull） */
-  readonly #key: string | null;
+  readonly #key: StorageKey | null;
   readonly #defaultColumns: readonly TrackColumnId[];
   readonly #defaultSort: TrackSort | null;
   #columns = $state.raw<TrackColumnId[]>([]);
@@ -52,7 +57,7 @@ export class TrackListView {
    * @param id - 画面を見分ける名前（nullなら保存しない）
    */
   constructor(id: string | null, defaults: TrackListViewDefaults = {}) {
-    this.#key = id === null ? null : KEY_PREFIX + id;
+    this.#key = id === null ? null : trackListViewKey(id);
     this.#defaultColumns = defaults.columns ?? DEFAULT_TRACK_COLUMNS;
     this.#defaultSort = defaults.sort === undefined ? DEFAULT_SORT : defaults.sort;
 
@@ -64,23 +69,15 @@ export class TrackListView {
 
   #load(): Record<string, unknown> | null {
     if (this.#key === null) return null;
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(this.#key) ?? 'null');
-      return typeof stored === 'object' && stored !== null
-        ? (stored as Record<string, unknown>)
-        : null;
-    } catch {
-      return null;
-    }
+    const stored = readStoredJson(this.#key);
+    return typeof stored === 'object' && stored !== null
+      ? (stored as Record<string, unknown>)
+      : null;
   }
 
   #save(): void {
     if (this.#key === null) return;
-    try {
-      localStorage.setItem(this.#key, JSON.stringify({ columns: this.#columns, sort: this.#sort }));
-    } catch {
-      // 保存できなくても動作には影響しない
-    }
+    writeStoredJson(this.#key, { columns: this.#columns, sort: this.#sort });
   }
 
   /** 表示する列（左から順。変更は、配列ごと代入する） */
@@ -163,11 +160,7 @@ export function smartPlaylistSortViewId(smartPlaylistId: string): string {
  */
 export function forgetTrackListView(id: string): void {
   views.delete(id);
-  try {
-    localStorage.removeItem(KEY_PREFIX + id);
-  } catch {
-    // 消せなくても動作には影響しない
-  }
+  removeStored(trackListViewKey(id));
 }
 
 /**

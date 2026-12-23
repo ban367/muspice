@@ -40,6 +40,7 @@
   import { showSuccess, showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { Modal } from '#lib/components/ui/index.js';
   import OperationFailuresDialog from './OperationFailuresDialog.svelte';
+  import { listenWhile } from '#lib/utils/listen.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -151,11 +152,12 @@
     applyError = null;
     progress = null;
     isCancelling = false;
-    const unlisten = await events.organizeProgress.listen((event) => {
-      progress = event.payload;
-    });
     try {
-      const result = await organizeMutation.mutateAsync({ trackIds, template, destination });
+      const result = await listenWhile(
+        events.organizeProgress,
+        (payload) => (progress = payload),
+        () => organizeMutation.mutateAsync({ trackIds, template, destination })
+      );
       if (!isCollecting) saveOrganizeTemplate(template);
       if (result.cancelled) {
         // 中止の前に移せなかった曲があれば、理由を読めるよう、結果を出す
@@ -194,7 +196,6 @@
     } catch (e) {
       applyError = toErrorMessage(e);
     } finally {
-      unlisten();
       progress = null;
     }
   }

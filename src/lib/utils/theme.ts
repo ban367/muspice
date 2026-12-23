@@ -2,6 +2,7 @@
  * 外観の設定をCSSに反映するユーティリティ
  */
 import type { Theme } from '#lib/types/models.js';
+import { STORAGE_KEYS, readStoredText, writeStoredText } from '#lib/utils/storage.js';
 
 /** 画面に反映する配色（「OSの設定に従う」を解決したもの） */
 export type ResolvedTheme = 'dark' | 'light';
@@ -10,7 +11,6 @@ export type ResolvedTheme = 'dark' | 'light';
 const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
 
 /** 最後に反映したテーマを保存するキー（次の起動で、設定を読み込む前に使う） */
-const THEME_STORAGE_KEY = 'muspice:theme';
 
 /**
  * アクセントカラーをCSS変数（`app.css`の`--color-primary`）に反映する
@@ -48,11 +48,8 @@ function setDocumentTheme(theme: ResolvedTheme): void {
  * @returns 追従を止める関数（テーマが変わったとき・破棄するときに呼ぶ）
  */
 export function applyTheme(theme: Theme): () => void {
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // 保存できなくても、次の起動で設定を読み込むまでダークになるだけ
-  }
+  // 保存できなくても、次の起動で設定を読み込むまでダークになるだけ
+  writeStoredText(STORAGE_KEYS.theme, theme);
 
   const media = window.matchMedia(DARK_SCHEME_QUERY);
   const update = () => setDocumentTheme(resolveTheme(theme, media.matches));
@@ -69,12 +66,7 @@ export function applyTheme(theme: Theme): () => void {
  * OSの配色の変化には追従しない（設定を読み込んだ後の`applyTheme`が追従する）。
  */
 export function restoreTheme(): void {
-  let theme: string | null;
-  try {
-    theme = localStorage.getItem(THEME_STORAGE_KEY);
-  } catch {
-    return;
-  }
+  const theme = readStoredText(STORAGE_KEYS.theme);
   if (theme === 'dark' || theme === 'light' || theme === 'system') {
     setDocumentTheme(resolveTheme(theme, window.matchMedia(DARK_SCHEME_QUERY).matches));
   }

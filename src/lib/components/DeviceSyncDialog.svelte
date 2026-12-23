@@ -24,6 +24,7 @@
   import { Modal } from '#lib/components/ui/index.js';
   import { isDeviceUpToDate, missingSpaceBytes, syncProgressPercent } from '#lib/utils/devices.js';
   import { formatFileSize } from '#lib/utils/format.js';
+  import { listenWhile } from '#lib/utils/listen.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -92,17 +93,18 @@
     progress = null;
     syncError = '';
 
-    let unlisten: (() => void) | null = null;
     try {
-      unlisten = await events.deviceSyncProgress.listen((event) => {
-        if (event.payload.deviceId === deviceId) progress = event.payload;
-      });
-      result = await runMutation.mutateAsync(deviceId);
+      result = await listenWhile(
+        events.deviceSyncProgress,
+        (payload) => {
+          if (payload.deviceId === deviceId) progress = payload;
+        },
+        () => runMutation.mutateAsync(deviceId)
+      );
     } catch (error) {
       syncError = messages.failed(toErrorMessage(error));
     } finally {
       isSyncing = false;
-      unlisten?.();
     }
   }
 

@@ -4,7 +4,8 @@
   木と、選んだ項目の曲は、呼び出し側が全曲の一覧から計算して渡す。
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { PageHeader } from '#lib/components/ui/index.js';
+  import { libraryScreen, type LibraryScreenId } from '#lib/utils/libraryNav.js';
   import type { Track } from '#lib/types/models.js';
   import type { TreeNode } from '#lib/utils/libraryViews.js';
   import type { TrackColumnId } from '#lib/utils/trackColumns.js';
@@ -13,9 +14,8 @@
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
-    title: string;
-    /** 見出しのアイコン（SVGの中身） */
-    icon: Snippet;
+    /** 見出しに出す画面（名前とアイコンは、`libraryNav`の表から取る） */
+    screen: LibraryScreenId;
     /** 木の根の項目（取得するまではnull） */
     nodes: TreeNode[] | null;
     selectedKey: string | null;
@@ -35,8 +35,7 @@
   }
 
   let {
-    title,
-    icon,
+    screen,
     nodes,
     selectedKey,
     onSelect,
@@ -52,21 +51,11 @@
 </script>
 
 <div class="tree-page">
-  <div class="page-header">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="header-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      {@render icon()}
-    </svg>
-    <h1 class="page-title">{title}</h1>
+  <PageHeader {screen}>
     {#if tracks}
       <span class="text-sm text-text-muted">{m.common.trackCount(tracks.length)}</span>
     {/if}
-  </div>
+  </PageHeader>
 
   {#if isLoading}
     <div class="empty-state">
@@ -86,7 +75,13 @@
   {:else}
     <div class="panes">
       <div class="tree-pane">
-        <TreeBrowser {nodes} {selectedKey} {onSelect} label={title} {initiallyExpanded} />
+        <TreeBrowser
+          {nodes}
+          {selectedKey}
+          {onSelect}
+          label={libraryScreen(screen).label()}
+          {initiallyExpanded}
+        />
       </div>
       <div class="track-pane">
         {#if tracks}
@@ -109,18 +104,6 @@
 
   .tree-page {
     @apply flex flex-col h-full;
-  }
-
-  .page-header {
-    @apply flex items-center gap-3 p-4 border-b border-border;
-  }
-
-  .header-icon {
-    @apply w-6 h-6 text-primary;
-  }
-
-  .page-title {
-    @apply text-xl font-bold text-text-primary m-0;
   }
 
   .panes {

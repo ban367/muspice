@@ -10,6 +10,7 @@
   - カードは、サイドバーのプレイリストへドラッグできる（アルバムはその曲すべて、曲のカードはその曲を追加する）
 -->
 <script lang="ts">
+  import { PageHeader } from '#lib/components/ui/index.js';
   import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { AlbumSummary } from '#lib/types/models.js';
@@ -128,26 +129,11 @@
 </script>
 
 <div class="recent-page">
-  <div class="page-header">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="header-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        stroke-width="2"
-        d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
-      />
-    </svg>
-    <h1 class="page-title">{m.library.recentlyAdded}</h1>
+  <PageHeader screen="recentlyAdded">
     <div class="ml-auto">
       <CardSizeSlider />
     </div>
-  </div>
+  </PageHeader>
 
   <div class="grid-container">
     {#if tracksQuery.isLoading}
@@ -278,18 +264,6 @@
 
   .recent-page {
     @apply flex flex-col h-full;
-  }
-
-  .page-header {
-    @apply flex items-center gap-3 p-4 border-b border-border;
-  }
-
-  .header-icon {
-    @apply w-6 h-6 text-primary;
-  }
-
-  .page-title {
-    @apply text-xl font-bold text-text-primary m-0;
   }
 
   /* 余白は、スクロールする領域（VirtualList）の中に付ける（カードの影が端で切れないように） */
