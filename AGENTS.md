@@ -23,7 +23,7 @@ Tauri 2 + SvelteKit で構築されたmacOS向けのデスクトップ音楽管�
 
 ```bash
 npm install                   # フロントエンド依存関係
-npm run tauri dev             # 開発モード（推奨）
+npm run tauri dev             # 開発モード（推奨。普段使いとは別のデータで起動する。ADR-166）
 npm run dev                   # フロントエンドのみ（ポート1420）
 npm run dev:mock              # ブラウザ確認用（Tauri IPCをモック、ポート1430）
 npm run check                 # TypeScript型チェック

@@ -72,12 +72,21 @@ npm run preview
 ### Tauriアプリ開発
 
 ```bash
-# Tauriアプリ開発モード
+# Tauriアプリ開発モード（普段使いのアプリとは、別のデータで起動する）
 npm run tauri dev
+
+# 普段使いのデータで起動して確かめる
+MUSPICE_REAL_DATA=1 npm run tauri dev
 
 # Tauriアプリビルド
 npm run tauri build
 ```
+
+開発モードは、普段使いのアプリとは別の`identifier`（`com.ban367.muspice.dev`）で起動します。
+
+- アプリのデータ（ライブラリのDB・設定・バックアップ）は`~/Library/Application Support/com.ban367.muspice.dev`、ログは`~/Library/Logs/com.ban367.muspice.dev`に置きます
+- 既定の音楽フォルダは`~/Music/Muspice Dev`です（普段使いは`~/Music/Muspice`）
+- 開発用のデータを作り直したい時は、アプリを終了してから、上の2つのフォルダを消します
 
 ### コード品質
 

@@ -48,6 +48,25 @@ const TEMPLATE_EXAMPLE_COUNT: u32 = 5;
 /// 既定の音楽フォルダの名前（OSの音楽フォルダの中に作る。ADR-083）
 const DEFAULT_MUSIC_FOLDER_NAME: &str = "Muspice";
 
+/// 開発のビルドの、既定の音楽フォルダの名前（ADR-166）
+const DEV_MUSIC_FOLDER_NAME: &str = "Muspice Dev";
+
+/// 開発のビルドの`identifier`の終わり（`tauri.dev.conf.json`が、普段使いの`identifier`に足す）
+const DEV_IDENTIFIER_SUFFIX: &str = ".dev";
+
+/// 既定の音楽フォルダの名前を、アプリの`identifier`から決める
+///
+/// 開発のビルド（`npm run tauri dev`）は、別の`identifier`で起動して、アプリのデータを普段使いと
+/// 分ける。既定の音楽フォルダも分けないと、開発のビルドが、最初の起動で普段使いの音楽フォルダを
+/// 音楽フォルダにして、そのファイルを読み書きする。
+fn default_music_folder_name(identifier: &str) -> &'static str {
+    if identifier.ends_with(DEV_IDENTIFIER_SUFFIX) {
+        DEV_MUSIC_FOLDER_NAME
+    } else {
+        DEFAULT_MUSIC_FOLDER_NAME
+    }
+}
+
 /// 音楽フォルダ（印を付けたライブラリフォルダ）
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -534,9 +553,11 @@ fn system_music_folder(app: &AppHandle) -> Option<PathBuf> {
     app.path().audio_dir().ok().filter(|path| path.is_dir())
 }
 
-/// 既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。OSの音楽フォルダが見つからなければNone）
+/// 既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。開発のビルドでは`Muspice Dev`。OSの音楽
+/// フォルダが見つからなければNone）
 fn default_music_folder(app: &AppHandle) -> Option<PathBuf> {
-    system_music_folder(app).map(|folder| folder.join(DEFAULT_MUSIC_FOLDER_NAME))
+    let name = default_music_folder_name(&app.config().identifier);
+    system_music_folder(app).map(|folder| folder.join(name))
 }
 
 /// 既定の音楽フォルダを作る
@@ -845,6 +866,24 @@ mod tests {
     }
 
     /// 既定の音楽フォルダは、なければ作って音楽フォルダにする（すでにあれば、そのまま使う）
+    /// 開発のビルドは、普段使いとは別の、既定の音楽フォルダを使う
+    #[test]
+    fn test_default_music_folder_name_differs_for_the_dev_identifier() {
+        assert_eq!(default_music_folder_name("com.ban367.muspice"), "Muspice");
+        assert_eq!(
+            default_music_folder_name("com.ban367.muspice.dev"),
+            "Muspice Dev"
+        );
+        // `tauri.dev.conf.json`の`identifier`と、ここでの見分け方が食い違わない
+        let dev_config: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tauri.dev.conf.json"
+        )))
+        .unwrap();
+        let identifier = dev_config["identifier"].as_str().unwrap();
+        assert_eq!(default_music_folder_name(identifier), DEV_MUSIC_FOLDER_NAME);
+    }
+
     #[test]
     fn test_default_folder_is_created_and_set() {
         let dir = TempDir::new();

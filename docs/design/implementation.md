@@ -29,6 +29,7 @@
 
 ```text
 scripts/
+├── tauri.mjs                 # Tauri CLIを呼ぶ（`npm run tauri`）。開発の起動（`dev`）には、開発用の設定を重ねる（ADR-166）
 ├── third-party-licenses.mjs  # 依存ライブラリのライセンスの一覧を作る（Rustは`cargo metadata`、npmはバンドルに入ったモジュールから。受け入れるライセンスの検査も行う。ADR-091）
 ├── spdx/                     # ライセンスの文が入っていない依存を補う、標準のライセンス文
 ├── npm-audit.mjs             # npmの依存の脆弱性の監査（`audit.yml`が実行する。受容済みのアドバイザリを除いて判定する）
@@ -517,6 +518,9 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+- `npm run tauri dev`は、開発用の設定（`src-tauri/tauri.dev.conf.json`）を重ねて起動する（`scripts/tauri.mjs`。ADR-166）。`identifier`が`com.ban367.muspice.dev`になり、アプリのデータ（DB・設定・バックアップ）とログが、普段使いのアプリと別の場所になる。既定の音楽フォルダも`Muspice Dev`になる。普段使いのデータで確かめたい時は、`MUSPICE_REAL_DATA=1 npm run tauri dev`
+  - `tauri.dev.conf.json`に書くのは、`identifier`だけ（ほかの設定は、`tauri.conf.json`のものを使う）。`dev`以外（`build`など）と、`--config`を自分で指定した時は、何も重ねない
+  - 表の定義の版を上げたブランチを起動しても、普段使いのDBは、退避も書き換えもされない（開発用のDBが退避される。ADR-129）
 - `npm run lint:md`は、Markdownをmarkdownlint（markdownlint-cli。ADR-060）で確かめる。設定は`.markdownlint.jsonc`。対象はリポジトリのすべての`.md`（`.github`などドットで始まるフォルダを含む）で、`.gitignore`のものと`src-tauri/target`は除く
 - `vite.config.js`・`eslint.config.js`も、Prettier・ESLintの対象にする（Node.jsで動くため、ESLintではNode.jsのグローバル変数を使える）
 
@@ -633,7 +637,7 @@ Linuxでは、Tauriの依存に加えて、再生エンジンの出力（`cpal`�
 
 ## 版とリリース
 
-- アプリの名前は、`tauri.conf.json`の`productName`（`Muspice`）。macOSのアプリの名前（`Muspice.app`）・Dock・メニューバーの左端・通知の送り主に使われる。実行ファイルの名前はクレートの名前（`muspice`）のままで、アプリのデータ・ログの場所は`identifier`（`com.ban367.muspice`）で決まるため、`productName`を変えても変わらない
+- アプリの名前は、`tauri.conf.json`の`productName`（`Muspice`）。macOSのアプリの名前（`Muspice.app`）・Dock・メニューバーの左端・通知の送り主に使われる。実行ファイルの名前はクレートの名前（`muspice`）のままで、アプリのデータ・ログの場所は`identifier`（`com.ban367.muspice`。開発の起動では`com.ban367.muspice.dev`。ADR-166）で決まるため、`productName`を変えても変わらない
 - **アプリの版は`src-tauri/tauri.conf.json`の`version`だけに書く**（ADR-067）。Tauriはこの値を、バンドルの`Info.plist`（`CFBundleShortVersionString`・`CFBundleVersion`）、実行ファイルに埋め込む`Info.plist`、Windowsの実行ファイルの版の情報、`PackageInfo`（`app.package_info().version`）に使う。版を上げる時は、ここだけを書き換える
   - `src-tauri/Cargo.toml`と`package.json`には`version`を書かない。クレートの版は既定の0.0.0になる（`cargo`の表示も0.0.0）。`package.json`は`private`にして、npmへ公開できないようにしている
   - Rust側で版が要る時は、`env!("CARGO_PKG_VERSION")`（0.0.0）ではなく`app.package_info().version`を使う。フロントは`@tauri-apps/api/app`の`getVersion()`で読む（「Muspiceについて」のダイアログ。capabilityの`core:default`に含まれる`core:app:allow-version`で許可されている）。モックのブラウザでは、`tauri.ts`が`tauri.conf.json`の`version`を返す
