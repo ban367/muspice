@@ -45,7 +45,7 @@
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
   import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
-  import { invalidateLibraryQueries } from '#lib/queries/tracks.js';
+  import { invalidateLibraryQueries } from '#lib/queries/invalidation.js';
   import { applyTracksEdited } from '#lib/queries/trackEditor.js';
   import { createMainQueryClient } from '#lib/queries/shared.js';
   import { restoreTheme } from '#lib/utils/theme.js';
