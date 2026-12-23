@@ -130,6 +130,7 @@
 
 <PlaylistPageShell
   loading={playlistsQuery.isLoading}
+  error={selectedPlaylist ? null : playlistsQuery.error}
   notFound={selectedPlaylist
     ? null
     : { title: m.playlists.notFound, hint: m.playlists.notFoundHint }}

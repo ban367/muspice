@@ -86,6 +86,7 @@
 
 <PlaylistPageShell
   loading={smartPlaylistsQuery.isLoading}
+  error={smartPlaylist ? null : smartPlaylistsQuery.error}
   notFound={smartPlaylist && rules
     ? null
     : { title: m.smartPlaylist.notFound, hint: m.smartPlaylist.notFoundHint }}

@@ -19,8 +19,7 @@
     GlobalShortcutAction
   } from '#lib/types/models.js';
   import { recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
-  import { applyAccentColor, applyTheme } from '#lib/utils/theme.js';
-  import { applyLanguage, m } from '#lib/i18n/i18n.svelte.js';
+  import { m } from '#lib/i18n/i18n.svelte.js';
   // 設定の値の範囲はRust側（settings.rs）の定数をtauri-spectaで共有する
   import { AUTO_BACKUP_KEEP, DEFAULT_ACCENT_COLOR, LIBRARY_SCAN_INTERVALS } from '#lib/bindings.js';
   import LibraryFolderSettings from '#lib/components/LibraryFolderSettings.svelte';
@@ -211,22 +210,7 @@
     pending.hiddenSidebarItems = sidebarItems.filter((candidate) => hidden.includes(candidate));
   }
 
-  // 設定ウィンドウにも保存済みの言語・テーマ・アクセントカラーを反映する
-  $effect(() => {
-    const language = settingsQuery.data?.language;
-    if (language) applyLanguage(language);
-  });
-
-  $effect(() => {
-    if (settingsQuery.data) {
-      applyAccentColor(settingsQuery.data.accentColor);
-    }
-  });
-
-  $effect(() => {
-    const theme = settingsQuery.data?.theme;
-    if (theme) return applyTheme(theme);
-  });
+  // 保存済みの言語・テーマ・アクセントカラーは、レイアウトの`SettingsSync`が反映する
 
   /**
    * 変えた設定を保存し、選んだ音楽フォルダに変える

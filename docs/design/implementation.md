@@ -218,6 +218,9 @@ src-tauri/src/
   - 再生制御（再生エンジンのコマンド・`setCurrentTrack`）はクエリではなく`#lib/stores/playback.svelte`の再生コントローラーが呼ぶ
   - `QueryClient`（メインウィンドウ・設定ウィンドウ・曲の情報の編集画面のウィンドウの3つ）は、クエリ・ミューテーションの既定値に`#lib/queries/shared`の`LOCAL_NETWORK_MODE`（`networkMode: 'always'`）を入れる。呼ぶのはローカルのコマンドだけのため、ネットワークの状態によらず実行する（既定の`online`では、Wi-Fiが切れた時に取得も保存も止まったままになる）
   - メインウィンドウの`QueryClient`は`#lib/queries/shared`の`createMainQueryClient`で作る。表示した時に取り直すのは、無効化されたクエリだけ（`refetchOnMount: refetchInvalidatedOnMount`）。`invalidateQueries`がすぐに取り直すのは表示しているクエリだけのため、表示していない画面の一覧は、次に開いた時に取り直す。無効化していないキャッシュは、`staleTime`を過ぎても取り直さない（ADR-092）。クエリごとに`refetchOnMount`を指定しない
+  - 同じ出来事を、複数のミューテーション・モジュールが扱う時の無効化は、`#lib/queries/invalidation`に「何が変わったか」の関数として置く（ミューテーションごとにキーを手で並べると、食い違う）。今あるのは`invalidateDeviceSelections`（デバイスが同期する対象（プレイリスト・オートプレイリスト）を消した時。DBは外部キーでデバイスの選択からも外すため、デバイスの一覧と見通しを取り直す）。ライブラリが変わった時（`invalidateLibraryQueries`）は、デバイスの一覧と再生履歴も取り直す（ライブラリを置き換えるとプレイリストが消え、曲が消えると履歴の行も消える）
+  - 設定ウィンドウ・曲の情報の編集画面（どちらも別のWebViewで、自分の`QueryClient`を持つ）は、`createSubWindowQueryClient`で作る（失敗した時の繰り返しを、メインウィンドウと同じにする。指定しないと取得を3回繰り返し、失敗のトーストが試行ごとに出る。ADR-157）
+  - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。曲の情報の編集画面は、イベントを受け取る権限を持たないため、`live={false}`にして、開いた時の設定だけを反映する
   - 複数のクエリの状態（読み込み中・エラー）を合わせる時は、`#lib/queries/shared`の`combineQueryStates`を使う。TanStack Queryは、読んだことのあるプロパティが変わった時だけ通知するため、`a.isLoading || b.isLoading`のような短絡評価では、読まなかった側が先に終わった時の通知を取りこぼす（読み込み中の表示のまま止まる）
 - アルバムアートは`#lib/utils/albumArt`の`albumArtUrl(trackId)`をそのまま`<img>`（`AlbumArt`コンポーネント）に渡す。画像データをフロントエンドで取得・保持しない。アートがない場合は読み込みエラーになり、`AlbumArt`がプレースホルダーを表示する
   - `albumArtUrl`は、アプリで画像を書き換えた曲の版（`#lib/stores/albumArt.svelte`）を読んでURLに付ける。版の変更に追随させるため、テンプレートか`$derived`の中で呼ぶ（値を変数に取っておくと、書き換えた後も古い画像のままになる）
@@ -235,6 +238,9 @@ src-tauri/src/
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
 - ライブラリのビュー（最近追加した曲・フォルダ別・年代別）の集計は、`#lib/utils/libraryViews`の純粋な関数で行う（ADR-041）。フォルダ別・年代別は、左に木の形の一覧（`TreeBrowser`）、右に曲の一覧を出す`TreeBrowsePage`を使う（木の項目は`TreeNode`。画面は、全曲の一覧から木と、選んだ項目の曲を計算して渡す）。サイドバーに項目を足す時は、Rustの`SidebarItem`・設定画面の`sidebarItems`・`m.sidebar`にも足す（設定で隠せるようにするため）
 - 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかだけをlocalStorageに保存する）
+- 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）
+  - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
+  - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
 - 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）
@@ -312,7 +318,7 @@ src-tauri/src/
 - `m`は読むたびに今の言語のメッセージを返す。テンプレート・`$derived`・イベント処理の中で読む。スクリプトの初期化時に文字列として取り出すと、言語を切り替えても変わらない（選択肢は値の配列にして、ラベルをテンプレートで`m`から読む。propsの既定値に文言を書かず、テンプレートで`??`で補う）
   - 項目の名前は、項目のIDから表示名への対応表をコンポーネントに作らず、`m.fields[id]`をテンプレートで読む（曲の一覧の列は`#lib/utils/trackColumns`の`trackColumnLabel`）。イコライザのビルトインのプリセットの名前も、表示の言語に合わせる（`m.equalizer.presets`）
 - 日付・数値の書式は`i18n.locale`（例: `ja-JP`）を使う（`#lib/utils/format`）
-- 言語は設定の`language`。メインウィンドウは`SettingsSync`、設定ウィンドウは設定画面が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
+- 言語は設定の`language`。どのウィンドウも、レイアウトの`SettingsSync`が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
 - エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）。ただし、利用者が画面で直せる理由は、英語でも理由の文を出す（`m.errors.byReason`。Rustの`error::reason`に置いた文で、bindingsの`TRANSLATABLE_ERRORS`（キー → 日本語の文）から、メッセージの書き出しで見分ける。ADR-151）
 - 言葉をそろえる（日本語）: 途中でやめる操作は「中止」（「中断」「止める」と書かない。取り込み・再スキャン・整理・同期・変換・音量の解析・曲の解析）。楽曲は「曲」（「トラック」は、タグの項目の「トラック番号」「トラックの総数」と、音量の正規化の方式の名前にだけ使う）。プレイリストに入れた・外した通知には、プレイリストの名前を入れる
 - Rust側の文言はメニューバーと設定ウィンドウのタイトルだけ（`menu.rs`）。言語を変えて保存すると`save_settings`が作り直す

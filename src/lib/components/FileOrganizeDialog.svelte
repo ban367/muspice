@@ -10,6 +10,8 @@
   ゴミ箱へ移す。整理している間は、進み具合を出し、中止できる。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
+  import { progressPercent } from '#lib/utils/progress.js';
   import { onDestroy } from 'svelte';
   import { events } from '#lib/bindings.js';
   import type {
@@ -143,9 +145,7 @@
   const canApply = $derived(
     !isApplying && !isPlanning && summary.moves.length > 0 && collectBlocker === null
   );
-  const percent = $derived(
-    progress && progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
-  );
+  const percent = $derived(progress ? progressPercent(progress.current, progress.total) : 0);
 
   async function handleApply() {
     applyError = null;
@@ -332,16 +332,7 @@
   <!-- 進み具合（一覧より上に出し、整理している間も見えるようにする） -->
   {#if isApplying}
     <div class="progress" role="status">
-      <div
-        class="bar"
-        role="progressbar"
-        aria-label={m.fileOrganize.applying}
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent}
-      >
-        <div class="bar-fill" style="width: {percent}%"></div>
-      </div>
+      <ProgressBar {percent} label={m.fileOrganize.applying} />
       <p class="hint mt-2">
         {#if isCancelling}
           {m.fileOrganize.cancelling}
@@ -531,13 +522,5 @@
 
   .progress {
     @apply mt-4;
-  }
-
-  .bar {
-    @apply h-1.5 rounded-full bg-surface-active overflow-hidden;
-  }
-
-  .bar-fill {
-    @apply h-full bg-primary transition-all duration-200;
   }
 </style>

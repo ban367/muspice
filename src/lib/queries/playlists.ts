@@ -7,6 +7,7 @@ import {
 import { commands } from '#lib/bindings.js';
 import type { Playlist, PlaylistFolder, PlaylistTrack } from '#lib/types/models.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
+import { invalidateDeviceSelections } from './invalidation.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
@@ -464,6 +465,11 @@ export function useDeletePlaylistMutation() {
       forgetTrackListView(playlistSortViewId(playlistId));
       queryClient.removeQueries({ queryKey: queryKeys.tracks.playlist(playlistId) });
       showSuccess(m.notices.playlistDeleted);
+    },
+    onSettled: () => {
+      invalidatePlaylistQueries(queryClient, null);
+      // デバイスが同期するプレイリストから外れる（オートプレイリストの削除と同じ）
+      invalidateDeviceSelections(queryClient);
     }
   }));
 }

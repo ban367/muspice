@@ -5,6 +5,8 @@
   終わらなければ、次の起動で続きから再開する。操作はすぐに反映する（「適用」の対象外）。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
+  import { progressPercent } from '#lib/utils/progress.js';
   import { onMount } from 'svelte';
   import { musicAnalysis } from '#lib/stores/musicAnalysis.svelte.js';
   import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
@@ -15,9 +17,7 @@
   const status = $derived(musicAnalysis.status);
   /** 解析を終えた曲（解析できなかった曲を含む）の割合 */
   const percent = $derived(
-    status && status.total > 0
-      ? Math.round(((status.analyzed + status.failed) / status.total) * 100)
-      : 0
+    status ? progressPercent(status.analyzed + status.failed, status.total) : 0
   );
 
   async function handleDelete() {
@@ -44,16 +44,7 @@
       {/if}
     </p>
     {#if status.running}
-      <div
-        class="bar"
-        role="progressbar"
-        aria-label={m.musicAnalysis.title}
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent}
-      >
-        <div class="bar-fill" style="width: {percent}%"></div>
-      </div>
+      <ProgressBar {percent} label={m.musicAnalysis.title} class="mt-3" />
       <p class="setting-description">
         {musicAnalysis.isStopping ? m.musicAnalysis.stopping : m.musicAnalysis.running}
       </p>
@@ -114,14 +105,6 @@
 
   .note {
     @apply ml-2 text-text-muted;
-  }
-
-  .bar {
-    @apply mt-3 h-1.5 rounded-full bg-surface-active overflow-hidden;
-  }
-
-  .bar-fill {
-    @apply h-full bg-primary transition-[width] duration-300;
   }
 
   .actions {

@@ -10,6 +10,8 @@ export { default as DiscardConfirm } from './DiscardConfirm.svelte';
 export { default as Modal } from './Modal.svelte';
 export { default as PlaylistSubmenu } from './PlaylistSubmenu.svelte';
 export { default as Popover } from './Popover.svelte';
+export { default as ProgressBar } from './ProgressBar.svelte';
+export { default as QueryState } from './QueryState.svelte';
 export { default as QueueMenuItems } from './QueueMenuItems.svelte';
 export { default as TabPanel } from './TabPanel.svelte';
 export { default as Tabs } from './Tabs.svelte';

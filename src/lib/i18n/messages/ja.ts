@@ -30,6 +30,8 @@ export const ja = {
     saving: '保存中...',
     apply: '適用',
     loading: '読み込み中...',
+    /** 取得に失敗した時の見出し（下に、理由を出す） */
+    loadFailed: '読み込めませんでした',
     errorOccurred: 'エラーが発生しました',
     unknownError: '不明なエラー',
     unknownArtist: '不明なアーティスト',

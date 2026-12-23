@@ -7,10 +7,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
+  import QueryState from './ui/QueryState.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
     loading: boolean;
+    /** 一覧の取得の失敗（失敗していなければ、null・undefined。「見つかりません」と取り違えない） */
+    error?: unknown;
     /** 見つからない時に出す文（見つかった時はnull） */
     notFound: { title: string; hint: string } | null;
     /** 見出し（`PlaylistPageHeader`） */
@@ -19,24 +22,24 @@
     children: Snippet;
   }
 
-  let { loading, notFound, header, children }: Props = $props();
+  let { loading, error = null, notFound, header, children }: Props = $props();
 </script>
 
 <div class="playlist-detail-page">
-  {#if loading}
-    <div class="loading">{m.common.loading}</div>
-  {:else if notFound}
-    <div class="no-selection">
-      <h2>{notFound.title}</h2>
-      <p>{notFound.hint}</p>
-      <a href={resolve('playlists')} class="back-link">{m.playlists.backToList}</a>
-    </div>
-  {:else}
-    {@render header()}
-    <div class="track-list">
-      {@render children()}
-    </div>
-  {/if}
+  <QueryState {loading} {error}>
+    {#if notFound}
+      <div class="no-selection">
+        <h2>{notFound.title}</h2>
+        <p>{notFound.hint}</p>
+        <a href={resolve('playlists')} class="back-link">{m.playlists.backToList}</a>
+      </div>
+    {:else}
+      {@render header()}
+      <div class="track-list">
+        {@render children()}
+      </div>
+    {/if}
+  </QueryState>
 </div>
 
 <style>
@@ -46,8 +49,7 @@
     @apply h-full flex flex-col;
   }
 
-  .no-selection,
-  .loading {
+  .no-selection {
     @apply flex-1 flex flex-col items-center justify-center text-text-muted text-center p-8;
   }
 

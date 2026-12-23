@@ -28,6 +28,7 @@
   import { AAC_BITRATES_KBPS, DEFAULT_DEVICE_TEMPLATE, DEVICE_MUSIC_DIR } from '#lib/bindings.js';
   import { deviceConfigOf } from '#lib/utils/devices.js';
   import { formatDateTime, formatFileSize } from '#lib/utils/format.js';
+  import { QueryState } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // URLからデバイスIDを取得
@@ -123,290 +124,296 @@
 </script>
 
 <div class="device-page">
-  {#if devicesQuery.isPending}
-    <div class="centered">{m.common.loading}</div>
-  {:else if !device}
-    <div class="centered">
-      <h2>{m.devices.notFound}</h2>
-      <p>{m.devices.notFoundHint}</p>
-    </div>
-  {:else}
-    <div class="device-header">
-      <div class="device-info">
-        <div class="device-icon" class:connected={device.connected}>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="w-10 h-10"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"
-            />
-            <path stroke-linecap="round" d="M9.5 6.5v3M12 6.5v3M14.5 8.5v1" />
-          </svg>
-        </div>
-        <div class="device-details">
-          <h1 class="device-name">{device.name}</h1>
-          <p class="device-meta">
-            <span class="connection" class:connected={device.connected}>
-              {device.connected ? m.devices.connected : m.devices.disconnected}
-            </span>
-            {#if device.freeBytes !== null && device.totalBytes !== null}
-              <span>
-                {m.devices.freeSpace(
-                  formatFileSize(device.freeBytes),
-                  formatFileSize(device.totalBytes)
-                )}
-              </span>
-            {/if}
-            <span>
-              {device.lastSyncedAt
-                ? m.devices.lastSynced(formatDateTime(device.lastSyncedAt))
-                : m.devices.neverSynced}
-            </span>
-          </p>
-        </div>
+  <!-- 取得に失敗した時は、「見つかりません」ではなく、失敗を出す（数秒おきの取り直しの失敗で、前の内容が
+       ある時は、そのまま出す） -->
+  <QueryState loading={devicesQuery.isPending} error={device ? null : devicesQuery.error}>
+    {#if !device}
+      <div class="centered">
+        <h2>{m.devices.notFound}</h2>
+        <p>{m.devices.notFoundHint}</p>
       </div>
-      <div class="device-actions">
-        <button
-          type="button"
-          class="btn-sync"
-          onclick={openSyncDialog}
-          disabled={!device.connected || !hasSource}
-          title={device.connected && !hasSource ? m.devices.noSource : undefined}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="w-5 h-5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M4 4v5h5M20 20v-5h-5M5.5 15a7 7 0 0011.9 2.5L20 15M4 9l2.6-2.5A7 7 0 0118.5 9"
-            />
-          </svg>
-          {m.devices.sync}
-        </button>
-      </div>
-    </div>
-
-    {#if !device.connected}
-      <p class="message-info disconnected-hint">{m.devices.disconnectedHint}</p>
-    {/if}
-
-    <section class="source-section">
-      <h2 id="device-source-title" class="source-title">{m.devices.sourceTitle}</h2>
-      <!-- 選んだ内容の曲数とサイズ（コピー済みの曲・歌詞と画像を含めない、ライブラリでの合計） -->
-      <p class="hint source-hint">
-        {#if selectionQuery.data && hasSource}
-          {m.devices.selectionSummary(
-            selectionQuery.data.trackCount,
-            formatFileSize(selectionQuery.data.totalBytes)
-          )}
-          {#if device.totalBytes !== null && selectionQuery.data.totalBytes > device.totalBytes}
-            <span class="text-warning">
-              · {m.devices.selectionTooLarge(formatFileSize(device.totalBytes))}
-            </span>
-          {/if}
-        {:else}
-          &nbsp;
-        {/if}
-      </p>
-
-      <!-- 全曲か、選んだプレイリストかのどちらか一方で同期する（ADR-135） -->
-      <div class="source-choice" role="radiogroup" aria-labelledby="device-source-title">
-        <label class="option source-option">
-          <input
-            type="radio"
-            name="device-source"
-            class="option-checkbox mt-0.5"
-            checked={device.syncAll}
-            onchange={() => updateConfig(device, { syncAll: true })}
-          />
-          <span>
-            <span class="block">{m.devices.syncAll}</span>
-            <span class="hint block font-normal">{m.devices.syncAllHint}</span>
-          </span>
-        </label>
-        <label class="option source-option">
-          <input
-            type="radio"
-            name="device-source"
-            class="option-checkbox mt-0.5"
-            checked={!device.syncAll}
-            onchange={() => updateConfig(device, { syncAll: false })}
-          />
-          {m.devices.syncPlaylists}
-        </label>
-      </div>
-
-      <!-- 選ぶプレイリストは、「選んだプレイリスト」の時だけ出す -->
-      {#if device.syncAll}
-        <!-- 全曲の時は、すべてのプレイリストを書き出すため、選ぶものはない -->
-      {:else if playlistsQuery.isPending || smartPlaylistsQuery.isPending}
-        <p class="hint playlist-choice">{m.common.loading}</p>
-      {:else if playlists.length === 0 && smartPlaylists.length === 0}
-        <p class="hint playlist-choice">{m.devices.noPlaylists}</p>
-      {:else}
-        <ul class="playlist-list playlist-choice" aria-label={m.devices.syncPlaylists}>
-          {#each smartPlaylists as smartPlaylist (smartPlaylist.id)}
-            <li>
-              <label class="option playlist-option">
-                <input
-                  type="checkbox"
-                  class="option-checkbox"
-                  checked={device.smartPlaylistIds.includes(smartPlaylist.id)}
-                  onchange={(e) =>
-                    toggleSmartPlaylist(device, smartPlaylist.id, e.currentTarget.checked)}
-                />
-                <span class="flex-1 truncate">{smartPlaylist.name}</span>
-                <span class="hint shrink-0">{m.smartPlaylist.badge}</span>
-              </label>
-            </li>
-          {/each}
-          {#each playlists as playlist (playlist.id)}
-            <li>
-              <label class="option playlist-option">
-                <input
-                  type="checkbox"
-                  class="option-checkbox"
-                  checked={device.playlistIds.includes(playlist.id)}
-                  onchange={(e) => togglePlaylist(device, playlist.id, e.currentTarget.checked)}
-                />
-                <span class="flex-1 truncate">{playlist.name}</span>
-                <span class="hint shrink-0">{m.common.trackCount(playlist.tracks.length)}</span>
-              </label>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      <label class="option remove-option">
-        <input
-          type="checkbox"
-          class="option-checkbox"
-          checked={device.removeUnselected}
-          onchange={(e) => updateConfig(device, { removeUnselected: e.currentTarget.checked })}
-        />
-        {m.devices.removeUnselected}
-      </label>
-      <!-- 利用者が置いたファイルを消さないことは、項目名から分からないため添える -->
-      <p class="hint option-hint">{m.devices.removeUnselectedHint}</p>
-
-      <label class="option remove-option">
-        <input
-          type="checkbox"
-          class="option-checkbox"
-          checked={device.copyExtras}
-          onchange={(e) => updateConfig(device, { copyExtras: e.currentTarget.checked })}
-        />
-        {m.devices.copyExtras}
-      </label>
-
-      <!-- 書き出すプレイリストの形式（中身は同じで、拡張子だけが違う。ADR-138） -->
-      <div class="option select-option">
-        <label for="device-playlist-format">{m.devices.playlistFormat}</label>
-        <select
-          id="device-playlist-format"
-          class="form-input option-select"
-          value={device.playlistFormat}
-          onchange={(e) =>
-            updateConfig(device, {
-              playlistFormat: e.currentTarget.value as PlaylistFormat
-            })}
-        >
-          {#each playlistFormats as format (format)}
-            <option value={format}>{m.devices.playlistFormats[format]}</option>
-          {/each}
-        </select>
-      </div>
-
-      <!-- 転送する時の変換（変換できる環境だけ。ADR-118） -->
-      {#if canTranscode}
-        <div class="option select-option">
-          <label for="device-transcode">{m.devices.transcode}</label>
-          <select
-            id="device-transcode"
-            class="form-input option-select"
-            value={device.transcode.mode}
-            onchange={(e) =>
-              updateConfig(device, {
-                transcode: {
-                  ...device.transcode,
-                  mode: e.currentTarget.value as TranscodeMode
-                }
-              })}
-          >
-            {#each transcodeModes as mode (mode)}
-              <option value={mode}>{m.devices.transcodeModes[mode]}</option>
-            {/each}
-          </select>
-          {#if device.transcode.mode !== 'off'}
-            <select
-              class="form-input option-select"
-              aria-label={m.devices.transcodeBitrate}
-              value={String(device.transcode.bitrateKbps)}
-              onchange={(e) =>
-                updateConfig(device, {
-                  transcode: { ...device.transcode, bitrateKbps: Number(e.currentTarget.value) }
-                })}
+    {:else}
+      <div class="device-header">
+        <div class="device-info">
+          <div class="device-icon" class:connected={device.connected}>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="w-10 h-10"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="1.5"
             >
-              {#each AAC_BITRATES_KBPS as bitrate (bitrate)}
-                <option value={String(bitrate)}>{bitrate} kbps</option>
-              {/each}
-            </select>
-          {/if}
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"
+              />
+              <path stroke-linecap="round" d="M9.5 6.5v3M12 6.5v3M14.5 8.5v1" />
+            </svg>
+          </div>
+          <div class="device-details">
+            <h1 class="device-name">{device.name}</h1>
+            <p class="device-meta">
+              <span class="connection" class:connected={device.connected}>
+                {device.connected ? m.devices.connected : m.devices.disconnected}
+              </span>
+              {#if device.freeBytes !== null && device.totalBytes !== null}
+                <span>
+                  {m.devices.freeSpace(
+                    formatFileSize(device.freeBytes),
+                    formatFileSize(device.totalBytes)
+                  )}
+                </span>
+              {/if}
+              <span>
+                {device.lastSyncedAt
+                  ? m.devices.lastSynced(formatDateTime(device.lastSyncedAt))
+                  : m.devices.neverSynced}
+              </span>
+            </p>
+          </div>
         </div>
-      {/if}
-
-      <!-- デバイス上の配置の書式（例は、最近追加したアルバムの曲を、デバイスのフォルダからの場所で出す。
-           曲は必ずMusicフォルダの中に置く。ADR-111・ADR-135） -->
-      <h3 class="group-title layout-title">{m.devices.layoutTitle}</h3>
-      <!-- 転送先のフォルダ（マウント先が変わった時・カードを初期化した時に選び直す。ダイアログはRust側が開く） -->
-      <div class="destination">
-        <span class="destination-label">{m.devices.destination}</span>
-        <p class="destination-hint">{m.devices.destinationHint}</p>
-        <div class="destination-row">
-          <span class="destination-path" title={device.path}>{device.path}</span>
+        <div class="device-actions">
           <button
             type="button"
-            class="btn-secondary text-sm shrink-0"
-            onclick={() => handleRelink(device)}
-            disabled={relinkMutation.isPending}
+            class="btn-sync"
+            onclick={openSyncDialog}
+            disabled={!device.connected || !hasSource}
+            title={device.connected && !hasSource ? m.devices.noSource : undefined}
           >
-            {m.devices.relink}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="w-5 h-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M4 4v5h5M20 20v-5h-5M5.5 15a7 7 0 0011.9 2.5L20 15M4 9l2.6-2.5A7 7 0 0118.5 9"
+              />
+            </svg>
+            {m.devices.sync}
           </button>
         </div>
       </div>
-      <MusicFolderTemplateSetting
-        bind:template={draftTemplate}
-        id="device-template"
-        label={m.devices.layoutTemplate}
-        hint={m.devices.layoutTemplateHint}
-        defaultTemplate={DEFAULT_DEVICE_TEMPLATE}
-        examplePrefix={`${DEVICE_MUSIC_DIR}/`}
-      />
-      <button
-        type="button"
-        class="btn-primary text-sm"
-        onclick={() => applyTemplate(device)}
-        disabled={!isTemplateChanged || updateMutation.isPending}
-      >
-        {m.devices.applyLayout}
-      </button>
-    </section>
 
-    <DeviceSyncDialog open={isSyncDialogOpen} {device} onClose={() => (isSyncDialogOpen = false)} />
-  {/if}
+      {#if !device.connected}
+        <p class="message-info disconnected-hint">{m.devices.disconnectedHint}</p>
+      {/if}
+
+      <section class="source-section">
+        <h2 id="device-source-title" class="source-title">{m.devices.sourceTitle}</h2>
+        <!-- 選んだ内容の曲数とサイズ（コピー済みの曲・歌詞と画像を含めない、ライブラリでの合計） -->
+        <p class="hint source-hint">
+          {#if selectionQuery.data && hasSource}
+            {m.devices.selectionSummary(
+              selectionQuery.data.trackCount,
+              formatFileSize(selectionQuery.data.totalBytes)
+            )}
+            {#if device.totalBytes !== null && selectionQuery.data.totalBytes > device.totalBytes}
+              <span class="text-warning">
+                · {m.devices.selectionTooLarge(formatFileSize(device.totalBytes))}
+              </span>
+            {/if}
+          {:else}
+            &nbsp;
+          {/if}
+        </p>
+
+        <!-- 全曲か、選んだプレイリストかのどちらか一方で同期する（ADR-135） -->
+        <div class="source-choice" role="radiogroup" aria-labelledby="device-source-title">
+          <label class="option source-option">
+            <input
+              type="radio"
+              name="device-source"
+              class="option-checkbox mt-0.5"
+              checked={device.syncAll}
+              onchange={() => updateConfig(device, { syncAll: true })}
+            />
+            <span>
+              <span class="block">{m.devices.syncAll}</span>
+              <span class="hint block font-normal">{m.devices.syncAllHint}</span>
+            </span>
+          </label>
+          <label class="option source-option">
+            <input
+              type="radio"
+              name="device-source"
+              class="option-checkbox mt-0.5"
+              checked={!device.syncAll}
+              onchange={() => updateConfig(device, { syncAll: false })}
+            />
+            {m.devices.syncPlaylists}
+          </label>
+        </div>
+
+        <!-- 選ぶプレイリストは、「選んだプレイリスト」の時だけ出す -->
+        {#if device.syncAll}
+          <!-- 全曲の時は、すべてのプレイリストを書き出すため、選ぶものはない -->
+        {:else if playlistsQuery.isPending || smartPlaylistsQuery.isPending}
+          <p class="hint playlist-choice">{m.common.loading}</p>
+        {:else if playlists.length === 0 && smartPlaylists.length === 0}
+          <p class="hint playlist-choice">{m.devices.noPlaylists}</p>
+        {:else}
+          <ul class="playlist-list playlist-choice" aria-label={m.devices.syncPlaylists}>
+            {#each smartPlaylists as smartPlaylist (smartPlaylist.id)}
+              <li>
+                <label class="option playlist-option">
+                  <input
+                    type="checkbox"
+                    class="option-checkbox"
+                    checked={device.smartPlaylistIds.includes(smartPlaylist.id)}
+                    onchange={(e) =>
+                      toggleSmartPlaylist(device, smartPlaylist.id, e.currentTarget.checked)}
+                  />
+                  <span class="flex-1 truncate">{smartPlaylist.name}</span>
+                  <span class="hint shrink-0">{m.smartPlaylist.badge}</span>
+                </label>
+              </li>
+            {/each}
+            {#each playlists as playlist (playlist.id)}
+              <li>
+                <label class="option playlist-option">
+                  <input
+                    type="checkbox"
+                    class="option-checkbox"
+                    checked={device.playlistIds.includes(playlist.id)}
+                    onchange={(e) => togglePlaylist(device, playlist.id, e.currentTarget.checked)}
+                  />
+                  <span class="flex-1 truncate">{playlist.name}</span>
+                  <span class="hint shrink-0">{m.common.trackCount(playlist.tracks.length)}</span>
+                </label>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        <label class="option remove-option">
+          <input
+            type="checkbox"
+            class="option-checkbox"
+            checked={device.removeUnselected}
+            onchange={(e) => updateConfig(device, { removeUnselected: e.currentTarget.checked })}
+          />
+          {m.devices.removeUnselected}
+        </label>
+        <!-- 利用者が置いたファイルを消さないことは、項目名から分からないため添える -->
+        <p class="hint option-hint">{m.devices.removeUnselectedHint}</p>
+
+        <label class="option remove-option">
+          <input
+            type="checkbox"
+            class="option-checkbox"
+            checked={device.copyExtras}
+            onchange={(e) => updateConfig(device, { copyExtras: e.currentTarget.checked })}
+          />
+          {m.devices.copyExtras}
+        </label>
+
+        <!-- 書き出すプレイリストの形式（中身は同じで、拡張子だけが違う。ADR-138） -->
+        <div class="option select-option">
+          <label for="device-playlist-format">{m.devices.playlistFormat}</label>
+          <select
+            id="device-playlist-format"
+            class="form-input option-select"
+            value={device.playlistFormat}
+            onchange={(e) =>
+              updateConfig(device, {
+                playlistFormat: e.currentTarget.value as PlaylistFormat
+              })}
+          >
+            {#each playlistFormats as format (format)}
+              <option value={format}>{m.devices.playlistFormats[format]}</option>
+            {/each}
+          </select>
+        </div>
+
+        <!-- 転送する時の変換（変換できる環境だけ。ADR-118） -->
+        {#if canTranscode}
+          <div class="option select-option">
+            <label for="device-transcode">{m.devices.transcode}</label>
+            <select
+              id="device-transcode"
+              class="form-input option-select"
+              value={device.transcode.mode}
+              onchange={(e) =>
+                updateConfig(device, {
+                  transcode: {
+                    ...device.transcode,
+                    mode: e.currentTarget.value as TranscodeMode
+                  }
+                })}
+            >
+              {#each transcodeModes as mode (mode)}
+                <option value={mode}>{m.devices.transcodeModes[mode]}</option>
+              {/each}
+            </select>
+            {#if device.transcode.mode !== 'off'}
+              <select
+                class="form-input option-select"
+                aria-label={m.devices.transcodeBitrate}
+                value={String(device.transcode.bitrateKbps)}
+                onchange={(e) =>
+                  updateConfig(device, {
+                    transcode: { ...device.transcode, bitrateKbps: Number(e.currentTarget.value) }
+                  })}
+              >
+                {#each AAC_BITRATES_KBPS as bitrate (bitrate)}
+                  <option value={String(bitrate)}>{bitrate} kbps</option>
+                {/each}
+              </select>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- デバイス上の配置の書式（例は、最近追加したアルバムの曲を、デバイスのフォルダからの場所で出す。
+           曲は必ずMusicフォルダの中に置く。ADR-111・ADR-135） -->
+        <h3 class="group-title layout-title">{m.devices.layoutTitle}</h3>
+        <!-- 転送先のフォルダ（マウント先が変わった時・カードを初期化した時に選び直す。ダイアログはRust側が開く） -->
+        <div class="destination">
+          <span class="destination-label">{m.devices.destination}</span>
+          <p class="destination-hint">{m.devices.destinationHint}</p>
+          <div class="destination-row">
+            <span class="destination-path" title={device.path}>{device.path}</span>
+            <button
+              type="button"
+              class="btn-secondary text-sm shrink-0"
+              onclick={() => handleRelink(device)}
+              disabled={relinkMutation.isPending}
+            >
+              {m.devices.relink}
+            </button>
+          </div>
+        </div>
+        <MusicFolderTemplateSetting
+          bind:template={draftTemplate}
+          id="device-template"
+          label={m.devices.layoutTemplate}
+          hint={m.devices.layoutTemplateHint}
+          defaultTemplate={DEFAULT_DEVICE_TEMPLATE}
+          examplePrefix={`${DEVICE_MUSIC_DIR}/`}
+        />
+        <button
+          type="button"
+          class="btn-primary text-sm"
+          onclick={() => applyTemplate(device)}
+          disabled={!isTemplateChanged || updateMutation.isPending}
+        >
+          {m.devices.applyLayout}
+        </button>
+      </section>
+
+      <DeviceSyncDialog
+        open={isSyncDialogOpen}
+        {device}
+        onClose={() => (isSyncDialogOpen = false)}
+      />
+    {/if}
+  </QueryState>
 </div>
 
 <style>
