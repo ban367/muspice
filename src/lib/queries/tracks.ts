@@ -69,6 +69,11 @@ export function invalidateLibraryQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
   void queryClient.invalidateQueries({ queryKey: queryKeys.libraryFolders });
   void queryClient.invalidateQueries({ queryKey: queryKeys.musicFolder });
+  // ライブラリを置き換えると、プレイリストがすべて消え、デバイスが同期する対象からも外れる（ADR-086）。
+  // 曲が消えると、再生履歴の行も消える（オートプレイリストの一覧は、ライブラリが変わっても変わらない。
+  // その曲は、上の`tracks.all`で取り直す）
+  void queryClient.invalidateQueries({ queryKey: queryKeys.syncDevices });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
 }
 
 // ========== 読み取りクエリ ==========

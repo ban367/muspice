@@ -218,6 +218,7 @@ src-tauri/src/
   - 再生制御（再生エンジンのコマンド・`setCurrentTrack`）はクエリではなく`#lib/stores/playback.svelte`の再生コントローラーが呼ぶ
   - `QueryClient`（メインウィンドウ・設定ウィンドウ・曲の情報の編集画面のウィンドウの3つ）は、クエリ・ミューテーションの既定値に`#lib/queries/shared`の`LOCAL_NETWORK_MODE`（`networkMode: 'always'`）を入れる。呼ぶのはローカルのコマンドだけのため、ネットワークの状態によらず実行する（既定の`online`では、Wi-Fiが切れた時に取得も保存も止まったままになる）
   - メインウィンドウの`QueryClient`は`#lib/queries/shared`の`createMainQueryClient`で作る。表示した時に取り直すのは、無効化されたクエリだけ（`refetchOnMount: refetchInvalidatedOnMount`）。`invalidateQueries`がすぐに取り直すのは表示しているクエリだけのため、表示していない画面の一覧は、次に開いた時に取り直す。無効化していないキャッシュは、`staleTime`を過ぎても取り直さない（ADR-092）。クエリごとに`refetchOnMount`を指定しない
+  - 同じ出来事を、複数のミューテーション・モジュールが扱う時の無効化は、`#lib/queries/invalidation`に「何が変わったか」の関数として置く（ミューテーションごとにキーを手で並べると、食い違う）。今あるのは`invalidateDeviceSelections`（デバイスが同期する対象（プレイリスト・オートプレイリスト）を消した時。DBは外部キーでデバイスの選択からも外すため、デバイスの一覧と見通しを取り直す）。ライブラリが変わった時（`invalidateLibraryQueries`）は、デバイスの一覧と再生履歴も取り直す（ライブラリを置き換えるとプレイリストが消え、曲が消えると履歴の行も消える）
   - 設定ウィンドウ・曲の情報の編集画面（どちらも別のWebViewで、自分の`QueryClient`を持つ）は、`createSubWindowQueryClient`で作る（失敗した時の繰り返しを、メインウィンドウと同じにする。指定しないと取得を3回繰り返し、失敗のトーストが試行ごとに出る。ADR-157）
   - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。曲の情報の編集画面は、イベントを受け取る権限を持たないため、`live={false}`にして、開いた時の設定だけを反映する
   - 複数のクエリの状態（読み込み中・エラー）を合わせる時は、`#lib/queries/shared`の`combineQueryStates`を使う。TanStack Queryは、読んだことのあるプロパティが変わった時だけ通知するため、`a.isLoading || b.isLoading`のような短絡評価では、読まなかった側が先に終わった時の通知を取りこぼす（読み込み中の表示のまま止まる）
