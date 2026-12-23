@@ -19,7 +19,7 @@
 //! 音楽フォルダにし（`ensure_music_folder`）、音楽フォルダのライブラリフォルダは削除できない（ADR-139）。
 
 use super::import::{FolderRegistration, ScannedImportFolder, import_scanned_folder};
-use super::library_folders::notify_library_changed;
+use super::notify_library_changed;
 use super::{pick_folder, run_blocking};
 use crate::backup::{BackupKind, BackupMeta, backups_dir, create_backup_in, settings_json};
 use crate::error::{AppError, AppResult};

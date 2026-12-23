@@ -443,6 +443,7 @@ src-tauri/src/
   - 処理を別のスレッドで行う時は、始めた側が`hand_over()`でガードを手放し、スレッドの中で`take_over()`して、処理を`catch_unwind`で包む（`music_analysis::run_job`が手本）
   - 中止は、`request_cancel()`（実行中の時だけ、印を付ける）と、処理の区切りで確かめる`cancel_flag()`・`is_cancel_requested()`
 - ファイルを書く時は、書きかけを残さない（`atomic_file`。ADR-158）。利用者が選んだ場所への書き出し（M3U・ライブラリのXMLとCSV）は`write_exported_file`（一時ファイルの名前にUUIDを入れ、利用者のファイルと重ならないようにする）、アプリのデータ（設定・再生状態・ミニプレーヤーの記録・デバイスの管理ファイル）は、決まった名前の一時ファイルで`replace_file`（異常終了で残っても、次の書き込みで消える）。`std::fs::write`で直に書かない（音楽ファイルへの書き込みは、`metadata::write_atomically`。ADR-074）
+- ライブラリを変えた後の後始末は、決まった関数を呼ぶ（ADR-158）: ほかのウィンドウへの通知は`commands::notify_library_changed(app)`（`LibraryChanged`を直に送らない）、アルバムアートのキャッシュは`AppState::clear_album_art_cache()`（ファイル・フォルダの画像が変わりうる操作の後）か`invalidate_album_art(&ids)`（書き換えた曲だけが分かる時）。曲のIDが同じままファイルが変わる操作（結び付け直し・形式の変換の置き換え）でも、キャッシュを消す
 - DBアクセスはコマンド層で `AppState::with_db` を経由し、ロック取得エラーの処理を一元化する
   - 複数の書き込みを1つのトランザクションにまとめる時は、`AppState::with_transaction`を使う（クロージャが成功したらコミットし、失敗したら何も書き換えない。開始・コミットを自分で書かない）
   - SQLの失敗は、`error::db_error("操作の名前")`で`DATABASE`のエラーにする（`.map_err(db_error("曲の取得"))`。メッセージは「{操作}に失敗しました: {SQLiteのエラー}」）。見つからない時を区別する問い合わせは、`optional()`で`Option`にしてから、`NOT_FOUND`にする

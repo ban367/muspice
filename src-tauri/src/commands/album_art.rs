@@ -347,9 +347,7 @@ fn write_album_art(
 
         // 2. 書き換えたトラックの画像を読み直させる（記録に失敗しても、古い画像を出さない）
         let written_ids: Vec<String> = written.iter().map(|(id, _, _)| id.clone()).collect();
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.invalidate(&written_ids);
-        }
+        state.invalidate_album_art(&written_ids);
 
         // 3. ロック内: ファイルのサイズ・更新日時をまとめて記録する
         state.with_transaction(|tx| {

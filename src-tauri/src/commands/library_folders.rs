@@ -2,10 +2,11 @@
 //! 読み込まないフォルダ（除外）のコマンド
 
 use super::import::create_track_from_file;
+use super::notify_library_changed;
 use super::{pick_folder, run_blocking};
 use crate::cancel_scope::{CancelFlag, is_cancelled};
 use crate::error::{AppError, AppResult};
-use crate::events::{LibraryChanged, LibraryScanProgress};
+use crate::events::LibraryScanProgress;
 use crate::library::{modified_at_of, scan_directory, to_count};
 use crate::library_folder::{
     DiskFile, ExclusionRecord, FolderExclusion, FolderRecord, LibraryFolder, LibraryFolderList,
@@ -339,9 +340,7 @@ pub async fn relocate_library_folder(
         );
 
         // 新しい場所を監視し、曲のパスが変わったことを知らせる（再スキャンで変更がなくても知らせる）
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
+        state.clear_album_art_cache();
         app_handle
             .state::<LibrarySync>()
             .refresh_watches(&app_handle);
@@ -721,10 +720,8 @@ pub(crate) fn rescan_outside(state: &AppState, app_handle: &AppHandle) -> AppRes
             result.error_count
         );
     }
-    if (result.updated_count > 0 || result.restored_count > 0)
-        && let Ok(mut cache) = state.album_art_cache.lock()
-    {
-        cache.clear();
+    if result.updated_count > 0 || result.restored_count > 0 {
+        state.clear_album_art_cache();
     }
     if result.updated_count > 0 || result.missing_count > 0 || result.restored_count > 0 {
         notify_library_changed(app_handle);
@@ -846,9 +843,7 @@ pub(crate) fn rescan_folder(
 
     if result.updated_count > 0 || result.relinked_count > 0 || result.restored_count > 0 {
         // 同じトラックのファイルが差し替わった・見つかったため、アルバムアートを読み直させる
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
+        state.clear_album_art_cache();
     }
     if result.added_count > 0
         || result.updated_count > 0
@@ -1030,13 +1025,6 @@ fn read_and_write_tracks(
     }
 
     Ok(result.cancelled)
-}
-
-/// ライブラリが変わったことを他のウィンドウに知らせる
-pub(super) fn notify_library_changed(app_handle: &AppHandle) {
-    if let Err(e) = LibraryChanged.emit(app_handle) {
-        log::warn!("Failed to emit library change event: {}", e);
-    }
 }
 
 #[cfg(test)]

@@ -1,8 +1,9 @@
 //! ファイルの整理（タグに基づくリネーム・移動）と、音楽フォルダへ集めるコマンド
 
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::events::{LibraryChanged, OrganizeProgress};
+use crate::events::OrganizeProgress;
 use crate::file_organize::{
     self, CopiedMove, OrganizePlan, OrganizeStatus, Plan, PlannedMove, Template,
 };
@@ -232,12 +233,8 @@ pub async fn organize_files(
         )?;
         if result.moved_count > 0 {
             // フォルダの画像を使う曲は、フォルダが変わると画像も変わるため、アルバムアートを読み直させる
-            if let Ok(mut cache) = state.album_art_cache.lock() {
-                cache.clear();
-            }
-            if let Err(e) = LibraryChanged.emit(&app) {
-                log::warn!("Failed to emit library change event: {}", e);
-            }
+            state.clear_album_art_cache();
+            notify_library_changed(&app);
         }
         Ok(result)
     })
@@ -310,12 +307,8 @@ pub(super) fn keep_music_folder_organized(
         && *moved_count > 0
     {
         // フォルダの画像を使う曲は、フォルダが変わると画像も変わるため、アルバムアートを読み直させる
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
-        if let Err(e) = LibraryChanged.emit(app) {
-            log::warn!("Failed to emit library change event: {}", e);
-        }
+        state.clear_album_art_cache();
+        notify_library_changed(app);
     }
     result
 }

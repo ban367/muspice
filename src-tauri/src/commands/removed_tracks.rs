@@ -1,7 +1,7 @@
 //! ライブラリから削除した曲の一覧と、ライブラリへ戻す操作のコマンド（ADR-141）
 
 use super::import::import_audio_files;
-use super::library_folders::notify_library_changed;
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
 use crate::library::{DuplicateAction, to_count};

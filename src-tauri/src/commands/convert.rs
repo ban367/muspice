@@ -1,9 +1,10 @@
 //! 形式の変換のコマンド
 
 use super::import::{ImportTargets, create_track_from_file, import_targets};
+use super::notify_library_changed;
 use super::{file_dialog, run_blocking};
 use crate::error::{AppError, AppResult};
-use crate::events::{ConvertProgress, LibraryChanged};
+use crate::events::ConvertProgress;
 use crate::file_organize::{Template, move_no_replace};
 use crate::library::{DuplicateAction, get_file_modified_at, to_count};
 use crate::models::Track;
@@ -238,8 +239,10 @@ pub async fn convert_tracks(
                 Err(e) => log::warn!("Failed to add converted tracks to the library: {}", e),
             }
         }
-        if library_changed && let Err(e) = LibraryChanged.emit(&app) {
-            log::warn!("Failed to emit library change event: {}", e);
+        if library_changed {
+            // 置き換えた曲は、曲のIDが同じまま、ファイルが変わる。画像を読み直させる
+            state.clear_album_art_cache();
+            notify_library_changed(&app);
         }
 
         log::info!(

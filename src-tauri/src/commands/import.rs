@@ -12,10 +12,11 @@
 //! 従ってコピーし、ライブラリフォルダの外のフォルダを取り込む時は、取り込まずに預かって、参照するか
 //! コピーするかを画面に選ばせる（`ImportOutcome::ChooseFolderMode` → `import_pending_folders`）。
 
+use super::notify_library_changed;
 use super::{file_dialog, pick_folder, run_blocking};
 use crate::cancel_scope::{CancelFlag, CancelScope};
 use crate::error::{AppError, AppResult};
-use crate::events::{ImportPhase, ImportProgress, LibraryChanged};
+use crate::events::{ImportPhase, ImportProgress};
 use crate::file_organize::Template;
 use crate::library::{
     DuplicateAction, ImportResult, ScannedFolder, get_default_title, get_file_format,
@@ -465,9 +466,7 @@ pub(crate) fn import_and_notify(
             .state::<LibrarySync>()
             .refresh_watches(app_handle);
         // 曲の一覧と、設定ウィンドウのライブラリフォルダの一覧に反映させる
-        if let Err(e) = LibraryChanged.emit(app_handle) {
-            log::warn!("Failed to emit library change event: {}", e);
-        }
+        notify_library_changed(app_handle);
     }
     Ok(run)
 }
@@ -959,10 +958,8 @@ fn import_with_copy(
     // 途中で登録できなくなった場合も、登録できた曲のフォルダの画像はコピーする
     copy_folder_images(&copied, &mut buffer);
     // 見つからない曲に結び付けた曲は、アルバムアートを読み直させる
-    if result.relinked_count > 0
-        && let Ok(mut cache) = state.album_art_cache.lock()
-    {
-        cache.clear();
+    if result.relinked_count > 0 {
+        state.clear_album_art_cache();
     }
     if let Some(e) = failure {
         return Err(e);
@@ -1348,9 +1345,7 @@ pub(super) fn import_audio_files(
     }
 
     // 同じパスのファイルが差し替わった可能性があるため、アルバムアートを読み直させる
-    if let Ok(mut cache) = state.album_art_cache.lock() {
-        cache.clear();
-    }
+    state.clear_album_art_cache();
 
     Ok(ImportResult {
         imported_count,
