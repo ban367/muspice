@@ -23,7 +23,6 @@ use serde::Serialize;
 use specta::Type;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
@@ -375,17 +374,9 @@ pub struct MusicAnalysisStatus {
     pub failed: u32,
 }
 
-/// 解析の実行の状態（Tauriの状態として管理する。同時に実行できる解析は1つ）
-#[derive(Default)]
-pub struct MusicAnalysisState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl MusicAnalysisState {
-    pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
-    }
+crate::job_state::job_state! {
+    /// 解析の実行の状態（Tauriの状態として管理する。同時に実行できる解析は1つ。`JobState`）
+    pub struct MusicAnalysisState;
 }
 
 /// 今の解析の状態を求める
@@ -410,21 +401,12 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         ));
     }
     let analysis = app.state::<MusicAnalysisState>();
-    if analysis
-        .running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    // 実行中の印は、このガードが持つ（途中で失敗して返る時も、印が外れる）
+    let Some(running) = analysis.begin() else {
         return Ok(());
-    }
-    analysis.cancel.store(false, Ordering::SeqCst);
-    if let Err(e) = app
-        .state::<AppState>()
-        .with_db(|db| set_requested(db, true))
-    {
-        analysis.running.store(false, Ordering::SeqCst);
-        return Err(e);
-    }
+    };
+    app.state::<AppState>()
+        .with_db(|db| set_requested(db, true))?;
 
     let worker_app = app.clone();
     let spawned = std::thread::Builder::new()
@@ -432,37 +414,60 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
         .spawn(move || {
             let app = worker_app;
             let analysis = app.state::<MusicAnalysisState>();
-            let completed = run(&app);
-            analysis.running.store(false, Ordering::SeqCst);
+            let completed = run_job(&analysis, || run(&app));
             // 最後まで解析した・止めた時は、次の起動で再開しない（アプリの終了で途切れた時だけ再開する）
-            if completed.unwrap_or_else(|e| {
-                log::warn!("Music analysis stopped with an error: {}", e);
-                true
-            }) && let Err(e) = app
-                .state::<AppState>()
-                .with_db(|db| set_requested(db, false))
+            if completed
+                && let Err(e) = app
+                    .state::<AppState>()
+                    .with_db(|db| set_requested(db, false))
             {
                 log::warn!("Failed to clear the music analysis request: {}", e);
             }
             emit_status(&app);
         });
-    if let Err(e) = spawned {
-        analysis.running.store(false, Ordering::SeqCst);
-        return Err(AppError::Io(format!(
-            "曲の解析を始められませんでした: {}",
-            e
-        )));
+    match spawned {
+        // 実行中の印は、解析のスレッドが引き継ぐ（`run_job`）
+        Ok(_) => running.hand_over(),
+        Err(e) => {
+            return Err(AppError::Io(format!(
+                "曲の解析を始められませんでした: {}",
+                e
+            )));
+        }
     }
     emit_status(app);
     Ok(())
 }
 
+/// 解析のスレッドで、解析を実行する（始めた側から、実行中の印を引き継ぐ）
+///
+/// 解析が終わった時も、失敗した時も、パニックした時も、実行中の印を外してから返る（外れないと、
+/// 再起動するまで、解析を始められず、解析の結果も消せない）。
+///
+/// @returns 次の起動で再開しなくてよいか（最後まで解析した・止めた・失敗した。解析を使えなく
+///   なった時だけfalse）
+fn run_job(analysis: &MusicAnalysisState, run: impl FnOnce() -> AppResult<bool>) -> bool {
+    let result = {
+        let _running = analysis.take_over();
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+    };
+    match result {
+        Ok(Ok(completed)) => completed,
+        Ok(Err(e)) => {
+            log::warn!("Music analysis stopped with an error: {}", e);
+            true
+        }
+        Err(_) => {
+            log::error!("Music analysis panicked and was stopped");
+            true
+        }
+    }
+}
+
 /// 実行中の解析を止める（解析中の曲が終わってから止まる。実行中でなければ何もしない）
 pub fn stop(app: &AppHandle) -> AppResult<()> {
     let analysis = app.state::<MusicAnalysisState>();
-    if analysis.is_running() {
-        analysis.cancel.store(true, Ordering::SeqCst);
-    }
+    analysis.request_cancel();
     // 実行中でなくても、次の起動で再開しないようにする
     app.state::<AppState>()
         .with_db(|db| set_requested(db, false))
@@ -492,7 +497,7 @@ fn run(app: &AppHandle) -> AppResult<bool> {
     let analysis = app.state::<MusicAnalysisState>();
     analyze_pending(
         &app.state::<AppState>(),
-        || analysis.cancel.load(Ordering::SeqCst),
+        || analysis.is_cancel_requested(),
         analyze_file,
         || emit_status(app),
     )
@@ -1012,5 +1017,36 @@ mod tests {
         delete_all(&conn).unwrap();
         assert_eq!(count_analysis(&conn).unwrap().failed, 0);
         assert_eq!(pending_tracks(&conn).unwrap().len(), 1);
+    }
+
+    /// 解析が失敗しても、パニックしても、実行中の印が外れる（外れないと、再起動するまで、解析を
+    /// 始められず、解析の結果も消せない）
+    #[test]
+    fn test_running_is_cleared_however_the_analysis_ends() {
+        let analysis = MusicAnalysisState::default();
+        // 始めた側が印を付けて、解析のスレッドへ渡す
+        let start = |analysis: &MusicAnalysisState| analysis.begin().unwrap().hand_over();
+
+        // 最後まで解析した・止めた: 次の起動で再開しない
+        start(&analysis);
+        assert!(run_job(&analysis, || Ok(true)));
+        assert!(!analysis.is_running());
+
+        // 解析を使えなくなった: 次の起動で、もう一度試す
+        start(&analysis);
+        assert!(!run_job(&analysis, || Ok(false)));
+        assert!(!analysis.is_running());
+
+        // 失敗した
+        start(&analysis);
+        assert!(run_job(&analysis, || Err(AppError::Io("x".to_string()))));
+        assert!(!analysis.is_running());
+
+        // パニックした
+        start(&analysis);
+        assert!(run_job(&analysis, || panic!("the analysis failed")));
+        assert!(!analysis.is_running());
+        // 次の解析を始められる
+        assert!(analysis.begin().is_some());
     }
 }

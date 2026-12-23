@@ -86,7 +86,9 @@ pub async fn export_library(
             .into_path()
             .map_err(|e| AppError::Io(format!("保存先を扱えません: {}", e)))?;
         let path = completed_save_path(&path, with_extension(path.clone(), format.extension()))?;
-        export(&app.state::<AppState>(), format, language, &path).map(Some)
+        // アプリの版は、設定ファイル（`tauri.conf.json`）の版を使う（`Cargo.toml`の版は「0.0.0」のまま）
+        let version = app.package_info().version.to_string();
+        export(&app.state::<AppState>(), format, language, &version, &path).map(Some)
     })
     .await
 }
@@ -106,23 +108,12 @@ fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// 書き出す途中の一時ファイル（保存先と同じフォルダの、ほかのファイルと重ならない名前）
-///
-/// `atomic_file::replace_file`は、一時ファイルの名前にあるものを消してから書くため、利用者のファイルと
-/// 重ならないよう、`.`で始まる名前にUUIDを入れる。
-fn temp_path(path: &Path) -> PathBuf {
-    let name = format!(".muspice-export-{}.tmp", uuid::Uuid::new_v4());
-    match path.parent() {
-        Some(dir) => dir.join(name),
-        None => PathBuf::from(name),
-    }
-}
-
 /// ライブラリを読み、ファイルへ書き出す
 fn export(
     state: &AppState,
     format: LibraryExportFormat,
     language: Language,
+    app_version: &str,
     path: &Path,
 ) -> AppResult<LibraryExportResult> {
     let context = state.smart_playlist_context();
@@ -188,13 +179,13 @@ fn export(
             &playlists,
             &folders,
             music_folder.as_deref(),
-            env!("CARGO_PKG_VERSION"),
+            app_version,
             jiff::Timestamp::now(),
         ))
         .map_err(|e| AppError::Io(format!("XMLを作れませんでした: {}", e)))?,
         LibraryExportFormat::Csv => build_csv(&tracks, language).into_bytes(),
     };
-    crate::atomic_file::replace_file(path, &temp_path(path), &bytes)
+    crate::atomic_file::write_exported_file(path, &bytes)
         .map_err(|e| AppError::Io(format!("書き出せませんでした: {}", e)))?;
     log::info!(
         "Exported the library ({:?}): tracks={}, playlists={}",
@@ -265,16 +256,36 @@ mod tests {
         let dir = TempDir::new();
 
         let xml = dir.path().join("Library.xml");
-        let result = export(&state, LibraryExportFormat::Xml, Language::Ja, &xml).unwrap();
+        let result = export(
+            &state,
+            LibraryExportFormat::Xml,
+            Language::Ja,
+            "1.2.3",
+            &xml,
+        )
+        .unwrap();
         assert_eq!((result.track_count, result.playlist_count), (1, 1));
         let library = crate::library_xml::parse(&xml).unwrap();
         assert_eq!(library.tracks.len(), 1);
         assert_eq!(library.playlists[0].name, "通勤");
+        // 渡したアプリの版を書く（`Cargo.toml`の版ではない）
+        assert!(
+            std::fs::read_to_string(&xml)
+                .unwrap()
+                .contains("Muspice 1.2.3")
+        );
 
         // 保存先の隣にある、同じ名前に`.tmp`を付けたファイルは消さない
         std::fs::write(dir.path().join("Library.csv.tmp"), "user file").unwrap();
         let csv = dir.path().join("Library.csv");
-        let result = export(&state, LibraryExportFormat::Csv, Language::En, &csv).unwrap();
+        let result = export(
+            &state,
+            LibraryExportFormat::Csv,
+            Language::En,
+            "1.2.3",
+            &csv,
+        )
+        .unwrap();
         assert_eq!((result.track_count, result.playlist_count), (1, 0));
         let content = std::fs::read_to_string(&csv).unwrap();
         assert!(content.contains("\r\nSong,"));

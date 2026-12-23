@@ -54,32 +54,9 @@ pub struct OrganizeResult {
     pub cancelled: bool,
 }
 
-/// 整理の実行の状態（Tauriの状態として管理する。同時に実行できる整理は1つ）
-#[derive(Default)]
-pub struct OrganizeState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl OrganizeState {
-    /// 整理を始める。ほかの整理が実行中ならNone（返したガードを破棄すると、実行中の印が外れる）
-    fn begin(&self) -> Option<OrganizeGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(OrganizeGuard { state: self })
-    }
-}
-
-struct OrganizeGuard<'a> {
-    state: &'a OrganizeState,
-}
-
-impl Drop for OrganizeGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 整理の実行の状態（Tauriの状態として管理する。同時に実行できる整理は1つ。`JobState`）
+    pub struct OrganizeState;
 }
 
 /// 移す先（書式と、音楽フォルダへ集める時は音楽フォルダ）
@@ -244,7 +221,7 @@ pub async fn organize_files(
             &track_ids,
             &destination,
             &Execution {
-                cancel: &organize.cancel,
+                cancel: organize.cancel_flag(),
                 on_progress: &|progress| {
                     if let Err(e) = progress.emit(&app) {
                         log::warn!("Failed to emit organize progress event: {}", e);
@@ -273,9 +250,7 @@ pub async fn organize_files(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_file_organize(organize: State<'_, OrganizeState>) -> AppResult<()> {
-    if organize.running.load(Ordering::SeqCst) {
-        organize.cancel.store(true, Ordering::SeqCst);
-    }
+    organize.request_cancel();
     Ok(())
 }
 

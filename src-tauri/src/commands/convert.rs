@@ -63,32 +63,9 @@ pub struct ConvertResult {
     pub cancelled: bool,
 }
 
-/// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ）
-#[derive(Default)]
-pub struct ConvertState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl ConvertState {
-    /// 変換を始める。ほかの変換が実行中ならNone（返したガードを破棄すると、実行中の印が外れる）
-    fn begin(&self) -> Option<ConvertGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(ConvertGuard { state: self })
-    }
-}
-
-struct ConvertGuard<'a> {
-    state: &'a ConvertState,
-}
-
-impl Drop for ConvertGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ。`JobState`）
+    pub struct ConvertState;
 }
 
 /// 入力を確かめて、書式を解釈する
@@ -237,7 +214,7 @@ pub async fn convert_tracks(
             state: state.inner(),
             options: &options,
             temp_dir: &temp_dir,
-            cancelled: &convert.cancel,
+            cancelled: convert.cancel_flag(),
             trash: &crate::trash::move_to_trash,
         };
         let (result, outputs) = job.run(
@@ -283,9 +260,7 @@ pub async fn convert_tracks(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_conversion(convert: State<'_, ConvertState>) -> AppResult<()> {
-    if convert.running.load(Ordering::SeqCst) {
-        convert.cancel.store(true, Ordering::SeqCst);
-    }
+    convert.request_cancel();
     Ok(())
 }
 

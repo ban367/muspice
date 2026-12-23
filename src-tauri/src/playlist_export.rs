@@ -78,10 +78,7 @@ pub fn export_all_playlists(state: &AppState, dir: &Path, relative_paths: bool) 
 
 /// ファイルを、同じフォルダの一時ファイルに書いてから置き換える（書きかけのファイルを残さない）
 fn write_file(path: &Path, content: &[u8]) -> AppResult<()> {
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(path.file_name().unwrap_or_default());
-    temp_name.push(".muspice-tmp");
-    crate::atomic_file::replace_file(path, &path.with_file_name(temp_name), content).map_err(|e| {
+    crate::atomic_file::write_exported_file(path, content).map_err(|e| {
         AppError::Io(format!(
             "プレイリストを書き出せません（{}）: {}",
             path.display(),
