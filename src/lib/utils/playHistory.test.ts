@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayHistoryEntry, Track } from '#lib/types/models.js';
+import { makeTrack as track } from '#lib/testing/factories.js';
+import type { PlayHistoryEntry } from '#lib/types/models.js';
 import { buildPlayHistoryRows, daysAgo, distinctTracks } from './playHistory.js';
-
-function track(id: string): Track {
-  return { id, title: id } as Track;
-}
 
 /** 表示している環境のタイムゾーンでの日時から、履歴の1件を作る */
 function entry(id: number, trackId: string, ...time: [number, number, number, number, number]) {

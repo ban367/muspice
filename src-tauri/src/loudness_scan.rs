@@ -416,40 +416,18 @@ mod tests {
         album_gain: Option<f64>,
     ) -> Track {
         Track {
-            cue: None,
-            id: id.to_string(),
-            file_path: format!("/music/{id}.flac"),
-            file_name: format!("{id}.flac"),
             title: Some(id.to_string()),
             artist: Some("Artist".to_string()),
             album: album.map(str::to_string),
-            album_artist: None,
-            genre: None,
-            year: None,
-            track_number: None,
-            disc_number: None,
             duration: Some(200),
-            file_size: 1,
             format: "flac".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
             replay_gain: ReplayGain {
                 track_gain,
                 track_peak: track_gain.map(|_| 0.9),
                 album_gain,
                 album_peak: album_gain.map(|_| 0.95),
             },
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(id, format!("/music/{id}.flac"))
         }
     }
 
@@ -559,7 +537,7 @@ mod tests {
 
     /// 実際のファイルを使う確認: 1kHzの正弦波（ステレオ）のWAVを作り、ライブラリに登録する
     struct Library {
-        dir: crate::device_manifest::test_support::TempDir,
+        dir: crate::test_support::TempDir,
         state: AppState,
     }
 
@@ -567,7 +545,7 @@ mod tests {
         fn new() -> Self {
             let conn = crate::db::open_in_memory();
             Self {
-                dir: crate::device_manifest::test_support::TempDir::new(),
+                dir: crate::test_support::TempDir::new(),
                 state: AppState::new(conn),
             }
         }
@@ -600,7 +578,7 @@ mod tests {
 
         /// 再生エンジンのテスト用のファイルを写して登録する（アルバムのない曲）
         fn add_fixture(&self, name: &str) -> String {
-            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+            let fixtures = crate::test_support::playback_fixtures_dir();
             let path = self.dir.path().join(name);
             std::fs::copy(fixtures.join(name), &path).unwrap();
             let mut new_track = track(&uuid::Uuid::new_v4().to_string(), None, None, None);

@@ -299,7 +299,7 @@ fn search_folder(state: &AppState, folder: &Path) -> AppResult<MissingTrackSearc
 mod tests {
     use super::*;
 
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
     use std::fs;
 
     /// テスト用の音楽ファイル（タグのない無音のWAV。大きさは`samples`で決まる）を作る

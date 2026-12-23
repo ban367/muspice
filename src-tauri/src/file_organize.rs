@@ -1128,8 +1128,8 @@ fn remove_if_empty(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::ReplayGain;
+
+    use crate::test_support::TempDir;
 
     /// 移せなかった・コピーできなかった時は、そのために作った空のフォルダを残さない（前からあるフォルダは残す）
     #[test]
@@ -1160,35 +1160,13 @@ mod tests {
 
     fn track(id: &str, path: &Path) -> Track {
         Track {
-            cue: None,
-            id: id.to_string(),
-            file_path: path.to_str().unwrap().to_string(),
-            file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
             title: Some("Song".to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
-            album_artist: None,
-            genre: None,
-            year: None,
             track_number: Some(1),
-            disc_number: None,
             duration: Some(200),
             file_size: 4,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(id, path)
         }
     }
 

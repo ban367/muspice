@@ -363,42 +363,20 @@ pub fn copy_folder_images(copied: &[&PlannedCopy], buffer: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::ReplayGain;
+
+    use crate::test_support::TempDir;
 
     const TEMPLATE: &str = "%albumartist%/%album%/[%disc%-]%track% %title%";
 
     fn track(path: &Path, title: &str, number: i32) -> Track {
         Track {
-            cue: None,
-            id: format!("t{}", number),
-            file_path: path.to_str().unwrap().to_string(),
-            file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
             title: Some(title.to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
-            album_artist: None,
-            genre: None,
-            year: None,
             track_number: Some(number),
-            disc_number: None,
             duration: Some(200),
             file_size: fs::metadata(path).map_or(0, |m| m.len() as i64),
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(format!("t{}", number), path)
         }
     }
 

@@ -1445,7 +1445,7 @@ mod tests {
     /// WAV（ID3v2）は生成し、MP3（ID3v2）・M4A（MP4）・FLAC / Ogg Vorbis / Opus / Oggの中のFLAC
     /// （Vorbisコメント）・WavPack / APE（APEv2）は、再生エンジンのテスト用のファイルを写す。
     fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let mut files = vec![dir.join("generated.wav")];
         write_test_wav(&files[0]);
         for name in [
@@ -1716,7 +1716,7 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let options = ParseOptions::new().read_properties(false);
 
         // MP3: `POPM`に186（MusicBeeの書き手）。ほかの項目を保存しても変わらない
@@ -1877,7 +1877,7 @@ mod tests {
     fn test_opus_replay_gain_tags_are_replaced_by_r128() {
         let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let file = dir.join("opus.opus");
         std::fs::copy(fixtures.join("opus.opus"), &file).unwrap();
         // ほかのアプリが、Opusの決まりにない`REPLAYGAIN_*`を書いていたファイル
@@ -2495,7 +2495,7 @@ mod tests {
 
     /// 再生エンジンのテスト用のファイルを、一時フォルダに写す
     fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let file = dir.join(name);
         std::fs::copy(fixtures.join(name), &file).unwrap();
         file

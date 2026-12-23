@@ -2213,11 +2213,7 @@ mod tests {
     /// 専用のデコーダーで読む形式（WavPack・APE）も、続けて切れ目なく再生する
     #[test]
     fn test_block_format_tracks_follow_each_other() {
-        let fixture = |name: &str| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/playback")
-                .join(name)
-        };
+        let fixture = crate::test_support::playback_fixture;
         let mut harness = Harness::new();
         // どちらも0.5秒（44.1kHz。出力のレートへ変換される）
         harness.play(1, &fixture("wavpack.wv")).unwrap();

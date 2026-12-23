@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn test_lossless_sources_are_known_by_extension_and_codec() {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         assert_eq!(is_lossless_source(Path::new("/music/a.FLAC")), Some(true));
         assert_eq!(is_lossless_source(Path::new("/music/a.wv")), Some(true));
         assert_eq!(is_lossless_source(Path::new("/music/a.mp3")), Some(false));
@@ -702,42 +702,21 @@ mod tests {
 
     mod planning {
         use super::*;
-        use crate::device_manifest::test_support::TempDir;
         use crate::file_organize::Template;
-        use crate::models::{ReplayGain, Track};
+        use crate::models::Track;
+        use crate::test_support::TempDir;
         use std::collections::HashSet;
 
         fn track(id: &str, path: &Path) -> Track {
             Track {
-                cue: None,
-                id: id.to_string(),
-                file_path: path.to_str().unwrap().to_string(),
-                file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
                 title: Some("Song".to_string()),
                 artist: Some("Artist".to_string()),
                 album: Some("Album".to_string()),
-                album_artist: None,
-                genre: None,
-                year: None,
                 track_number: Some(1),
-                disc_number: None,
                 duration: Some(200),
                 file_size: 4,
                 format: "wav".to_string(),
-                bitrate: None,
-                sample_rate: None,
-                is_favorite: false,
-                rating: 0,
-                play_count: 0,
-                skip_count: 0,
-                last_played_at: None,
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-                updated_at: "2026-01-01T00:00:00Z".to_string(),
-                replay_gain: ReplayGain::default(),
-                sort_tags: Default::default(),
-                is_missing: false,
-                compilation: false,
-                details: Default::default(),
+                ..crate::test_support::track(id, path)
             }
         }
 
@@ -916,19 +895,15 @@ mod tests {
     #[cfg(target_os = "macos")]
     mod encoding {
         use super::*;
-        use crate::device_manifest::test_support::TempDir;
         use crate::metadata::{
             EmbeddedPicture, extract_album_art, extract_all_file_info, read_file_tags,
             set_file_album_art, update_file_metadata, update_file_rating, update_file_replay_gain,
         };
         use crate::models::{Metadata, ReplayGain};
         use crate::playback::test_audio::write_wav_samples;
+        use crate::test_support::TempDir;
 
-        fn fixture(name: &str) -> PathBuf {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/playback")
-                .join(name)
-        }
+        use crate::test_support::playback_fixture as fixture;
 
         /// ファイルをデコードする（サンプルレート・チャンネル数・ビット数・サンプル）
         fn decode(path: &Path) -> (u32, usize, Option<u32>, Vec<f32>) {

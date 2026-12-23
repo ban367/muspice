@@ -113,7 +113,6 @@ fn is_same_file(candidate: &MissingTrack, file: &Track, modified_at: Option<i64>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::ReplayGain;
 
     fn missing(id: &str, file_name: &str, size: i64, modified_at: Option<i64>) -> MissingTrack {
         MissingTrack {
@@ -133,35 +132,14 @@ mod tests {
     /// 新しく見つかったファイル（`missing`と同じタグ）
     fn file(file_name: &str, size: i64) -> Track {
         Track {
-            cue: None,
-            id: "new".to_string(),
-            file_path: format!("/music/new/{file_name}"),
-            file_name: file_name.to_string(),
             title: Some("曲".to_string()),
             artist: Some("アーティスト".to_string()),
             album: Some("アルバム".to_string()),
-            album_artist: None,
-            genre: None,
-            year: None,
             track_number: Some(1),
             disc_number: Some(1),
             duration: Some(200),
             file_size: size,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track("new", format!("/music/new/{file_name}"))
         }
     }
 

@@ -555,9 +555,9 @@ mod tests {
     #[cfg(target_os = "macos")]
     mod converting {
         use super::*;
-        use crate::device_manifest::test_support::TempDir;
-        use crate::models::ReplayGain;
+
         use crate::playback::test_audio::write_wav_samples;
+        use crate::test_support::TempDir;
 
         /// ライブラリと、ゴミ箱の代わりのフォルダ
         struct Fixture {
@@ -589,35 +589,13 @@ mod tests {
                 let samples: Vec<i16> = (0..16_000).map(|i| (i % 200 * 100) as i16).collect();
                 write_wav_samples(&path, 8_000, 2, &samples);
                 let track = Track {
-                    cue: None,
-                    id: uuid::Uuid::new_v4().to_string(),
-                    file_path: path.to_str().unwrap().to_string(),
-                    file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
                     title: Some(title.to_string()),
                     artist: Some("Artist".to_string()),
-                    album: None,
-                    album_artist: None,
-                    genre: None,
-                    year: None,
-                    track_number: None,
-                    disc_number: None,
                     duration: Some(1),
                     file_size: fs::metadata(&path).unwrap().len() as i64,
                     format: "WAV".to_string(),
-                    bitrate: None,
                     sample_rate: Some(8_000),
-                    is_favorite: false,
-                    rating: 0,
-                    play_count: 0,
-                    skip_count: 0,
-                    last_played_at: None,
-                    created_at: "2026-01-01T00:00:00Z".to_string(),
-                    updated_at: "2026-01-01T00:00:00Z".to_string(),
-                    replay_gain: ReplayGain::default(),
-                    sort_tags: Default::default(),
-                    is_missing: false,
-                    compilation: false,
-                    details: Default::default(),
+                    ..crate::test_support::track(uuid::Uuid::new_v4().to_string(), &path)
                 };
                 self.state
                     .with_db(|db| crate::repository::insert_track(db, &track, Some(1)))

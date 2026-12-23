@@ -262,7 +262,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     /// 拡張子を補ったパスに別のファイルがあれば、確かめずに置き換えない
     #[test]

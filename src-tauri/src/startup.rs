@@ -297,7 +297,7 @@ fn failure_message(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     fn track_count(conn: &Connection) -> i64 {
         conn.query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))

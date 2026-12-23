@@ -1075,11 +1075,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/playback")
-            .join(name)
-    }
+    use crate::test_support::playback_fixture as fixture;
 
     /// デコーダーの残りをすべて読み、最初のチャンネルだけを返す
     fn read_first_channel(decoder: &mut TrackDecoder) -> Vec<f32> {

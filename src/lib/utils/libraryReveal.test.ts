@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
@@ -19,13 +20,7 @@ import { albumArtistKey } from './albumArtists.js';
 import { albumKey } from './albumKey.js';
 
 function track(overrides: Partial<Track> = {}): Track {
-  return {
-    album: 'Album',
-    albumArtist: null,
-    artist: 'Artist',
-    compilation: false,
-    ...overrides
-  } as Track;
+  return makeTrack('a', { album: 'Album', artist: 'Artist', ...overrides });
 }
 
 beforeEach(() => {

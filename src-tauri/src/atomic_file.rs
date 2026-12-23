@@ -65,7 +65,7 @@ fn sync_dir(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     /// 書き出しは、同じフォルダに一時ファイルを残さず、失敗した時は、前からあるファイルを変えない
     #[test]

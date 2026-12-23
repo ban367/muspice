@@ -746,9 +746,9 @@ fn template_examples(template: &Template, tracks: &[Track]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::library_folder::{find_all_folders, find_exclusions, register_folder};
     use crate::metadata::test_images::write_wav;
+    use crate::test_support::TempDir;
     use std::fs;
 
     fn test_state() -> AppState {
@@ -1478,35 +1478,15 @@ mod tests {
     #[test]
     fn test_template_examples_are_relative_paths() {
         let track = |file_path: &str, album_artist: Option<&str>, disc: Option<i32>| Track {
-            cue: None,
-            id: "a1000000-0000-4000-8000-000000000001".to_string(),
-            file_path: file_path.to_string(),
-            file_name: file_path.rsplit('/').next().unwrap().to_string(),
             title: Some("Song".to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
             album_artist: album_artist.map(str::to_string),
-            genre: None,
-            year: None,
             track_number: Some(3),
             disc_number: disc,
             duration: Some(200),
             file_size: 4,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: crate::models::ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track("a1000000-0000-4000-8000-000000000001", file_path)
         };
         let template = Template::parse(crate::settings::DEFAULT_MUSIC_FOLDER_TEMPLATE).unwrap();
 

@@ -288,11 +288,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/playback")
-            .join(name)
-    }
+    use crate::test_support::playback_fixture as fixture;
 
     fn from_bytes(bytes: Vec<u8>) -> AppResult<WavPackSource<Cursor<Vec<u8>>>> {
         let len = bytes.len() as u64;

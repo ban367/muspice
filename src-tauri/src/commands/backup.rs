@@ -321,7 +321,7 @@ pub fn cancel_library_restore(pending: tauri::State<'_, PendingRestore>) -> AppR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
     use rusqlite::Connection;
     use std::fs;
 

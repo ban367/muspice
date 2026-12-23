@@ -589,8 +589,8 @@ fn record_moves(state: &AppState, moved: &[&PlannedMove]) -> AppResult<Vec<AppRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::ReplayGain;
+
+    use crate::test_support::TempDir;
     use std::cell::RefCell;
     use std::fs;
 
@@ -606,35 +606,13 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"data").unwrap();
         let track = Track {
-            cue: None,
-            id: uuid::Uuid::new_v4().to_string(),
-            file_path: path.to_str().unwrap().to_string(),
-            file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
             title: Some(title.to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
-            album_artist: None,
-            genre: None,
-            year: None,
             track_number: Some(number),
-            disc_number: None,
             duration: Some(200),
             file_size: 4,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(uuid::Uuid::new_v4().to_string(), path)
         };
         state
             .with_db(|db| crate::repository::insert_track(db, &track, Some(1)))

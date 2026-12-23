@@ -325,35 +325,9 @@ fn write_manifest_file(root: &Path, content: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use std::path::PathBuf;
-
-    /// テスト用の一時フォルダ（破棄すると削除する）
-    pub struct TempDir(PathBuf);
-
-    impl TempDir {
-        pub fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir_all(&path).expect("一時フォルダの作成に失敗");
-            Self(path)
-        }
-
-        pub fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).ok();
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::test_support::TempDir;
     use super::*;
+    use crate::test_support::TempDir;
 
     #[test]
     fn test_is_safe_relative_path() {

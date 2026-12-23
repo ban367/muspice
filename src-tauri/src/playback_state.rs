@@ -341,17 +341,11 @@ mod tests {
     }
 
     fn insert_track(conn: &Connection, n: u32) {
-        conn.execute(
-            "INSERT INTO tracks (id, file_path, file_name, title, format, file_size)
-             VALUES (?1, ?2, ?3, ?4, 'mp3', 1)",
-            rusqlite::params![
-                id(n),
-                format!("/music/{n}.mp3"),
-                format!("{n}.mp3"),
-                format!("曲{n}")
-            ],
-        )
-        .unwrap();
+        let track = crate::models::Track {
+            title: Some(format!("曲{n}")),
+            ..crate::test_support::track(id(n), format!("/music/{n}.mp3"))
+        };
+        crate::test_support::insert_track(conn, &track);
     }
 
     fn cursor(current_index: Option<u32>) -> PlaybackCursor {

@@ -596,7 +596,7 @@ mod tests {
     /// アプリが書いた変更の通知は除き、ほかのアプリの変更は残す
     #[test]
     fn test_own_writes_are_not_rescanned() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let tagged = dir.path().join("tagged.mp3");
         let external = dir.path().join("external.mp3");
         std::fs::write(&tagged, "tags written by the app").unwrap();
@@ -614,7 +614,7 @@ mod tests {
     /// アプリが作ったフォルダ（下の曲がすべてアプリの書いたもの）の通知は除き、ほかの曲があれば残す
     #[test]
     fn test_own_created_folders_are_not_rescanned() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let organized = dir.path().join("Organized");
         let album = organized.join("Artist").join("Album");
         std::fs::create_dir_all(&album).unwrap();
@@ -644,7 +644,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_own_folder_check_does_not_follow_links() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let target = dir.path().join("target");
         std::fs::create_dir(&target).unwrap();
         let link = dir.path().join("link");

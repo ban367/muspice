@@ -821,9 +821,9 @@ fn write_playlists(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::device_manifest::{MANIFEST_DIR, read_manifest};
     use crate::device_sync::{PlaylistEntry, PlaylistOp, RenameOp};
+    use crate::test_support::TempDir;
 
     /// 元のファイルを置くフォルダと、デバイスのフォルダ
     struct Fixture {
@@ -1490,11 +1490,7 @@ mod tests {
         }
         let fixture = Fixture::new();
         let source = fixture.library.join("t1.flac");
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback/flac.flac"),
-            &source,
-        )
-        .unwrap();
+        fs::copy(crate::test_support::playback_fixture("flac.flac"), &source).unwrap();
         let source_size = fs::metadata(&source).unwrap().len() as i64;
         let transcode = Transcode { bitrate_kbps: 128 };
         let plan = SyncPlan {
@@ -1660,11 +1656,7 @@ mod tests {
         let fixture = Fixture::new();
         let transcoded = |track_id: &str, dest: &str| {
             let source = fixture.library.join(format!("{track_id}.flac"));
-            fs::copy(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback/flac.flac"),
-                &source,
-            )
-            .unwrap();
+            fs::copy(crate::test_support::playback_fixture("flac.flac"), &source).unwrap();
             CopyOp {
                 track_id: track_id.to_string(),
                 source: source.to_str().unwrap().to_string(),

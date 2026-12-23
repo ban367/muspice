@@ -500,7 +500,7 @@ pub fn build_track(virtual_path: &str) -> AppResult<crate::models::Track> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     const SHEET: &str = r#"REM GENRE "Jazz"
 REM DATE 1959

@@ -1018,8 +1018,8 @@ fn read_and_write_tracks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::library_folder::register_folder;
+    use crate::test_support::TempDir;
 
     fn test_state() -> AppState {
         AppState::new(crate::db::open_in_memory())
@@ -1089,16 +1089,11 @@ mod tests {
         state
             .with_db(|db| {
                 for (index, path) in paths.iter().enumerate() {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, file_size)
-                         VALUES (?1, ?2, ?3, 5)",
-                        rusqlite::params![
-                            format!("t{index}"),
-                            path_str(path),
-                            path.file_name().unwrap().to_str().unwrap()
-                        ],
-                    )
-                    .unwrap();
+                    let track = crate::models::Track {
+                        file_size: 5,
+                        ..crate::test_support::track(format!("t{index}"), path)
+                    };
+                    crate::test_support::insert_track(db, &track);
                 }
                 Ok(())
             })

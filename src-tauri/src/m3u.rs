@@ -448,7 +448,6 @@ pub fn build_m3u8_with(tracks: &[Track], location: impl Fn(&Track) -> String) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::ReplayGain;
 
     fn library() -> TrackMatcher {
         TrackMatcher::new(
@@ -631,35 +630,12 @@ mod tests {
 
     fn track(file_path: &str, title: Option<&str>, artist: Option<&str>) -> Track {
         Track {
-            cue: None,
-            id: "id".to_string(),
-            file_path: file_path.to_string(),
-            file_name: file_path.rsplit('/').next().unwrap().to_string(),
             title: title.map(str::to_string),
             artist: artist.map(str::to_string),
-            album: None,
-            album_artist: None,
-            genre: None,
-            year: None,
-            track_number: None,
-            disc_number: None,
             duration: Some(214),
-            file_size: 1,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
             created_at: String::new(),
             updated_at: String::new(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track("id", file_path)
         }
     }
 

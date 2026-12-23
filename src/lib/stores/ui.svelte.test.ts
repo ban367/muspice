@@ -1,50 +1,12 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { followSelectedTrack, ui, type SelectedTrack } from './ui.svelte.js';
 
 /** テスト用の曲（`title`を変えると、タグを編集して取り直した曲） */
 function track(id: string, title = `Song ${id}`): Track {
-  return {
-    id,
-    filePath: `/music/${id}.mp3`,
-    fileName: `${id}.mp3`,
-    title,
-    artist: 'Artist',
-    album: 'Album',
-    albumArtist: null,
-    genre: null,
-    year: null,
-    trackNumber: 1,
-    discNumber: null,
-    duration: 200,
-    fileSize: 1,
-    format: 'mp3',
-    bitrate: null,
-    sampleRate: null,
-    isFavorite: false,
-    rating: 0,
-    playCount: 0,
-    skipCount: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-    sortTags: { title: null, artist: null, album: null, albumArtist: null },
-    details: {
-      composer: null,
-      grouping: null,
-      comment: null,
-      bpm: null,
-      bitDepth: null,
-      channels: null,
-      analyzedBpm: null,
-      analyzedKey: null
-    },
-    isMissing: false,
-    cue: null,
-    compilation: false
-  };
+  return makeTrack(id, { title, artist: 'Artist', album: 'Album', trackNumber: 1, duration: 200 });
 }
 
 /** 曲を選べる一覧（`followSelectedTrack`を呼んだコンポーネントの代わり） */

@@ -186,11 +186,7 @@ impl BlockSource for ApeSource {
 mod tests {
     use super::*;
 
-    fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/playback")
-            .join(name)
-    }
+    use crate::test_support::playback_fixture as fixture;
 
     #[test]
     fn test_sample_formats_convert_to_unit_range() {

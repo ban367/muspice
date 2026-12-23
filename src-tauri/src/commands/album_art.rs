@@ -399,13 +399,13 @@ mod tests {
             }
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, title, format, file_size,
-                                             file_modified_at, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?1, 'wav', 1, 1, '2026-01-01', '2026-01-01')",
-                        rusqlite::params![id, path.to_string_lossy(), format!("{id}.wav")],
-                    )
-                    .map_err(|e| AppError::Database(e.to_string()))
+                    let track = crate::models::Track {
+                        title: Some(id.to_string()),
+                        format: "wav".to_string(),
+                        ..crate::test_support::track(id, &path)
+                    };
+                    // ファイルの更新日時を、実際のファイルと違う値で記録しておく（書き込みの後に変わることを確かめる）
+                    crate::repository::insert_track(db, &track, Some(1))
                 })
                 .unwrap();
             path
@@ -474,7 +474,10 @@ mod tests {
             assert_eq!(size, std::fs::metadata(path).unwrap().len() as i64);
             assert_eq!(modified_at, crate::library::get_file_modified_at(path));
             // タグの内容（一覧に出す項目）は変わらないため、更新日時は変えない
-            assert_eq!(fixture.updated_at(id), "2026-01-01");
+            assert_eq!(
+                fixture.updated_at(id),
+                crate::test_support::DEFAULT_TIMESTAMP
+            );
         }
         assert!(extract_album_art(&untouched).unwrap().is_none());
         assert_eq!(fixture.file_state("c"), (1, Some(1)));

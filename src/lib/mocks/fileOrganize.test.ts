@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { parseOrganizeTemplate, planOrganize } from './fileOrganize';
 
@@ -6,47 +7,16 @@ const LIBRARY = '/music';
 const DEFAULT = '%albumartist%/%album%/%track% %title%';
 
 function track(id: string, filePath: string, overrides: Partial<Track> = {}): Track {
-  return {
-    id,
+  return makeTrack(id, {
     filePath,
     fileName: filePath.slice(filePath.lastIndexOf('/') + 1),
     title: 'Song',
     artist: 'Artist',
     album: 'Album',
-    albumArtist: null,
-    genre: null,
-    year: null,
     trackNumber: 1,
-    discNumber: null,
     duration: 200,
-    fileSize: 1,
-    format: 'mp3',
-    bitrate: null,
-    sampleRate: null,
-    isFavorite: false,
-    rating: 0,
-    playCount: 0,
-    skipCount: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-    sortTags: { title: null, artist: null, album: null, albumArtist: null },
-    isMissing: false,
-    cue: null,
-    compilation: false,
-    details: {
-      composer: null,
-      grouping: null,
-      comment: null,
-      bpm: null,
-      bitDepth: null,
-      channels: null,
-      analyzedBpm: null,
-      analyzedKey: null
-    },
     ...overrides
-  };
+  });
 }
 
 function plan(tracks: Track[], template = DEFAULT) {

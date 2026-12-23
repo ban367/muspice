@@ -237,7 +237,7 @@ mod tests {
 
     /// WavPackとMonkey's Audioのファイル（再生エンジンのテスト用のファイルの写し）
     fn test_files(dir: &Path) -> Vec<(PathBuf, FileType)> {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         [
             ("wavpack.wv", FileType::WavPack),
             ("monkey.ape", FileType::Ape),

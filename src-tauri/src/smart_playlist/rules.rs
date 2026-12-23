@@ -858,21 +858,16 @@ mod tests {
 
     /// 曲を入れる（指定しない項目は、既定の値）
     fn insert(conn: &Connection, id: &str, artist: &str, album: &str, genre: Option<&str>) {
-        conn.execute(
-            "INSERT INTO tracks (id, file_path, file_name, title, artist, album, genre, format,
-                                 file_size, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?1, ?4, ?5, ?6, 'mp3', 1,
-                     '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')",
-            rusqlite::params![
-                id,
-                format!("/music/{artist}/{album}/{id}.mp3"),
-                format!("{id}.mp3"),
-                artist,
-                album,
-                genre
-            ],
-        )
-        .unwrap();
+        let track = crate::models::Track {
+            title: Some(id.to_string()),
+            artist: Some(artist.to_string()),
+            album: Some(album.to_string()),
+            genre: genre.map(str::to_string),
+            created_at: "2026-01-01T00:00:00+00:00".to_string(),
+            updated_at: "2026-01-01T00:00:00+00:00".to_string(),
+            ..crate::test_support::track(id, format!("/music/{artist}/{album}/{id}.mp3"))
+        };
+        crate::test_support::insert_track(conn, &track);
     }
 
     fn set(conn: &Connection, id: &str, column: &str, value: &dyn ToSql) {

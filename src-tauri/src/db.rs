@@ -800,7 +800,7 @@ mod tests {
     /// 表の作りの版を記録し、新しい版のアプリが作ったDBは、何も書き換えずに断る
     #[test]
     fn test_newer_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
 
         // 初めて開いたDBには、今の版を記録する
@@ -839,7 +839,7 @@ mod tests {
     /// リリースの前の版のアプリが作ったDB（版の記録がない・古い版）は、何も書き換えずに断る
     #[test]
     fn test_older_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
         let conn = init_db(path.clone()).unwrap();
         conn.execute_batch(
@@ -916,7 +916,7 @@ mod tests {
     /// 作ったDBは、次の起動でもそのまま開ける
     #[test]
     fn test_init_db() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let test_db_path = dir.path().join("test_music.db");
 
         let conn = init_db(test_db_path.clone()).expect("DBを作れること");

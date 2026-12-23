@@ -1060,7 +1060,7 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
         assert!(parse_network_mount_points("").is_empty());
     }
 
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     fn setup_test_db() -> Connection {
         crate::db::open_in_memory()

@@ -313,14 +313,18 @@ mod tests {
     fn insert_track(state: &AppState, id: &str, title: Option<&str>, duration: Option<i32>) {
         state
             .with_db(|db| {
-                db.execute(
-                    "INSERT INTO tracks (id, file_path, file_name, title, artist, album, duration,
-                                         format, file_size, created_at, updated_at)
-                     VALUES (?1, ?2, 'song.flac', ?3, 'Artist', '  ', ?4,
-                             'flac', 1000, datetime('now'), datetime('now'))",
-                    rusqlite::params![id, format!("/music/{id}.flac"), title, duration],
-                )
-                .unwrap();
+                let track = Track {
+                    file_name: "song.flac".to_string(),
+                    title: title.map(str::to_string),
+                    artist: Some("Artist".to_string()),
+                    // 空白だけのアルバムは、ないものとして扱う
+                    album: Some("  ".to_string()),
+                    duration,
+                    format: "flac".to_string(),
+                    file_size: 1000,
+                    ..crate::test_support::track(id, format!("/music/{id}.flac"))
+                };
+                crate::test_support::insert_track(db, &track);
                 Ok(())
             })
             .unwrap();
