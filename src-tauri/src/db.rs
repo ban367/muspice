@@ -119,6 +119,47 @@ pub fn setup_connection(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// `atomically`が使うセーブポイントの名前（入れ子にしても、同じ名前でよい）
+const ATOMIC_SAVEPOINT: &str = "muspice_atomic";
+
+/// 複数の書き込みを、ひとまとまりで行う（クロージャが失敗・パニックしたら、何も書き換えない）
+///
+/// SQLの層（`repository`・`playlist`など）の関数が、自分の書き込みをまとめる時に使う。
+/// セーブポイントを使うため、**トランザクションの中からも呼べる**（`AppState::with_transaction`の
+/// 中・ほかの`atomically`の中）。その場合、確定するのは外側が終わる時で、ここは、失敗した時に
+/// 自分の分だけを取り消す。トランザクションの外で呼んだ時は、終わった時に確定する。
+///
+/// `on_db_error`は、セーブポイントの開始・確定の失敗を、呼び出し側のエラーにする関数
+/// （`db_error("操作の名前")`。`rusqlite::Result`を返す関数では`std::convert::identity`）。
+pub fn atomically<T, E>(
+    conn: &Connection,
+    on_db_error: impl Fn(rusqlite::Error) -> E,
+    f: impl FnOnce(&Connection) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    /// 確定せずに抜けた時（失敗・パニック）に、セーブポイントまで取り消す
+    struct Rollback<'a>(&'a Connection);
+
+    impl Drop for Rollback<'_> {
+        fn drop(&mut self) {
+            // 取り消した後、セーブポイントを片付ける（外側のトランザクションは、そのまま続く）
+            if let Err(e) = self.0.execute_batch(&format!(
+                "ROLLBACK TO {ATOMIC_SAVEPOINT}; RELEASE {ATOMIC_SAVEPOINT}"
+            )) {
+                log::error!("Failed to roll back a savepoint: {}", e);
+            }
+        }
+    }
+
+    conn.execute_batch(&format!("SAVEPOINT {ATOMIC_SAVEPOINT}"))
+        .map_err(&on_db_error)?;
+    let rollback = Rollback(conn);
+    let value = f(conn)?;
+    conn.execute_batch(&format!("RELEASE {ATOMIC_SAVEPOINT}"))
+        .map_err(&on_db_error)?;
+    std::mem::forget(rollback);
+    Ok(value)
+}
+
 /// テスト用の、メモリ上のDBを開く（アプリと同じ設定・スキーマにする）
 #[cfg(test)]
 pub fn open_in_memory() -> Connection {
@@ -420,6 +461,98 @@ mod tests {
 
     fn count(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
+    /// `atomically`のテスト用の表を作る
+    fn atomic_items() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY)")
+            .unwrap();
+        conn
+    }
+
+    fn insert_item(conn: &Connection, id: i64) -> Result<()> {
+        conn.execute("INSERT INTO items (id) VALUES (?1)", [id])
+            .map(|_| ())
+    }
+
+    /// 成功したら確定し、失敗したら何も書き換えない（トランザクションも残さない）
+    #[test]
+    fn test_atomically_commits_on_success_and_rolls_back_on_error() {
+        let conn = atomic_items();
+
+        let value = atomically(&conn, std::convert::identity, |conn| {
+            insert_item(conn, 1)?;
+            insert_item(conn, 2)?;
+            Ok(7)
+        });
+        assert_eq!(value.unwrap(), 7);
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 2);
+
+        // 2つ目の書き込みが失敗する（主キーが重なる）と、1つ目も残らない
+        let failed = atomically(&conn, std::convert::identity, |conn| {
+            insert_item(conn, 3)?;
+            insert_item(conn, 1)
+        });
+        assert!(failed.is_err());
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 2);
+    }
+
+    /// トランザクションの中・ほかの`atomically`の中からも呼べて、失敗した分だけを取り消す
+    #[test]
+    fn test_atomically_nests_inside_a_transaction() {
+        let mut conn = atomic_items();
+
+        // 外側のトランザクションを確定すると、中で成功した分が残る
+        let tx = conn.transaction().unwrap();
+        insert_item(&tx, 1).unwrap();
+        atomically(&tx, std::convert::identity, |conn| {
+            insert_item(conn, 2)?;
+            atomically(conn, std::convert::identity, |conn| insert_item(conn, 3))
+        })
+        .unwrap();
+        let failed = atomically(&tx, std::convert::identity, |conn| {
+            insert_item(conn, 4)?;
+            insert_item(conn, 1)
+        });
+        assert!(failed.is_err());
+        // 失敗した後も、外側のトランザクションは続いている
+        assert!(!tx.is_autocommit());
+        insert_item(&tx, 5).unwrap();
+        tx.commit().unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM items ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(ids, vec![1, 2, 3, 5]);
+
+        // 外側のトランザクションを取り消すと、中で成功した分も残らない
+        let tx = conn.transaction().unwrap();
+        atomically(&tx, std::convert::identity, |conn| insert_item(conn, 6)).unwrap();
+        drop(tx);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items WHERE id = 6"), 0);
+    }
+
+    /// クロージャがパニックしても、書きかけを残さず、トランザクションも残さない
+    #[test]
+    fn test_atomically_rolls_back_on_panic() {
+        let conn = atomic_items();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            atomically(&conn, std::convert::identity, |conn| {
+                insert_item(conn, 1)?;
+                panic!("panic inside atomically");
+                #[allow(unreachable_code)]
+                Ok(())
+            })
+        }));
+        assert!(result.is_err());
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 0);
     }
 
     /// 表の定義（`schema_sql`）の指紋（FNV-1a 64ビット。空白とコメントの違いは無視する）

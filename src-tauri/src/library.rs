@@ -467,30 +467,26 @@ pub fn remove_tracks(
     if track_ids.is_empty() {
         return Ok(0);
     }
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let removed: Vec<crate::removed_tracks::RemovedTrackSource> =
+            crate::repository::find_tracks_by_ids(tx, track_ids)?
+                .into_values()
+                .filter(|track| should_record(&track.file_path))
+                .map(|track| crate::removed_tracks::RemovedTrackSource {
+                    file_path: track.file_path,
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                })
+                .collect();
+        let mut deleted_count: usize = 0;
+        for track_id in track_ids {
+            deleted_count += crate::repository::delete_track(tx, track_id)?;
+        }
+        crate::removed_tracks::record(tx, &removed, &crate::datetime::now_rfc3339())?;
 
-    let removed: Vec<crate::removed_tracks::RemovedTrackSource> =
-        crate::repository::find_tracks_by_ids(&tx, track_ids)?
-            .into_values()
-            .filter(|track| should_record(&track.file_path))
-            .map(|track| crate::removed_tracks::RemovedTrackSource {
-                file_path: track.file_path,
-                title: track.title,
-                artist: track.artist,
-                album: track.album,
-            })
-            .collect();
-    let mut deleted_count: usize = 0;
-    for track_id in track_ids {
-        deleted_count += crate::repository::delete_track(&tx, track_id)?;
-    }
-    crate::removed_tracks::record(&tx, &removed, &crate::datetime::now_rfc3339())?;
-
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    to_count(deleted_count)
+        to_count(deleted_count)
+    })
 }
 
 /// 曲のファイルを消す（macOSではゴミ箱へ移し、ほかのOSでは完全に削除する）
