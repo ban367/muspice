@@ -1,9 +1,10 @@
 //! 形式の変換のコマンド
 
 use super::import::{ImportTargets, create_track_from_file, import_targets};
+use super::notify_library_changed;
 use super::{file_dialog, run_blocking};
 use crate::error::{AppError, AppResult};
-use crate::events::{ConvertProgress, LibraryChanged};
+use crate::events::ConvertProgress;
 use crate::file_organize::{Template, move_no_replace};
 use crate::library::{DuplicateAction, get_file_modified_at, to_count};
 use crate::models::Track;
@@ -63,32 +64,9 @@ pub struct ConvertResult {
     pub cancelled: bool,
 }
 
-/// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ）
-#[derive(Default)]
-pub struct ConvertState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl ConvertState {
-    /// 変換を始める。ほかの変換が実行中ならNone（返したガードを破棄すると、実行中の印が外れる）
-    fn begin(&self) -> Option<ConvertGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(ConvertGuard { state: self })
-    }
-}
-
-struct ConvertGuard<'a> {
-    state: &'a ConvertState,
-}
-
-impl Drop for ConvertGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ。`JobState`）
+    pub struct ConvertState;
 }
 
 /// 入力を確かめて、書式を解釈する
@@ -237,7 +215,7 @@ pub async fn convert_tracks(
             state: state.inner(),
             options: &options,
             temp_dir: &temp_dir,
-            cancelled: &convert.cancel,
+            cancelled: convert.cancel_flag(),
             trash: &crate::trash::move_to_trash,
         };
         let (result, outputs) = job.run(
@@ -261,8 +239,10 @@ pub async fn convert_tracks(
                 Err(e) => log::warn!("Failed to add converted tracks to the library: {}", e),
             }
         }
-        if library_changed && let Err(e) = LibraryChanged.emit(&app) {
-            log::warn!("Failed to emit library change event: {}", e);
+        if library_changed {
+            // 置き換えた曲は、曲のIDが同じまま、ファイルが変わる。画像を読み直させる
+            state.clear_album_art_cache();
+            notify_library_changed(&app);
         }
 
         log::info!(
@@ -283,9 +263,7 @@ pub async fn convert_tracks(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_conversion(convert: State<'_, ConvertState>) -> AppResult<()> {
-    if convert.running.load(Ordering::SeqCst) {
-        convert.cancel.store(true, Ordering::SeqCst);
-    }
+    convert.request_cancel();
     Ok(())
 }
 

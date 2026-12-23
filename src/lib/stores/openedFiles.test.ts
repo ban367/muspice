@@ -122,7 +122,7 @@ describe('watchOpenedFiles', () => {
   });
 
   it('受け取りに失敗したら、エラーとして知らせる', async () => {
-    vi.mocked(commands.takeOpenedFiles).mockRejectedValueOnce({ code: 'LOCK', message: '失敗' });
+    vi.mocked(commands.takeOpenedFiles).mockRejectedValueOnce({ code: 'IO', message: '失敗' });
 
     const stop = watchOpenedFiles();
     await flush();

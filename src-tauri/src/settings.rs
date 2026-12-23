@@ -421,11 +421,15 @@ impl SettingsState {
     }
 
     /// 現在の設定を返す
+    ///
+    /// ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは設定の値だけで、
+    /// 途中の状態にならない。エラーにすると、再起動するまで、設定を読めず保存もできない）。
     pub fn get(&self) -> AppResult<Settings> {
-        self.current
+        Ok(self
+            .current
             .lock()
-            .map(|settings| settings.clone())
-            .map_err(|e| AppError::Lock(format!("設定の読み込みに失敗しました: {}", e)))
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone())
     }
 
     /// 設定を検証して保存し、現在の設定を更新する
@@ -434,7 +438,7 @@ impl SettingsState {
         let mut current = self
             .current
             .lock()
-            .map_err(|e| AppError::Lock(format!("設定の保存に失敗しました: {}", e)))?;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         write_settings(&self.path, &settings)?;
         *current = settings;
         Ok(())
@@ -461,6 +465,30 @@ mod tests {
         let path = temp_settings_path("missing");
         fs::remove_file(&path).ok();
         assert_eq!(load_settings(&path), Settings::default());
+    }
+
+    /// ロックを持ったままパニックしたスレッドがあっても、設定を読めて、保存できる
+    #[test]
+    fn test_get_and_save_recover_a_poisoned_lock() {
+        let path = temp_settings_path("poisoned");
+        let state = SettingsState::load(path.clone());
+        let result = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _current = state.current.lock().unwrap();
+                    panic!("panic while holding the lock");
+                })
+                .join()
+        });
+        assert!(result.is_err());
+        assert!(state.current.is_poisoned());
+
+        let mut settings = state.get().unwrap();
+        settings.crossfade_seconds = 9;
+        state.save(settings).unwrap();
+        assert_eq!(state.get().unwrap().crossfade_seconds, 9);
+        assert_eq!(load_settings(&path).crossfade_seconds, 9);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -9,7 +9,8 @@
 //! 受け取らず、Rust側のダイアログで選ぶ（ADR-065）。
 
 use super::import::create_track_from_file;
-use super::library_folders::{disk_file_of, notify_library_changed};
+use super::library_folders::disk_file_of;
+use super::notify_library_changed;
 use super::{file_dialog, pick_folder, run_blocking};
 use crate::error::{AppError, AppResult};
 use crate::library::{
@@ -103,6 +104,8 @@ pub async fn locate_track_file(track_id: String, app: AppHandle) -> AppResult<Op
             let _scan = state.lock_library_scan();
             relink_to_file(&state, &track_id, &path)?
         };
+        // 曲のIDは同じまま、ファイルが変わる。画像を読み直させる
+        state.invalidate_album_art(std::slice::from_ref(&track_id));
         notify_library_changed(&app);
         Ok(Some(relinked))
     })
@@ -133,6 +136,8 @@ pub async fn find_missing_tracks_in_folder(
             result.remaining_count
         );
         if result.relinked_count > 0 {
+            // 結び付けた曲は、曲のIDが同じまま、ファイルが変わる。画像を読み直させる
+            state.clear_album_art_cache();
             notify_library_changed(&app);
         }
         Ok(Some(result))
