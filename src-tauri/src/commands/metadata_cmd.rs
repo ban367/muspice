@@ -454,9 +454,7 @@ fn refresh_library_metadata_blocking(state: &AppState) -> AppResult<RefreshMetad
 
     if updated_count > 0 {
         // ファイルの画像が差し替わった可能性があるため、アルバムアートを読み直させる
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
+        state.clear_album_art_cache();
     }
 
     Ok(RefreshMetadataResult {

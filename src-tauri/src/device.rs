@@ -14,7 +14,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Component, Path};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// デバイス名の長さの上限（文字数）
 const MAX_DEVICE_NAME_LENGTH: usize = 100;
@@ -303,52 +302,9 @@ pub fn volume_mount_point(path: &Path) -> Option<std::path::PathBuf> {
     }
 }
 
-/// 同期の実行状態（同時に実行する同期は1つだけ）
-#[derive(Default)]
-pub struct DeviceSyncState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl DeviceSyncState {
-    /// 同期を始める。他の同期が実行中ならNone
-    ///
-    /// 返したガードを破棄すると、実行中の印が外れる。
-    pub fn begin(&self) -> Option<DeviceSyncGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(DeviceSyncGuard { state: self })
-    }
-
-    /// 同期を実行中か
-    pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
-    }
-
-    /// 実行中の同期を中止させる（実行中でなければ何もしない）
-    pub fn request_cancel(&self) {
-        if self.running.load(Ordering::SeqCst) {
-            self.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    /// 中止の要求（コピーの途中で確認する）
-    pub fn cancel_flag(&self) -> &AtomicBool {
-        &self.cancel
-    }
-}
-
-/// 同期の実行中の印（破棄すると外れる）
-pub struct DeviceSyncGuard<'a> {
-    state: &'a DeviceSyncState,
-}
-
-impl Drop for DeviceSyncGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 同期の実行状態（同時に実行する同期は1つだけ。`JobState`）
+    pub struct DeviceSyncState;
 }
 
 /// デバイス名をバリデーションし、前後の空白を除いた名前を返す
@@ -924,21 +880,24 @@ mod tests {
         assert_eq!(suggest("/Volumes/ SD\tCARD ").as_deref(), Some("SDCARD"));
     }
 
+    /// 同期の状態は、ほかの処理と同じ決まり（`JobState`）で動く
     #[test]
     fn test_sync_state_allows_one_sync_at_a_time() {
         let state = DeviceSyncState::default();
         // 実行中でなければ、中止の要求は残らない
         state.request_cancel();
-        assert!(!state.cancel_flag().load(Ordering::SeqCst));
+        assert!(!state.is_cancel_requested());
 
-        let guard = state.begin().expect("最初の同期は始められる");
+        let guard = state.begin().expect("the first sync starts");
         assert!(state.begin().is_none());
         state.request_cancel();
-        assert!(state.cancel_flag().load(Ordering::SeqCst));
+        assert!(state.is_cancel_requested());
 
         // 終わったら次の同期を始められ、中止の要求は持ち越さない
         drop(guard);
-        let _next = state.begin().expect("終わった後は始められる");
-        assert!(!state.cancel_flag().load(Ordering::SeqCst));
+        let _next = state
+            .begin()
+            .expect("the next sync starts after the first ends");
+        assert!(!state.is_cancel_requested());
     }
 }
