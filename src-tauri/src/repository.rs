@@ -1745,7 +1745,7 @@ pub fn delete_track(conn: &Connection, track_id: &str) -> AppResult<usize> {
 /// タグには書かず、`updated_at`も変えない。
 /// 見つからないトラックがある場合は`NotFound`で、1曲も変えない。
 pub fn set_tracks_favorite(
-    conn: &mut Connection,
+    conn: &Connection,
     track_ids: &[String],
     favorite: bool,
 ) -> AppResult<()> {
@@ -1757,16 +1757,13 @@ pub fn set_tracks_favorite(
     let now = crate::datetime::now_rfc3339();
     let favorite_value = i32::from(favorite);
 
-    let tx = conn
-        .transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-
-    let mut updated = 0;
-    for chunk in unique_ids.chunks(TRACKS_BY_ID_CHUNK) {
-        let placeholders = vec!["?"; chunk.len()].join(", ");
-        // is_favoriteに値域制約はないため、0以外はすべて「お気に入り」とみなす
-        let sql = format!(
-            "UPDATE tracks SET
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let mut updated = 0;
+        for chunk in unique_ids.chunks(TRACKS_BY_ID_CHUNK) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            // is_favoriteに値域制約はないため、0以外はすべて「お気に入り」とみなす
+            let sql = format!(
+                "UPDATE tracks SET
                 favorited_at = CASE
                     WHEN ?1 = 0 THEN NULL
                     WHEN is_favorite != 0 AND favorited_at IS NOT NULL THEN favorited_at
@@ -1774,20 +1771,21 @@ pub fn set_tracks_favorite(
                 END,
                 is_favorite = ?1
              WHERE id IN ({placeholders})"
-        );
-        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&favorite_value, &now];
-        params.extend(chunk.iter().map(|id| id as &dyn rusqlite::ToSql));
-        updated += tx
-            .execute(&sql, params.as_slice())
-            .map_err(db_error("お気に入りの更新"))?;
-    }
+            );
+            let mut params: Vec<&dyn rusqlite::ToSql> = vec![&favorite_value, &now];
+            params.extend(chunk.iter().map(|id| id as &dyn rusqlite::ToSql));
+            updated += tx
+                .execute(&sql, params.as_slice())
+                .map_err(db_error("お気に入りの更新"))?;
+        }
 
-    if updated != unique_ids.len() {
-        // コミットせずに返すため、ここまでの変更は取り消される
-        return Err(AppError::NotFound("トラックが見つかりません".to_string()));
-    }
+        if updated != unique_ids.len() {
+            // 失敗として返すため、ここまでの変更は取り消される
+            return Err(AppError::NotFound("トラックが見つかりません".to_string()));
+        }
 
-    tx.commit().map_err(db_error("トランザクションのコミット"))
+        Ok(())
+    })
 }
 
 /// レーティングを設定（ファイルのタグへ書き込んだ後に、同じ値を記録する）
@@ -1818,43 +1816,38 @@ pub fn set_track_rating(conn: &Connection, track_id: &str, rating: i32) -> AppRe
 /// `updated_at`は変えない（スキップ回数・お気に入りと同じ）。
 /// 2つの書き込みは1つのトランザクションで行い、片方だけを記録しない。
 pub fn increment_track_play_count(
-    conn: &mut Connection,
+    conn: &Connection,
     track_id: &str,
 ) -> AppResult<crate::models::PlayCountUpdate> {
     let now = crate::datetime::now_rfc3339();
 
-    let tx = conn
-        .transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-
-    // 再生回数をインクリメントし、更新後の値をそのまま受け取る
-    let new_count: i32 = tx
-        .query_row(
-            "UPDATE tracks SET
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        // 再生回数をインクリメントし、更新後の値をそのまま受け取る
+        let new_count: i32 = tx
+            .query_row(
+                "UPDATE tracks SET
                 play_count = MIN(play_count + 1, ?3),
                 last_played_at = ?1
              WHERE id = ?2
              RETURNING play_count",
-            rusqlite::params![now, track_id, MAX_PLAY_COUNT],
-            |row| row.get(0),
+                rusqlite::params![now, track_id, MAX_PLAY_COUNT],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error("再生回数の更新"))?
+            .ok_or_else(|| AppError::NotFound("トラックが見つかりません".to_string()))?;
+
+        // 再生履歴に追加
+        tx.execute(
+            "INSERT INTO play_history (track_id, played_at) VALUES (?1, ?2)",
+            rusqlite::params![track_id, now],
         )
-        .optional()
-        .map_err(db_error("再生回数の更新"))?
-        .ok_or_else(|| AppError::NotFound("トラックが見つかりません".to_string()))?;
+        .map_err(db_error("再生履歴の追加"))?;
 
-    // 再生履歴に追加
-    tx.execute(
-        "INSERT INTO play_history (track_id, played_at) VALUES (?1, ?2)",
-        rusqlite::params![track_id, now],
-    )
-    .map_err(db_error("再生履歴の追加"))?;
-
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-
-    Ok(crate::models::PlayCountUpdate {
-        play_count: new_count,
-        last_played_at: now,
+        Ok(crate::models::PlayCountUpdate {
+            play_count: new_count,
+            last_played_at: now,
+        })
     })
 }
 
@@ -2722,20 +2715,20 @@ mod tests {
 
     #[test]
     fn test_find_favorite_tracks_newest_first() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         insert_test_track(&conn, "t2", "曲B", "アーティストY", "アルバム2", "ポップ");
         insert_test_track(&conn, "t3", "曲C", "アーティストZ", "アルバム3", "ジャズ");
         assert!(find_favorite_tracks(&conn).unwrap().is_empty());
 
-        set_tracks_favorite(&mut conn, &["t1".to_string()], true).unwrap();
+        set_tracks_favorite(&conn, &["t1".to_string()], true).unwrap();
         // 後からお気に入りにした曲を先にする
         conn.execute(
             "UPDATE tracks SET favorited_at = '2026-01-01T00:00:00+00:00' WHERE id = 't1'",
             [],
         )
         .unwrap();
-        set_tracks_favorite(&mut conn, &["t3".to_string()], true).unwrap();
+        set_tracks_favorite(&conn, &["t3".to_string()], true).unwrap();
 
         let tracks = find_favorite_tracks(&conn).unwrap();
         assert_eq!(track_ids(&tracks), vec!["t3", "t1"]);
@@ -2744,7 +2737,7 @@ mod tests {
 
     #[test]
     fn test_find_favorite_tracks_keeps_album_order_for_tracks_favorited_together() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         for (id, title) in [("t1", "曲C"), ("t2", "曲A"), ("t3", "曲B")] {
             insert_test_track(&conn, id, title, "アーティストX", "アルバム1", "ロック");
         }
@@ -2754,7 +2747,7 @@ mod tests {
 
         // アルバムをまとめてお気に入りにした場合は、アルバムの中の順に並べる
         let ids: Vec<String> = ["t1", "t2", "t3"].iter().map(|id| id.to_string()).collect();
-        set_tracks_favorite(&mut conn, &ids, true).unwrap();
+        set_tracks_favorite(&conn, &ids, true).unwrap();
 
         let tracks = find_favorite_tracks(&conn).unwrap();
         assert_eq!(track_ids(&tracks), vec!["t2", "t3", "t1"]);
@@ -2762,7 +2755,7 @@ mod tests {
 
     #[test]
     fn test_set_tracks_favorite() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         insert_test_track(&conn, "t2", "曲B", "アーティストY", "アルバム2", "ポップ");
         let before = find_track_by_id(&conn, "t1").unwrap();
@@ -2777,7 +2770,7 @@ mod tests {
 
         // 同じIDを2回渡しても、1曲として扱う
         let ids = vec!["t1".to_string(), "t2".to_string(), "t1".to_string()];
-        set_tracks_favorite(&mut conn, &ids, true).unwrap();
+        set_tracks_favorite(&conn, &ids, true).unwrap();
         let track = find_track_by_id(&conn, "t1").unwrap();
         assert!(track.is_favorite);
         assert!(find_track_by_id(&conn, "t2").unwrap().is_favorite);
@@ -2790,29 +2783,29 @@ mod tests {
             [],
         )
         .unwrap();
-        set_tracks_favorite(&mut conn, &ids, true).unwrap();
+        set_tracks_favorite(&conn, &ids, true).unwrap();
         assert_eq!(
             favorited_at(&conn, "t1").as_deref(),
             Some("2026-01-01T00:00:00+00:00")
         );
 
         // 外すと、お気に入りにした日時も消す
-        set_tracks_favorite(&mut conn, &["t1".to_string()], false).unwrap();
+        set_tracks_favorite(&conn, &["t1".to_string()], false).unwrap();
         assert!(!find_track_by_id(&conn, "t1").unwrap().is_favorite);
         assert_eq!(favorited_at(&conn, "t1"), None);
         assert!(find_track_by_id(&conn, "t2").unwrap().is_favorite);
 
         // 何も渡さなければ、何もしない
-        set_tracks_favorite(&mut conn, &[], true).unwrap();
+        set_tracks_favorite(&conn, &[], true).unwrap();
     }
 
     #[test]
     fn test_set_tracks_favorite_changes_nothing_when_a_track_is_missing() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
 
         let ids = vec!["t1".to_string(), "nonexistent".to_string()];
-        let result = set_tracks_favorite(&mut conn, &ids, true);
+        let result = set_tracks_favorite(&conn, &ids, true);
 
         assert!(matches!(result, Err(AppError::NotFound(_))));
         assert!(!find_track_by_id(&conn, "t1").unwrap().is_favorite);
@@ -2823,7 +2816,7 @@ mod tests {
     /// カラムに値域制約がないため、外部要因で異常値が入り得る前提で検証する。
     #[test]
     fn test_favorite_with_unexpected_value() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         conn.execute("UPDATE tracks SET is_favorite = 2 WHERE id = 't1'", [])
             .unwrap();
@@ -2831,7 +2824,7 @@ mod tests {
         assert!(find_track_by_id(&conn, "t1").unwrap().is_favorite);
         assert_eq!(find_favorite_tracks(&conn).unwrap().len(), 1);
 
-        set_tracks_favorite(&mut conn, &["t1".to_string()], false).unwrap();
+        set_tracks_favorite(&conn, &["t1".to_string()], false).unwrap();
         let stored: i32 = conn
             .query_row(
                 "SELECT is_favorite FROM tracks WHERE id = 't1'",
@@ -2844,18 +2837,16 @@ mod tests {
 
     #[test]
     fn test_increment_track_play_count() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         let before = find_track_by_id(&conn, "t1").unwrap();
 
         // 戻り値は更新後の再生回数と、記録した最後に再生した日時
         assert_eq!(
-            increment_track_play_count(&mut conn, "t1")
-                .unwrap()
-                .play_count,
+            increment_track_play_count(&conn, "t1").unwrap().play_count,
             1
         );
-        let update = increment_track_play_count(&mut conn, "t1").unwrap();
+        let update = increment_track_play_count(&conn, "t1").unwrap();
         assert_eq!(update.play_count, 2);
 
         let track = find_track_by_id(&conn, "t1").unwrap();
@@ -2875,7 +2866,7 @@ mod tests {
         assert_eq!(history_count, 2);
 
         // 存在しないトラックはNotFound（履歴も追加しない）
-        let result = increment_track_play_count(&mut conn, "nonexistent");
+        let result = increment_track_play_count(&conn, "nonexistent");
         assert!(
             result
                 .unwrap_err()
@@ -2887,7 +2878,7 @@ mod tests {
     /// 再生履歴を追加できなければ、再生回数も変えない
     #[test]
     fn test_increment_track_play_count_keeps_count_when_history_fails() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         conn.execute_batch(
             "CREATE TRIGGER fail_history BEFORE INSERT ON play_history
@@ -2895,7 +2886,7 @@ mod tests {
         )
         .unwrap();
 
-        let result = increment_track_play_count(&mut conn, "t1");
+        let result = increment_track_play_count(&conn, "t1");
         assert!(matches!(result, Err(AppError::Database(_))));
 
         let track = find_track_by_id(&conn, "t1").unwrap();
@@ -2928,7 +2919,7 @@ mod tests {
 
     #[test]
     fn test_increment_counts_stop_at_the_limit() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         conn.execute(
             "UPDATE tracks SET play_count = ?1 - 1, skip_count = ?1 WHERE id = 't1'",
@@ -2937,15 +2928,11 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            increment_track_play_count(&mut conn, "t1")
-                .unwrap()
-                .play_count,
+            increment_track_play_count(&conn, "t1").unwrap().play_count,
             i32::MAX
         );
         assert_eq!(
-            increment_track_play_count(&mut conn, "t1")
-                .unwrap()
-                .play_count,
+            increment_track_play_count(&conn, "t1").unwrap().play_count,
             i32::MAX
         );
         assert_eq!(increment_track_skip_count(&conn, "t1").unwrap(), i32::MAX);
@@ -2961,7 +2948,7 @@ mod tests {
 
     #[test]
     fn test_find_play_history_returns_every_play_newest_first() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_test_track(&conn, "t1", "曲A", "アーティストX", "アルバム1", "ロック");
         insert_test_track(&conn, "t2", "曲B", "アーティストY", "アルバム2", "ポップ");
         assert!(find_play_history(&conn).unwrap().is_empty());
@@ -3001,7 +2988,7 @@ mod tests {
         assert_eq!(ids.len(), 4);
 
         // 再生回数に数えると、履歴の先頭に加わる
-        increment_track_play_count(&mut conn, "t1").unwrap();
+        increment_track_play_count(&conn, "t1").unwrap();
         let history = find_play_history(&conn).unwrap();
         assert_eq!(history.len(), 5);
         assert_eq!(history[0].track_id, "t1");

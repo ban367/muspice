@@ -507,66 +507,64 @@ pub fn insert_device(conn: &Connection, device_id: &str, name: &str, path: &str)
 ///
 /// 見つからないプレイリスト・オートプレイリスト（選んだ後に削除された場合など）は無視する。
 pub fn update_device_config(
-    conn: &mut Connection,
+    conn: &Connection,
     device_id: &str,
     config: &SyncDeviceConfig,
 ) -> AppResult<()> {
-    let tx = conn
-        .transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-
-    let updated = tx
-        .execute(
-            "UPDATE sync_devices
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let updated = tx
+            .execute(
+                "UPDATE sync_devices
              SET name = ?2, sync_all = ?3, remove_unselected = ?4, path_template = ?5,
                  copy_extras = ?6, transcode_mode = ?7, transcode_bitrate = ?8,
                  playlist_format = ?9
              WHERE id = ?1",
-            rusqlite::params![
-                device_id,
-                config.name,
-                config.sync_all,
-                config.remove_unselected,
-                config.path_template,
-                config.copy_extras,
-                config.transcode.mode.as_db(),
-                config.transcode.bitrate_kbps,
-                config.playlist_format.as_db()
-            ],
+                rusqlite::params![
+                    device_id,
+                    config.name,
+                    config.sync_all,
+                    config.remove_unselected,
+                    config.path_template,
+                    config.copy_extras,
+                    config.transcode.mode.as_db(),
+                    config.transcode.bitrate_kbps,
+                    config.playlist_format.as_db()
+                ],
+            )
+            .map_err(db_error("デバイスの更新"))?;
+        if updated == 0 {
+            return Err(AppError::NotFound("デバイスが見つかりません".to_string()));
+        }
+
+        tx.execute(
+            "DELETE FROM sync_device_playlists WHERE device_id = ?1",
+            [device_id],
         )
         .map_err(db_error("デバイスの更新"))?;
-    if updated == 0 {
-        return Err(AppError::NotFound("デバイスが見つかりません".to_string()));
-    }
-
-    tx.execute(
-        "DELETE FROM sync_device_playlists WHERE device_id = ?1",
-        [device_id],
-    )
-    .map_err(db_error("デバイスの更新"))?;
-    for playlist_id in &config.playlist_ids {
-        tx.execute(
-            "INSERT OR IGNORE INTO sync_device_playlists (device_id, playlist_id)
+        for playlist_id in &config.playlist_ids {
+            tx.execute(
+                "INSERT OR IGNORE INTO sync_device_playlists (device_id, playlist_id)
              SELECT ?1, id FROM playlists WHERE id = ?2",
-            [device_id, playlist_id.as_str()],
-        )
-        .map_err(db_error("デバイスの更新"))?;
-    }
-    tx.execute(
-        "DELETE FROM sync_device_smart_playlists WHERE device_id = ?1",
-        [device_id],
-    )
-    .map_err(db_error("デバイスの更新"))?;
-    for smart_playlist_id in &config.smart_playlist_ids {
+                [device_id, playlist_id.as_str()],
+            )
+            .map_err(db_error("デバイスの更新"))?;
+        }
         tx.execute(
-            "INSERT OR IGNORE INTO sync_device_smart_playlists (device_id, smart_playlist_id)
-             SELECT ?1, id FROM smart_playlists WHERE id = ?2",
-            [device_id, smart_playlist_id.as_str()],
+            "DELETE FROM sync_device_smart_playlists WHERE device_id = ?1",
+            [device_id],
         )
         .map_err(db_error("デバイスの更新"))?;
-    }
+        for smart_playlist_id in &config.smart_playlist_ids {
+            tx.execute(
+                "INSERT OR IGNORE INTO sync_device_smart_playlists (device_id, smart_playlist_id)
+             SELECT ?1, id FROM smart_playlists WHERE id = ?2",
+                [device_id, smart_playlist_id.as_str()],
+            )
+            .map_err(db_error("デバイスの更新"))?;
+        }
 
-    tx.commit().map_err(db_error("トランザクションのコミット"))
+        Ok(())
+    })
 }
 
 /// 転送先のフォルダを記録する（マウント先が変わった場合など）
@@ -580,20 +578,19 @@ pub fn set_device_path(conn: &Connection, device_id: &str, path: &str) -> AppRes
 }
 
 /// デバイスの記録を削除する（デバイス上のファイルは消さない）
-pub fn delete_device(conn: &mut Connection, device_id: &str) -> AppResult<()> {
-    let tx = conn
-        .transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    for table in ["sync_device_playlists", "sync_device_smart_playlists"] {
-        tx.execute(
-            &format!("DELETE FROM {table} WHERE device_id = ?1"),
-            [device_id],
-        )
-        .map_err(db_error("デバイスの削除"))?;
-    }
-    tx.execute("DELETE FROM sync_devices WHERE id = ?1", [device_id])
-        .map_err(db_error("デバイスの削除"))?;
-    tx.commit().map_err(db_error("トランザクションのコミット"))
+pub fn delete_device(conn: &Connection, device_id: &str) -> AppResult<()> {
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        for table in ["sync_device_playlists", "sync_device_smart_playlists"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE device_id = ?1"),
+                [device_id],
+            )
+            .map_err(db_error("デバイスの削除"))?;
+        }
+        tx.execute("DELETE FROM sync_devices WHERE id = ?1", [device_id])
+            .map_err(db_error("デバイスの削除"))?;
+        Ok(())
+    })
 }
 
 /// 同期した日時を記録する
@@ -623,7 +620,7 @@ mod tests {
 
     #[test]
     fn test_transcode_setting_is_saved() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         assert_eq!(
             find_device(&conn, "d1").unwrap().transcode,
@@ -635,7 +632,7 @@ mod tests {
             bitrate_kbps: 128,
         };
         update_device_config(
-            &mut conn,
+            &conn,
             "d1",
             &SyncDeviceConfig {
                 transcode,
@@ -648,7 +645,7 @@ mod tests {
 
     #[test]
     fn test_playlist_format_defaults_to_m3u8_and_updates() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         assert_eq!(
             find_device(&conn, "d1").unwrap().playlist_format,
@@ -656,7 +653,7 @@ mod tests {
         );
 
         update_device_config(
-            &mut conn,
+            &conn,
             "d1",
             &SyncDeviceConfig {
                 playlist_format: PlaylistFormat::M3u,
@@ -692,7 +689,7 @@ mod tests {
 
     #[test]
     fn test_path_template_defaults_and_updates() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         // 新しく登録したデバイスは、既定の書式（アルバムアーティストで分ける）
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         assert_eq!(
@@ -703,7 +700,7 @@ mod tests {
         // 設定の更新で、書式も変わる
         let mut updated = config("SD", true, &[]);
         updated.path_template = "%artist%/%title%".to_string();
-        update_device_config(&mut conn, "d1", &updated).unwrap();
+        update_device_config(&conn, "d1", &updated).unwrap();
         assert_eq!(
             find_device(&conn, "d1").unwrap().path_template,
             "%artist%/%title%"
@@ -745,12 +742,12 @@ mod tests {
 
     #[test]
     fn test_update_device_config_replaces_playlists() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         let p1 = crate::playlist::create_playlist(&conn, "通勤").unwrap();
         let p2 = crate::playlist::create_playlist(&conn, "ドライブ").unwrap();
 
-        update_device_config(&mut conn, "d1", &config("SD", false, &[&p1.id, &p2.id])).unwrap();
+        update_device_config(&conn, "d1", &config("SD", false, &[&p1.id, &p2.id])).unwrap();
         let mut ids = find_device(&conn, "d1").unwrap().playlist_ids;
         ids.sort();
         let mut expected = vec![p1.id.clone(), p2.id.clone()];
@@ -759,7 +756,7 @@ mod tests {
 
         // 見つからないプレイリストは無視し、選び直した内容で置き換える
         update_device_config(
-            &mut conn,
+            &conn,
             "d1",
             &config("車", true, &[&p2.id, "missing-playlist"]),
         )
@@ -773,7 +770,7 @@ mod tests {
     /// オートプレイリストは、プレイリストとは別に選ぶ（消したものは選んでいないことにする）
     #[test]
     fn test_update_device_config_replaces_smart_playlists() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         let rules = crate::smart_playlist::SmartRules::unreadable();
         let smart = crate::smart_playlist::create_smart_playlist(&conn, "高評価", &rules).unwrap();
@@ -782,7 +779,7 @@ mod tests {
         let mut selected = config("SD", false, &[]);
         // 種類を取り違えたIDは、選ばない
         selected.smart_playlist_ids = vec![smart.id.clone(), manual.id.clone()];
-        update_device_config(&mut conn, "d1", &selected).unwrap();
+        update_device_config(&conn, "d1", &selected).unwrap();
         let device = find_device(&conn, "d1").unwrap();
         assert_eq!(device.smart_playlist_ids, std::slice::from_ref(&smart.id));
         assert!(device.playlist_ids.is_empty());
@@ -794,19 +791,19 @@ mod tests {
 
     #[test]
     fn test_update_missing_device_is_not_found() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         assert!(matches!(
-            update_device_config(&mut conn, "missing", &config("SD", true, &[])),
+            update_device_config(&conn, "missing", &config("SD", true, &[])),
             Err(AppError::NotFound(_))
         ));
     }
 
     #[test]
     fn test_deleted_playlist_is_not_listed() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
         let playlist = crate::playlist::create_playlist(&conn, "通勤").unwrap();
-        update_device_config(&mut conn, "d1", &config("SD", false, &[&playlist.id])).unwrap();
+        update_device_config(&conn, "d1", &config("SD", false, &[&playlist.id])).unwrap();
 
         crate::playlist::delete_playlist(&conn, &playlist.id).unwrap();
 
@@ -815,7 +812,7 @@ mod tests {
 
     #[test]
     fn test_set_path_mark_synced_and_delete() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         insert_device(&conn, "d1", "SD", "/Volumes/SD").unwrap();
 
         set_device_path(&conn, "d1", "/Volumes/SD 1").unwrap();
@@ -824,7 +821,7 @@ mod tests {
         assert_eq!(device.path, "/Volumes/SD 1");
         assert!(device.last_synced_at.is_some());
 
-        delete_device(&mut conn, "d1").unwrap();
+        delete_device(&conn, "d1").unwrap();
         assert_eq!(try_find_device(&conn, "d1").unwrap(), None);
     }
 

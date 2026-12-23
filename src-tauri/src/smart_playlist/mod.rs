@@ -235,7 +235,7 @@ pub fn smart_playlist_track_ids(
 /// 作ったプレイリストは、その後の条件の変更・曲の評価などの変更に追随しない（曲を自分で入れた
 /// プレイリストと同じ）。条件に合う曲がなくても、空のプレイリストを作る。
 pub fn save_as_playlist(
-    conn: &mut Connection,
+    conn: &Connection,
     smart_playlist_id: &str,
     name: &str,
     context: EvalContext,
@@ -389,12 +389,12 @@ mod tests {
     /// 今の曲を、並び順のまま通常のプレイリストにする（その後の変更には追随しない）
     #[test]
     fn test_save_as_playlist() {
-        let mut conn = setup();
+        let conn = setup();
         let mut rules = jazz_rules();
         rules.order.descending = true;
         let smart = create_smart_playlist(&conn, "ジャズ", &rules).unwrap();
 
-        let playlist = save_as_playlist(&mut conn, &smart.id, "ジャズ（保存）", context()).unwrap();
+        let playlist = save_as_playlist(&conn, &smart.id, "ジャズ（保存）", context()).unwrap();
         assert_eq!(playlist.name, "ジャズ（保存）");
         assert_eq!(
             crate::playlist::playlist_track_ids(&playlist),
@@ -410,7 +410,7 @@ mod tests {
         );
 
         assert!(matches!(
-            save_as_playlist(&mut conn, "missing", "x", context()),
+            save_as_playlist(&conn, "missing", "x", context()),
             Err(AppError::NotFound(_))
         ));
     }

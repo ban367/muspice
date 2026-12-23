@@ -287,24 +287,21 @@ pub fn register_folder(
         return Ok(None);
     }
 
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    // 中のフォルダの除外は、外のフォルダの除外として`exclusions`に入っている（記録は外部キーで消える）
-    let mut is_music_folder = false;
-    for nested in existing
-        .iter()
-        .filter(|f| is_same_or_within(&f.path, &path))
-    {
-        is_music_folder |= nested.is_music_folder;
-        delete_folder(&tx, &nested.id)?;
-    }
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        // 中のフォルダの除外は、外のフォルダの除外として`exclusions`に入っている（記録は外部キーで消える）
+        let mut is_music_folder = false;
+        for nested in existing
+            .iter()
+            .filter(|f| is_same_or_within(&f.path, &path))
+        {
+            is_music_folder |= nested.is_music_folder;
+            delete_folder(tx, &nested.id)?;
+        }
 
-    let folder_id = insert_folder(&tx, &path, is_music_folder, exclusions)?;
+        let folder_id = insert_folder(tx, &path, is_music_folder, exclusions)?;
 
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    Ok(Some(folder_id))
+        Ok(Some(folder_id))
+    })
 }
 
 /// ライブラリフォルダの記録を足す（スキャンした日時は今。`exclusions`は、読み込まないフォルダとして記録する）
@@ -337,8 +334,8 @@ fn insert_folder(
 /// `exclusions`（フォルダからの相対パス）と一緒に登録して、音楽フォルダの印を付ける。登録済みなら、
 /// 記録（読み込まないフォルダを含む）はそのままで、印だけを付ける。
 ///
-/// 途中で失敗した時に記録を半端に残さないよう、呼び出し側のトランザクションの中で使う
-/// （この中では、トランザクションを始めない）。
+/// ひとまとまりで行い（`db::atomically`）、途中で失敗した時に、記録を半端に残さない。曲の削除などと
+/// 一緒に行う時は、呼び出し側のトランザクションの中で呼ぶ。
 /// @returns 音楽フォルダのID
 pub fn replace_folders_with_music_folder(
     conn: &Connection,
@@ -346,25 +343,27 @@ pub fn replace_folders_with_music_folder(
     exclusions: &[String],
 ) -> AppResult<String> {
     let path = normalize_folder_path(folder_path);
-    let mut registered = None;
-    for folder in find_all_folders(conn)? {
-        if folder.path == path {
-            registered = Some(folder.id);
-        } else {
-            delete_folder(conn, &folder.id)?;
+    crate::db::atomically(conn, db_error("音楽フォルダの設定"), |conn| {
+        let mut registered = None;
+        for folder in find_all_folders(conn)? {
+            if folder.path == path {
+                registered = Some(folder.id);
+            } else {
+                delete_folder(conn, &folder.id)?;
+            }
         }
-    }
-    match registered {
-        Some(folder_id) => {
-            conn.execute(
-                "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
-                [&folder_id],
-            )
-            .map_err(db_error("音楽フォルダの設定"))?;
-            Ok(folder_id)
+        match registered {
+            Some(folder_id) => {
+                conn.execute(
+                    "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
+                    [&folder_id],
+                )
+                .map_err(db_error("音楽フォルダの設定"))?;
+                Ok(folder_id)
+            }
+            None => insert_folder(conn, &path, true, exclusions),
         }
-        None => insert_folder(conn, &path, true, exclusions),
-    }
+    })
 }
 
 /// 音楽フォルダの印を付けたフォルダ（`adopt_music_folder`）
@@ -394,39 +393,37 @@ pub fn adopt_music_folder(
     defaults: &[String],
 ) -> AppResult<Option<AdoptedMusicFolder>> {
     let path = normalize_folder_path(folder_path);
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    if find_music_folder(&tx)?.is_some() {
-        return Ok(None);
-    }
-    let folders = find_all_folders(&tx)?;
-    let adopted = match folders.iter().find(|f| is_same_or_within(&path, &f.path)) {
-        Some(outer) => AdoptedMusicFolder {
-            folder_id: outer.id.clone(),
-            path: outer.path.clone(),
-            registered: false,
-        },
-        None => {
-            let exclusions = import_exclusions(&tx, &path, defaults)?.to_register;
-            for nested in folders.iter().filter(|f| is_same_or_within(&f.path, &path)) {
-                delete_folder(&tx, &nested.id)?;
-            }
-            AdoptedMusicFolder {
-                folder_id: insert_folder(&tx, &path, false, &exclusions)?,
-                path,
-                registered: true,
-            }
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        if find_music_folder(tx)?.is_some() {
+            return Ok(None);
         }
-    };
-    tx.execute(
-        "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
-        [&adopted.folder_id],
-    )
-    .map_err(db_error("音楽フォルダの設定"))?;
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    Ok(Some(adopted))
+        let folders = find_all_folders(tx)?;
+        let adopted = match folders.iter().find(|f| is_same_or_within(&path, &f.path)) {
+            Some(outer) => AdoptedMusicFolder {
+                folder_id: outer.id.clone(),
+                path: outer.path.clone(),
+                registered: false,
+            },
+            None => {
+                let exclusions = import_exclusions(tx, &path, defaults)?.to_register;
+                for nested in folders.iter().filter(|f| is_same_or_within(&f.path, &path)) {
+                    delete_folder(tx, &nested.id)?;
+                }
+                AdoptedMusicFolder {
+                    folder_id: insert_folder(tx, &path, false, &exclusions)?,
+                    path,
+                    registered: true,
+                }
+            }
+        };
+        tx.execute(
+            "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
+            [&adopted.folder_id],
+        )
+        .map_err(db_error("音楽フォルダの設定"))?;
+
+        Ok(Some(adopted))
+    })
 }
 
 /// パスで、ライブラリフォルダを取得する（末尾の区切り文字は区別しない）
@@ -455,22 +452,21 @@ pub fn find_music_folder(conn: &Connection) -> AppResult<Option<FolderRecord>> {
 /// ADR-086）、印だけを移す操作は持たない。テストで、音楽フォルダの印がある状態を作るのに使う。
 #[cfg(test)]
 pub fn set_music_folder(conn: &Connection, folder_id: &str) -> AppResult<()> {
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    clear_music_folder(&tx)?;
-    let updated = tx
-        .execute(
-            "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
-            [folder_id],
-        )
-        .map_err(db_error("音楽フォルダの設定"))?;
-    if updated == 0 {
-        return Err(AppError::NotFound(
-            "ライブラリフォルダが見つかりません".to_string(),
-        ));
-    }
-    tx.commit().map_err(db_error("トランザクションのコミット"))
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        clear_music_folder(tx)?;
+        let updated = tx
+            .execute(
+                "UPDATE library_folders SET is_music_folder = 1 WHERE id = ?1",
+                [folder_id],
+            )
+            .map_err(db_error("音楽フォルダの設定"))?;
+        if updated == 0 {
+            return Err(AppError::NotFound(
+                "ライブラリフォルダが見つかりません".to_string(),
+            ));
+        }
+        Ok(())
+    })
 }
 
 /// 音楽フォルダの設定を外す（ライブラリフォルダの記録は残す。テストで、印を付け替えるのに使う）
@@ -504,22 +500,20 @@ pub fn relocate_folder(conn: &Connection, folder_id: &str, new_path: &str) -> Ap
     let folder = find_folder(conn, folder_id)?;
     let path = normalize_folder_path(new_path);
 
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    let relocated = crate::repository::replace_track_path_prefix(
-        &tx,
-        &track_path_prefix(&folder.path),
-        &track_path_prefix(&path),
-    )?;
-    tx.execute(
-        "UPDATE library_folders SET path = ?2 WHERE id = ?1",
-        rusqlite::params![folder.id, path],
-    )
-    .map_err(db_error("ライブラリフォルダの更新"))?;
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    Ok(relocated)
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let relocated = crate::repository::replace_track_path_prefix(
+            tx,
+            &track_path_prefix(&folder.path),
+            &track_path_prefix(&path),
+        )?;
+        tx.execute(
+            "UPDATE library_folders SET path = ?2 WHERE id = ?1",
+            rusqlite::params![folder.id, path],
+        )
+        .map_err(db_error("ライブラリフォルダの更新"))?;
+
+        Ok(relocated)
+    })
 }
 
 /// スキャンした日時を記録する
@@ -634,19 +628,17 @@ pub fn add_exclusion(
         ));
     }
 
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
-    for nested in existing
-        .iter()
-        .filter(|exclusion| is_same_or_within(&exclusion.path, relative))
-    {
-        delete_exclusion(&tx, &nested.id)?;
-    }
-    let added = insert_exclusion(&tx, folder_id, relative)?;
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    Ok(added)
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        for nested in existing
+            .iter()
+            .filter(|exclusion| is_same_or_within(&exclusion.path, relative))
+        {
+            delete_exclusion(tx, &nested.id)?;
+        }
+        let added = insert_exclusion(tx, folder_id, relative)?;
+
+        Ok(added)
+    })
 }
 
 /// 読み込まないフォルダの記録を削除する（中の曲には触れない）
