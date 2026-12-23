@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenedFiles } from '#lib/bindings.js';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 
 /** 「開かれた」の知らせを聞いている関数 */
@@ -29,7 +30,7 @@ import { player, resetPlayer } from './player.svelte.js';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, duration: 180 } as Track;
+  return makeSharedTrack(id, { duration: 180 });
 }
 
 function opened(overrides: Partial<OpenedFiles> = {}): OpenedFiles {

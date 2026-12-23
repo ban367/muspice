@@ -163,8 +163,8 @@ pub fn atomically<T, E>(
 /// テスト用の、メモリ上のDBを開く（アプリと同じ設定・スキーマにする）
 #[cfg(test)]
 pub fn open_in_memory() -> Connection {
-    let conn = Connection::open_in_memory().expect("インメモリDB作成に失敗");
-    setup_connection(&conn).expect("スキーマの作成に失敗");
+    let conn = Connection::open_in_memory().expect("failed to open an in-memory database");
+    setup_connection(&conn).expect("failed to create the schema");
     conn
 }
 
@@ -714,7 +714,7 @@ mod tests {
              VALUES ('t1', '/test/t1.mp3', 't1.mp3', '夜に駆ける', 'YOASOBI', 'THE BOOK', 'JPOP', 2020, 'mp3', 1000, datetime('now'), datetime('now'))",
             [],
         )
-        .expect("トラック挿入に失敗");
+        .expect("failed to insert a track");
 
         let count_match = |query: &str| -> i64 {
             conn.query_row(
@@ -722,7 +722,7 @@ mod tests {
                 [query],
                 |row| row.get(0),
             )
-            .expect("FTS検索に失敗")
+            .expect("the full-text search failed")
         };
 
         // INSERT後に検索でヒットする
@@ -733,13 +733,13 @@ mod tests {
             "UPDATE tracks SET title = 'アイドル', artist = 'NEWARTIST' WHERE id = 't1'",
             [],
         )
-        .expect("トラック更新に失敗");
+        .expect("failed to update the track");
         assert_eq!(count_match("\"NEWARTIST\""), 1);
         assert_eq!(count_match("\"YOASOBI\""), 0);
 
         // DELETE後はヒットしない
         conn.execute("DELETE FROM tracks WHERE id = 't1'", [])
-            .expect("トラック削除に失敗");
+            .expect("failed to delete the track");
         assert_eq!(count_match("\"NEWARTIST\""), 0);
 
         // FTS5インデックスと実データの整合性チェック
@@ -747,7 +747,7 @@ mod tests {
             "INSERT INTO tracks_fts(tracks_fts) VALUES('integrity-check')",
             [],
         )
-        .expect("FTS5インデックスが破損しています");
+        .expect("the FTS5 index is corrupted");
     }
 
     /// 全文検索の表を作り直している途中で落ちたDB（表を消した後・作った直後）も、次の起動で作り直す
@@ -759,7 +759,7 @@ mod tests {
                 [query],
                 |row| row.get(0),
             )
-            .expect("FTS検索に失敗")
+            .expect("the full-text search failed")
         };
         let interrupted = [
             // 表を消した後（トリガーは、消した表を指したまま残る）
@@ -782,14 +782,14 @@ mod tests {
             ))
             .unwrap();
 
-            setup_connection(&conn).expect("作り直しの続きに失敗");
+            setup_connection(&conn).expect("failed to finish rebuilding the index");
 
             assert_eq!(count_match(&conn, "\"夜明け\""), 1, "{state}");
             conn.execute(
                 "INSERT INTO tracks_fts(tracks_fts) VALUES('integrity-check')",
                 [],
             )
-            .expect("FTS5インデックスが破損しています");
+            .expect("the FTS5 index is corrupted");
             let version: i32 = conn
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .unwrap();
@@ -800,7 +800,7 @@ mod tests {
     /// 表の作りの版を記録し、新しい版のアプリが作ったDBは、何も書き換えずに断る
     #[test]
     fn test_newer_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
 
         // 初めて開いたDBには、今の版を記録する
@@ -839,7 +839,7 @@ mod tests {
     /// リリースの前の版のアプリが作ったDB（版の記録がない・古い版）は、何も書き換えずに断る
     #[test]
     fn test_older_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
         let conn = init_db(path.clone()).unwrap();
         conn.execute_batch(
@@ -916,10 +916,10 @@ mod tests {
     /// 作ったDBは、次の起動でもそのまま開ける
     #[test]
     fn test_init_db() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let test_db_path = dir.path().join("test_music.db");
 
-        let conn = init_db(test_db_path.clone()).expect("DBを作れること");
+        let conn = init_db(test_db_path.clone()).expect("the database should be created");
         assert!(test_db_path.exists());
 
         let tables: Vec<String> = conn
@@ -958,7 +958,7 @@ mod tests {
         )
         .unwrap();
         drop(conn);
-        let conn = init_db(test_db_path).expect("作ったDBを開き直せること");
+        let conn = init_db(test_db_path).expect("the created database should open again");
         let found: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM tracks_fts WHERE tracks_fts MATCH '\"朝の歌\"'",

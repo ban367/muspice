@@ -544,7 +544,7 @@ pub fn settings_json(settings: &crate::settings::Settings) -> AppResult<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     const SETTINGS: &str = r#"{"language":"en"}"#;
 

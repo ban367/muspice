@@ -1,5 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { PlaybackEvent, Track } from '#lib/types/models.js';
 import type { QueryClient } from '@tanstack/svelte-query';
 import type { RestoredPlaybackState } from '#lib/bindings.js';
@@ -64,7 +65,7 @@ vi.mock('#lib/queries/tracks.js', () => ({
 }));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, duration: 180 } as Track;
+  return makeSharedTrack(id, { duration: 180 });
 }
 
 const tracks = ['t1', 't2', 't3'].map(makeTrack);

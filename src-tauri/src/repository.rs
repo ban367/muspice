@@ -1944,7 +1944,7 @@ mod tests {
                 genre
             ],
         )
-        .expect("テストトラック挿入に失敗");
+        .expect("failed to insert a test track");
     }
 
     #[test]
@@ -2112,7 +2112,7 @@ mod tests {
         };
         update_track_stats(&conn, "t1", &stats).unwrap();
         assert_eq!(find_track_stats(&conn).unwrap()["t1"], stats);
-        let first = favorited_at(&conn).expect("お気に入りにした日時を記録する");
+        let first = favorited_at(&conn).expect("the favorited time should be recorded");
 
         // すでにお気に入りなら、日時を変えない。お気に入りでない値では、お気に入りを外さない
         update_track_stats(&conn, "t1", &stats).unwrap();
@@ -2226,35 +2226,9 @@ mod tests {
     fn test_cue_tracks_keep_their_source_and_reject_file_writes() {
         let conn = setup_test_db();
         let create_test_track = |id: &str, path: &str| Track {
-            cue: None,
-            id: id.to_string(),
-            file_path: path.to_string(),
-            file_name: path.rsplit('/').next().unwrap().to_string(),
             title: Some("曲".to_string()),
-            artist: None,
-            album: None,
-            album_artist: None,
-            genre: None,
-            year: None,
-            track_number: None,
-            disc_number: None,
-            duration: None,
-            file_size: 1,
             format: "FLAC".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(id, path)
         };
         let mut track = create_test_track("cue-1", "/Music/Album.cue#01");
         track.cue = Some(TrackCue {
@@ -3642,35 +3616,11 @@ mod tests {
     fn test_insert_and_update_record_album_artist() {
         let conn = setup_test_db();
         let mut track = Track {
-            cue: None,
-            id: "t1".to_string(),
-            file_path: "/test/t1.mp3".to_string(),
-            file_name: "t1.mp3".to_string(),
             title: Some("曲".to_string()),
             artist: Some("アーティストA".to_string()),
             album: Some("アルバム".to_string()),
             album_artist: Some("Various Artists".to_string()),
-            genre: None,
-            year: None,
-            track_number: None,
-            disc_number: None,
-            duration: None,
-            file_size: 1,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track("t1", "/test/t1.mp3")
         };
         track.sort_tags = SortTags {
             title: Some("きょく".to_string()),
@@ -4507,7 +4457,7 @@ mod tests {
              VALUES (?1, ?2, 'f.mp3', 'mp3', 1000, ?3, datetime('now'), datetime('now'))",
             rusqlite::params![id, path, modified_at],
         )
-        .expect("テストトラック挿入に失敗");
+        .expect("failed to insert a test track");
     }
 
     #[test]

@@ -621,9 +621,9 @@ pub(crate) mod tests {
     ///
     /// `LIBRARY_XML_SAMPLE=<XMLのパス> cargo test real_library_xml -- --ignored --nocapture`
     #[test]
-    #[ignore = "実際のライブラリのXMLが必要（LIBRARY_XML_SAMPLEで指定する）"]
+    #[ignore = "needs a real library XML (set LIBRARY_XML_SAMPLE)"]
     fn real_library_xml_can_be_parsed() {
-        let path = std::env::var("LIBRARY_XML_SAMPLE").expect("LIBRARY_XML_SAMPLEを指定する");
+        let path = std::env::var("LIBRARY_XML_SAMPLE").expect("set LIBRARY_XML_SAMPLE");
         let started = std::time::Instant::now();
         let library = parse(Path::new(&path)).unwrap();
         let elapsed = started.elapsed();

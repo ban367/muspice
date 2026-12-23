@@ -212,7 +212,7 @@ fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     #[test]
     fn test_with_extension() {
@@ -235,15 +235,15 @@ mod tests {
         let state = AppState::new(crate::db::open_in_memory());
         state
             .with_db(|db| {
-                db.execute(
-                    "INSERT INTO tracks (id, file_path, file_name, title, format, file_size,
-                                         created_at, updated_at)
-                     VALUES ('a1000000-0000-4000-8000-000000000001', '/Music/a.mp3', 'a.mp3',
-                             'Song', 'MP3', 1, '2026-01-01T00:00:00+00:00',
-                             '2026-01-01T00:00:00+00:00')",
-                    [],
-                )
-                .unwrap();
+                let track = crate::models::Track {
+                    title: Some("Song".to_string()),
+                    format: "MP3".to_string(),
+                    ..crate::test_support::track(
+                        "a1000000-0000-4000-8000-000000000001",
+                        "/Music/a.mp3",
+                    )
+                };
+                crate::test_support::insert_track(db, &track);
                 let playlist = crate::playlist::create_playlist(db, "通勤")?;
                 crate::playlist::add_tracks_to_playlist(
                     db,

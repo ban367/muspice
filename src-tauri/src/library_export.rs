@@ -442,40 +442,25 @@ pub fn build_csv(tracks: &[Track], language: Language) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::{ReplayGain, SortTags, TrackDetails};
+
+    use crate::test_support::TempDir;
 
     fn track(id: &str, path: &str) -> Track {
         Track {
-            cue: None,
-            id: id.to_string(),
-            file_path: path.to_string(),
-            file_name: path.rsplit('/').next().unwrap().to_string(),
             title: Some("Song".to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
-            album_artist: None,
             genre: Some("Rock; Pop".to_string()),
             year: Some(2020),
             track_number: Some(1),
-            disc_number: None,
             duration: Some(185),
             file_size: 1234,
             format: "MP3".to_string(),
             bitrate: Some(320),
             sample_rate: Some(44100),
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
             created_at: "2026-01-02T03:04:05+00:00".to_string(),
             updated_at: "2026-01-03T00:00:00+00:00".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: SortTags::default(),
-            is_missing: false,
-            compilation: false,
-            details: TrackDetails::default(),
+            ..crate::test_support::track(id, path)
         }
     }
 

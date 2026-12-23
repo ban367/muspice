@@ -326,14 +326,14 @@ mod tests {
         fn insert_track(&self, id: &str, path: &str, title: &str) {
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, title, artist, duration,
-                                             format, file_size, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, 'Artist', 200, 'mp3', 1000,
-                                 datetime('now'), datetime('now'))",
-                        rusqlite::params![id, path, path.rsplit('/').next().unwrap(), title],
-                    )
-                    .unwrap();
+                    let track = crate::models::Track {
+                        title: Some(title.to_string()),
+                        artist: Some("Artist".to_string()),
+                        duration: Some(200),
+                        file_size: 1000,
+                        ..crate::test_support::track(id, path)
+                    };
+                    crate::test_support::insert_track(db, &track);
                     Ok(())
                 })
                 .unwrap();

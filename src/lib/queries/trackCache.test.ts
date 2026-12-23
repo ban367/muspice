@@ -1,50 +1,12 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { AlbumGroup, Track } from '#lib/types/models.js';
 import { queryKeys } from './keys.js';
 import { patchTrackInCache, patchTracksData, patchTracksInCache } from './trackCache.js';
 
 function track(id: string, rating = 0): Track {
-  return {
-    id,
-    filePath: `/music/${id}.mp3`,
-    fileName: `${id}.mp3`,
-    title: id,
-    artist: null,
-    album: null,
-    albumArtist: null,
-    genre: null,
-    year: null,
-    trackNumber: null,
-    discNumber: null,
-    duration: null,
-    fileSize: 1,
-    format: 'mp3',
-    bitrate: null,
-    sampleRate: null,
-    isFavorite: false,
-    rating,
-    playCount: 0,
-    skipCount: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-    sortTags: { title: null, artist: null, album: null, albumArtist: null },
-    details: {
-      composer: null,
-      grouping: null,
-      comment: null,
-      bpm: null,
-      bitDepth: null,
-      channels: null,
-      analyzedBpm: null,
-      analyzedKey: null
-    },
-    isMissing: false,
-    cue: null,
-    compilation: false
-  };
+  return makeTrack(id, { rating });
 }
 
 function album(name: string, tracks: Track[]): AlbumGroup {

@@ -911,8 +911,8 @@ mod tests {
             None
         );
     }
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::{ReplayGain, Track};
+    use crate::models::Track;
+    use crate::test_support::TempDir;
 
     /// ライブラリのフォルダ（実ファイルを置く）と、デバイスのフォルダ
     struct Fixture {
@@ -952,35 +952,13 @@ mod tests {
             let path = self.library.join(&file_name);
             fs::write(&path, format!("audio data of {}", title)).unwrap();
             let track = Track {
-                cue: None,
-                id: id.to_string(),
-                file_path: path.to_str().unwrap().to_string(),
-                file_name,
                 title: Some(title.to_string()),
                 artist: Some(artist.to_string()),
                 album: Some(album.to_string()),
-                album_artist: None,
-                is_missing: false,
-                compilation: false,
-                genre: None,
-                year: None,
                 track_number: Some(number),
-                disc_number: None,
                 duration: Some(200),
-                file_size: 0,
                 format: "MP3".to_string(),
-                bitrate: None,
-                sample_rate: None,
-                is_favorite: false,
-                rating: 0,
-                play_count: 0,
-                skip_count: 0,
-                last_played_at: None,
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-                updated_at: "2026-01-01T00:00:00Z".to_string(),
-                replay_gain: ReplayGain::default(),
-                sort_tags: Default::default(),
-                details: Default::default(),
+                ..crate::test_support::track(id, &path)
             };
             self.state
                 .with_db(|db| crate::repository::insert_track(db, &track, None))

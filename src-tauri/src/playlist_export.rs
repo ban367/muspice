@@ -131,17 +131,18 @@ fn plan_files(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     fn insert_track(state: &AppState, id: &str, path: &str) {
         state
             .with_db(|db| {
-                db.execute(
-                    "INSERT INTO tracks (id, file_path, file_name, title, artist, format, file_size, duration)
-                     VALUES (?1, ?2, ?3, ?1, 'Artist', 'mp3', 1, 60)",
-                    rusqlite::params![id, path, format!("{id}.mp3")],
-                )
-                .unwrap();
+                let track = crate::models::Track {
+                    title: Some(id.to_string()),
+                    artist: Some("Artist".to_string()),
+                    duration: Some(60),
+                    ..crate::test_support::track(id, path)
+                };
+                crate::test_support::insert_track(db, &track);
                 Ok(())
             })
             .unwrap();

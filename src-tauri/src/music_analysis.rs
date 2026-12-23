@@ -599,7 +599,7 @@ fn emit_status(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::db::open_in_memory;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     fn insert_track(conn: &Connection, id: &str, duration: i32, play_count: i32) {
         conn.execute(

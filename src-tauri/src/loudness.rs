@@ -260,7 +260,7 @@ mod tests {
     }
 
     fn assert_close(actual: Option<f64>, expected: f64, tolerance: f64) {
-        let actual = actual.expect("ラウドネスを測れるはず");
+        let actual = actual.expect("the loudness should be measurable");
         assert!(
             (actual - expected).abs() <= tolerance,
             "{actual} は {expected} ± {tolerance} のはず"
@@ -431,9 +431,9 @@ mod tests {
     /// LOUDNESS_TEST_FILES=a.flac:b.mp3 cargo test print_file_loudness -- --ignored --nocapture
     /// ```
     #[test]
-    #[ignore = "実際のファイルを使う手動の確認"]
+    #[ignore = "manual check with real files (set LOUDNESS_TEST_FILES)"]
     fn print_file_loudness() {
-        let files = std::env::var("LOUDNESS_TEST_FILES").expect("LOUDNESS_TEST_FILESを指定する");
+        let files = std::env::var("LOUDNESS_TEST_FILES").expect("set LOUDNESS_TEST_FILES");
         let never = AtomicBool::new(false);
         let mut all = Vec::new();
         for file in files.split(':') {

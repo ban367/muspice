@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuCommand } from '#lib/bindings.js';
+import { makeTrack as track } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 
 /** メニューの操作を聞いている関数 */
@@ -59,10 +60,6 @@ import {
 } from './menuCommands.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-function track(id: string): Track {
-  return { id, title: id } as Track;
-}
 
 /** 開いているダイアログ・一覧の検索欄（`document.querySelector`が返すもの） */
 let openDialog: object | null;

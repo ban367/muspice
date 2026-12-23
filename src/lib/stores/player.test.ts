@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import type { QueueEntry } from '#lib/utils/playQueue.js';
 import {
@@ -25,9 +26,9 @@ import {
   toggleAiShuffle
 } from './player.svelte.js';
 
-/** キュー操作の検証に必要なidだけを持つトラック */
+/** キュー操作の検証に使うトラック（`map`へそのまま渡せるように、引数はIDだけにする） */
 function makeTrack(id: string): Track {
-  return { id, title: id } as Track;
+  return makeSharedTrack(id);
 }
 
 const tracks = ['t1', 't2', 't3', 't4'].map(makeTrack);

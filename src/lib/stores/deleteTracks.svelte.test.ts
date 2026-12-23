@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Track } from '#lib/types/models.js';
+import { makeTrack as track } from '#lib/testing/factories.js';
 import { deleteTrackDialog } from './deleteTracks.svelte.js';
 import { TrackDialogState } from './trackDialog.svelte.js';
-
-const track = (id: string) => ({ id }) as Track;
 
 describe('TrackDialogState', () => {
   it('曲がある時だけ開き、閉じると曲を持たない', () => {

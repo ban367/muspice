@@ -456,7 +456,7 @@ pub(super) mod tests {
                 out.clear();
                 if index == 0 {
                     out.push(1.0);
-                    panic!("壊れたファイルでのパニック");
+                    panic!("panic on a corrupted file");
                 }
                 out.resize(10, 0.5);
                 Ok(())
@@ -490,7 +490,7 @@ pub(super) mod tests {
         while result.is_ok() {
             match decoder.next_chunk_limited(None) {
                 Ok(Some(_)) => {}
-                Ok(None) => panic!("壊れたファイルを最後まで読めてしまった"),
+                Ok(None) => panic!("the corrupted file was read to the end"),
                 Err(e) => result = Err(e),
             }
         }

@@ -1435,7 +1435,7 @@ mod tests {
     fn test_cue_sheet_tracks_are_imported_and_rescanned() {
         use crate::playback::test_audio::write_wav;
         use std::fs;
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let album = dir.path().join("Album");
         fs::create_dir_all(&album).unwrap();
         // 7500Hzで4秒（1/75秒が100フレーム）
@@ -1575,7 +1575,7 @@ mod tests {
     #[test]
     fn test_a_file_name_that_is_not_utf8_does_not_stop_the_import() {
         use std::os::unix::ffi::OsStringExt;
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let readable = dir.path().join("a.wav");
         crate::playback::test_audio::write_wav(&readable, 8_000, 1, 8_000);
         // ファイルは作らない（名前を文字列にできないことだけを確かめる。macOSは、UTF-8でない
@@ -1916,7 +1916,7 @@ mod tests {
         .unwrap()
         {
             ImportRun::Imported(report) => report,
-            _ => panic!("取り込んでいない"),
+            _ => panic!("not imported"),
         }
     }
 
@@ -1942,7 +1942,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
 
         // タグのない曲は、アーティスト・アルバムが既定の名前で、タイトルはファイル名
@@ -2331,7 +2331,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
         drop(scope);
 
@@ -2368,7 +2368,7 @@ mod tests {
             },
         )
         .unwrap() else {
-            panic!("取り込んでいない");
+            panic!("not imported");
         };
         drop(scope);
 

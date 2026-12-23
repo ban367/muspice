@@ -1058,7 +1058,7 @@ pub(crate) mod tests {
 
     /// フィクスチャの元の音源をWAVとして書き出す（フィクスチャを作り直すときに使う）
     #[test]
-    #[ignore]
+    #[ignore = "writes the fixture sources (set FIXTURE_SOURCE_DIR)"]
     fn write_fixture_sources() {
         let dir = PathBuf::from(std::env::var("FIXTURE_SOURCE_DIR").unwrap());
         write_wav_samples(
@@ -1075,11 +1075,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/playback")
-            .join(name)
-    }
+    use crate::test_support::playback_fixture as fixture;
 
     /// デコーダーの残りをすべて読み、最初のチャンネルだけを返す
     fn read_first_channel(decoder: &mut TrackDecoder) -> Vec<f32> {

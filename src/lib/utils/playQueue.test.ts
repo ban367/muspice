@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { matchQueueEntries, toQueueEntries } from './playQueue.js';
 
 function makeTrack(id: string): Track {
-  return { id, title: id } as Track;
+  return makeSharedTrack(id);
 }
 
 const [a, b, c] = ['a', 'b', 'c'].map(makeTrack);

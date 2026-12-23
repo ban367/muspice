@@ -278,12 +278,13 @@ mod tests {
     fn setup() -> Connection {
         let conn = crate::db::open_in_memory();
         for (id, genre) in [("track1", "Jazz"), ("track2", "Rock"), ("track3", "Jazz")] {
-            conn.execute(
-                "INSERT INTO tracks (id, file_path, file_name, title, genre, file_size, format)
-                 VALUES (?1, ?2, ?3, ?1, ?4, 0, 'mp3')",
-                rusqlite::params![id, format!("/test/{id}.mp3"), format!("{id}.mp3"), genre],
-            )
-            .unwrap();
+            let track = crate::models::Track {
+                title: Some(id.to_string()),
+                genre: Some(genre.to_string()),
+                file_size: 0,
+                ..crate::test_support::track(id, format!("/test/{id}.mp3"))
+            };
+            crate::test_support::insert_track(&conn, &track);
         }
         conn
     }

@@ -100,8 +100,8 @@ fn restore(state: &AppState, ids: &[String]) -> AppResult<RestoreRemovedResult> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::library::remove_tracks;
+    use crate::test_support::TempDir;
     use std::fs;
 
     /// テスト用の音楽ファイル（タグのない無音のWAV）を作る

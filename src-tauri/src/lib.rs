@@ -52,6 +52,8 @@ mod settings;
 mod smart_playlist;
 mod startup;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod track_notification;
 mod track_relink;
 mod transcode;

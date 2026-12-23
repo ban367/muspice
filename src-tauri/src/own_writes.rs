@@ -112,7 +112,7 @@ fn is_own_change_at(path: &Path, now: Instant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     #[test]
     fn test_own_writes_are_recognized_until_the_file_changes() {

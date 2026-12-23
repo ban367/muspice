@@ -288,11 +288,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/playback")
-            .join(name)
-    }
+    use crate::test_support::playback_fixture as fixture;
 
     fn from_bytes(bytes: Vec<u8>) -> AppResult<WavPackSource<Cursor<Vec<u8>>>> {
         let len = bytes.len() as u64;
@@ -414,7 +410,7 @@ mod tests {
             bytes[FLAGS_OFFSET..FLAGS_OFFSET + 4].copy_from_slice(&(flags | flag).to_le_bytes());
             match from_bytes(bytes) {
                 Err(AppError::Playback(message)) => message,
-                _ => panic!("エラーにならない"),
+                _ => panic!("expected an error"),
             }
         };
 

@@ -321,7 +321,7 @@ pub fn cancel_library_restore(pending: tauri::State<'_, PendingRestore>) -> AppR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
     use rusqlite::Connection;
     use std::fs;
 
@@ -367,7 +367,7 @@ mod tests {
             includes_settings,
         } = plan_restore(&backup)
         else {
-            panic!("復元できるはず");
+            panic!("the restore should be possible");
         };
         assert_eq!(file_name, "a.muspicebackup");
         assert!(created_at.is_some());

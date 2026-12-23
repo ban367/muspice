@@ -165,6 +165,7 @@ src-tauri/src/
 ├── opened_files.rs        # 「このアプリで開く」・Dockのアイコンへのドロップで開かれたファイルの受け取り（インポートして、再生する曲として預かる。ADR-050）
 ├── settings.rs
 ├── startup.rs             # 起動時のDBの開き方（壊れたDBを残して空で起動・起動を続けられない時の知らせ）と、起動時の知らせ（ADR-088）
+├── test_support.rs        # テストの共通の部品（`#[cfg(test)]`。既定値つきの曲・DBへの登録・一時フォルダ・確認用のファイルの場所。ADR-165）
 ├── track_notification.rs  # 曲が変わった時の通知（ADR-046）
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
 ├── transcode.rs           # 形式の変換（デコードした音声の一時ファイル・afconvertでのエンコード・出力先の計画。ADR-054）
@@ -533,12 +534,14 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - 再生エンジン（`playback/`）は、音声デバイスのない環境でも動かせるよう、出力を`OutputBackend`で差し替えてテストする（エンジンをスレッドなしで動かし、出力のコールバックの代わりにテストから音声を取り出す）
   - 非可逆の形式（MP3・AAC・Opus・Vorbis）の、曲の頭・終わりの余分とシークの位置は、`src-tauri/tests/fixtures/playback/`の短いファイルで確かめる（作り直す手順は`decoder.rs`のテストのコメント）
   - 実際の出力デバイスでの再生は、手動のテストで確かめる（音量を0にするため音は出ない）: `PLAYBACK_TEST_FILES=a.flac:b.mp3 cargo test real_output -- --ignored --nocapture`。再生位置・曲の切り替わりの通知と、かかった時間（実時間で再生されたか）、音切れのログを表示する（`PLAYBACK_TEST_CROSSFADE=2`でクロスフェードの秒数、`PLAYBACK_TEST_PLAIN=1`で途中の操作なしを指定できる）
+  - テストの曲のデータ・一時フォルダ・確認用のファイルの場所は、`test_support`（`#[cfg(test)]`）から作る（ADR-165）。`Track`の全項目を、テストごとに書かない: `Track { title: Some("曲".to_string()), ..test_support::track("t1", "/music/t1.mp3") }`のように、テストが確かめる値だけを書く。DBへの登録は`test_support::insert_track(conn, &track)`（アプリの登録の関数を通す。`INSERT INTO tracks`を直に書かない）。一時フォルダは`TempDir`、再生の確認用のファイルは`playback_fixture(name)`
 - フロントエンドのロジック（ストア・ユーティリティ）は Vitest で単体テストする（`npm test`）
   - テストは対象と同じディレクトリに `*.test.ts` として置き、Node環境で実行する。テスト内で`$state`・`$effect`などのRunesを使う場合は `*.svelte.test.ts` にする
   - テストの環境には`localStorage`がない（Node.js 25以降のグローバルの`localStorage`は、`vite.config.js`の`test.execArgv`の`--no-experimental-webstorage`で無効にする。有効のままだと`undefined`を返して警告を出す）。保存を確かめるテストは、メモリ上の実装に差し替える
   - Svelteはアプリと同じクライアント向けにコンパイルする（`vitest.environment.ts`の環境と、Vitest実行時の`resolve.conditions: ['browser']`）。組み込みの`node`環境ではサーバー向けになり、`$effect`が実行されない
   - コンパイルした`.svelte`は、読み込まれた時にDOMの操作の準備をする（Svelte 5.60から。`svelte/internal/init-operations`が`window`・`document`を使う）。テストにはDOMがなく、コンポーネントを描画もしないため、Vitestの実行時だけ、Svelteがブラウザでない環境に使う「何もしない」モジュールに差し替える（`vite.config.js`の`resolve.alias`。`.svelte`を含む依存（`@tanstack/svelte-query`）を読み込むテストが、`window is not defined`で落ちるのを防ぐ）
   - コンポーネント内の判定ロジックはテストしやすいよう `#lib/utils` の純粋関数へ切り出す（例: `selection.ts`、`listNavigation.ts`）
+  - テストの曲のデータは、`#lib/testing/factories`の`makeTrack(id, overrides)`から作る（ADR-165）。`Track`の全項目を、テストごとに書かない（項目を足した時に直すのは、`factories.ts`だけになる）。テストごとの既定値が要る時は、`makeTrack`を呼ぶ薄い関数にする（`const track = (id: string) => makeTrack(id, { duration: 180 })`）。`#lib/testing`は、アプリのコード（テストでないファイル）からimportしない
 - 変更前後で最低限以下を確認する（`npm run verify`で、CIと同じ並びで、まとめて流せる。失敗した所で止まり、そのチェックの終了コードで終わる。`-- --frontend`・`-- --backend`で、片方だけを流す。先に、`node_modules`が`package-lock.json`と合っているかを確かめ、合っていなければ流さない（古い`node_modules`のままでも、チェックは通ってしまうため）。CIのコマンドを変えたら、`scripts/verify.mjs`も変える（食い違うと、`verify.test.mjs`が落ちる））
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）
   - Lint（`npm run lint`）: 警告も失敗扱い（`--max-warnings 0`）

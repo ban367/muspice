@@ -1060,7 +1060,7 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
         assert!(parse_network_mount_points("").is_empty());
     }
 
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     fn setup_test_db() -> Connection {
         crate::db::open_in_memory()
@@ -1179,7 +1179,7 @@ nas:/export on /private/var/automount/nfs (nfs, nodev, nosuid, automounted)
         mark_scanned(&conn, &folder_id).unwrap();
 
         let scanned_at = find_folder(&conn, &folder_id).unwrap().last_scanned_at;
-        let scanned_at = scanned_at.expect("スキャンした日時を記録する");
+        let scanned_at = scanned_at.expect("the scan time should be recorded");
         assert!(
             crate::datetime::parse_rfc3339(&scanned_at).is_some(),
             "{scanned_at}"

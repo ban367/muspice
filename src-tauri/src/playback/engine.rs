@@ -1802,7 +1802,7 @@ mod tests {
         }
 
         fn decode_block(&mut self, index: usize, out: &mut Vec<f32>) -> AppResult<()> {
-            let (_, frames) = self.block_range(index)?.expect("ブロックがあるはず");
+            let (_, frames) = self.block_range(index)?.expect("there should be a block");
             out.clear();
             out.resize(frames as usize, FAILING_VALUE);
             Ok(())
@@ -1899,7 +1899,7 @@ mod tests {
             if self.engine.opening.is_some() {
                 self.wait_opened();
             }
-            result.try_recv().expect("結果が返っていない")
+            result.try_recv().expect("no result was returned")
         }
 
         /// 続けて再生する曲を伝える（開き終えるのを待たない。結果は、返り値から受け取る）
@@ -1915,7 +1915,7 @@ mod tests {
                 let command = self
                     .commands
                     .recv_timeout(Duration::from_secs(10))
-                    .expect("開き終えた通知が届かない");
+                    .expect("the opened notification did not arrive");
                 let opened = matches!(command, Command::NextOpened { .. });
                 self.send(command);
                 if opened {
@@ -2213,11 +2213,7 @@ mod tests {
     /// 専用のデコーダーで読む形式（WavPack・APE）も、続けて切れ目なく再生する
     #[test]
     fn test_block_format_tracks_follow_each_other() {
-        let fixture = |name: &str| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/playback")
-                .join(name)
-        };
+        let fixture = crate::test_support::playback_fixture;
         let mut harness = Harness::new();
         // どちらも0.5秒（44.1kHz。出力のレートへ変換される）
         harness.play(1, &fixture("wavpack.wv")).unwrap();
@@ -2433,7 +2429,7 @@ mod tests {
         let first = harness.track("a.wav", 8_000);
         let second = harness.track("b.wav", 8_000);
         harness.play(1, &first).unwrap();
-        harness.engine.open_decoder = Arc::new(|_: &Path| panic!("壊れたファイルでのパニック"));
+        harness.engine.open_decoder = Arc::new(|_: &Path| panic!("panic on a corrupted file"));
 
         // パニックの内容を、テストの出力に出さない
         let hook = std::panic::take_hook();
@@ -3778,10 +3774,10 @@ mod tests {
     /// `PLAYBACK_TEST_CROSSFADE`に、クロスフェードの秒数を指定できる。
     /// `PLAYBACK_TEST_SPEED`に、再生速度（倍）を指定できる（かかる時間が、速さの分だけ変わる）。
     #[test]
-    #[ignore]
+    #[ignore = "plays through the real output device (set PLAYBACK_TEST_FILES)"]
     fn real_output_plays_files_in_real_time() {
         let files: Vec<PathBuf> = std::env::var("PLAYBACK_TEST_FILES")
-            .expect("PLAYBACK_TEST_FILESに、再生するファイルを:区切りで指定する")
+            .expect("set PLAYBACK_TEST_FILES to the files to play, separated by colons")
             .split(':')
             .map(PathBuf::from)
             .collect();

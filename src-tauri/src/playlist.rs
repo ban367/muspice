@@ -697,13 +697,12 @@ mod tests {
     }
 
     fn insert_test_track(conn: &Connection, id: &str) {
-        let now = crate::datetime::now_rfc3339();
-        conn.execute(
-            "INSERT INTO tracks (id, file_path, file_name, title, created_at, updated_at, file_size, format)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'mp3')",
-            rusqlite::params![id, format!("/test/{id}.mp3"), "test.mp3", "Test Track", now, now],
-        )
-        .unwrap();
+        let track = crate::models::Track {
+            title: Some("Test Track".to_string()),
+            file_size: 0,
+            ..crate::test_support::track(id, format!("/test/{id}.mp3"))
+        };
+        crate::test_support::insert_track(conn, &track);
     }
 
     /// プレイリストに1曲を追加する（追加したらtrue）
@@ -856,7 +855,7 @@ mod tests {
             playlists
                 .iter()
                 .find(|p| p.id == id)
-                .expect("プレイリストが見つかりません")
+                .expect("the playlist should exist")
         };
 
         // それぞれ自分のトラックだけを持ち、position順に並ぶ

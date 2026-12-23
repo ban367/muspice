@@ -1445,7 +1445,7 @@ mod tests {
     /// WAV（ID3v2）は生成し、MP3（ID3v2）・M4A（MP4）・FLAC / Ogg Vorbis / Opus / Oggの中のFLAC
     /// （Vorbisコメント）・WavPack / APE（APEv2）は、再生エンジンのテスト用のファイルを写す。
     fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let mut files = vec![dir.join("generated.wav")];
         write_test_wav(&files[0]);
         for name in [
@@ -1716,7 +1716,7 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let options = ParseOptions::new().read_properties(false);
 
         // MP3: `POPM`に186（MusicBeeの書き手）。ほかの項目を保存しても変わらない
@@ -1877,7 +1877,7 @@ mod tests {
     fn test_opus_replay_gain_tags_are_replaced_by_r128() {
         let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let file = dir.join("opus.opus");
         std::fs::copy(fixtures.join("opus.opus"), &file).unwrap();
         // ほかのアプリが、Opusの決まりにない`REPLAYGAIN_*`を書いていたファイル
@@ -2080,9 +2080,9 @@ mod tests {
     ///
     /// `TAG_TEST_DIR=<音楽ファイルを置いたフォルダ> cargo test write_tags_to_real_files -- --ignored`
     #[test]
-    #[ignore = "実際のファイルが必要（TAG_TEST_DIRで指定する。ファイルを書き換える）"]
+    #[ignore = "needs real files (set TAG_TEST_DIR; the files are rewritten)"]
     fn write_tags_to_real_files() {
-        let dir = std::env::var("TAG_TEST_DIR").expect("TAG_TEST_DIRを指定する");
+        let dir = std::env::var("TAG_TEST_DIR").expect("set TAG_TEST_DIR");
         let metadata = full_metadata();
         for entry in std::fs::read_dir(dir).unwrap() {
             let file = entry.unwrap().path();
@@ -2101,9 +2101,9 @@ mod tests {
     ///
     /// `TAG_TEST_DIR=<音楽ファイルを置いたフォルダ> cargo test write_multiple_values_to_real_files -- --ignored`
     #[test]
-    #[ignore = "実際のファイルが必要（TAG_TEST_DIRで指定する。ファイルを書き換える）"]
+    #[ignore = "needs real files (set TAG_TEST_DIR; the files are rewritten)"]
     fn write_multiple_values_to_real_files() {
-        let dir = std::env::var("TAG_TEST_DIR").expect("TAG_TEST_DIRを指定する");
+        let dir = std::env::var("TAG_TEST_DIR").expect("set TAG_TEST_DIR");
         let metadata = Metadata {
             artist: Some("Artist A; Artist B".to_string()),
             genre: Some("Rock; Pop".to_string()),
@@ -2136,14 +2136,15 @@ mod tests {
     /// `TAG_TEST_DIR=<音楽ファイルを置いたフォルダ> ART_TEST_IMAGE=<画像> ART_TEST_STEP=<embed|remove>
     /// cargo test write_album_art_to_real_files -- --ignored`
     #[test]
-    #[ignore = "実際のファイルが必要（TAG_TEST_DIRで指定する。ファイルを書き換える）"]
+    #[ignore = "needs real files (set TAG_TEST_DIR; the files are rewritten)"]
     fn write_album_art_to_real_files() {
-        let dir = std::env::var("TAG_TEST_DIR").expect("TAG_TEST_DIRを指定する");
+        let dir = std::env::var("TAG_TEST_DIR").expect("set TAG_TEST_DIR");
         let step = std::env::var("ART_TEST_STEP").unwrap_or_else(|_| "embed".to_string());
         let image = (step == "embed").then(|| {
-            let path = std::env::var("ART_TEST_IMAGE").expect("ART_TEST_IMAGEを指定する");
+            let path = std::env::var("ART_TEST_IMAGE").expect("set ART_TEST_IMAGE");
             let data = std::fs::read(path).unwrap();
-            let mime_type = sniff_image_mime_type(&data).expect("JPEGかPNGを指定する");
+            let mime_type =
+                sniff_image_mime_type(&data).expect("the image must be a JPEG or a PNG");
             embedded(data, mime_type)
         });
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -2495,7 +2496,7 @@ mod tests {
 
     /// 再生エンジンのテスト用のファイルを、一時フォルダに写す
     fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         let file = dir.join(name);
         std::fs::copy(fixtures.join(name), &file).unwrap();
         file
@@ -2637,7 +2638,7 @@ mod tests {
         .unwrap();
 
         let mpeg = read_mpeg(&file);
-        let id3v1 = mpeg.id3v1().expect("ID3v1のタグが残る");
+        let id3v1 = mpeg.id3v1().expect("the ID3v1 tag should remain");
         assert_eq!(id3v1.title.as_deref(), Some("New Title"));
         assert_eq!(id3v1.artist.as_deref(), Some("A; B"));
         assert_eq!(id3v1.album.as_deref(), Some("New Album"));
@@ -2692,7 +2693,11 @@ mod tests {
 
             let mut reader = BufReader::new(File::open(&file).unwrap());
             let wav = WavFile::read_from(&mut reader, ParseOptions::new()).unwrap();
-            let info: Tag = wav.riff_info().cloned().expect("RIFF INFOが残る").into();
+            let info: Tag = wav
+                .riff_info()
+                .cloned()
+                .expect("the RIFF INFO chunk should remain")
+                .into();
             assert_eq!(info.title().as_deref(), Some(title));
             let artists: Vec<&str> = info.get_strings(ItemKey::TrackArtist).collect();
             assert_eq!(artists, ["Info Artist; Other"]);
