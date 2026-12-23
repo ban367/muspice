@@ -7,23 +7,23 @@
 //! フロントエンドがmessageをそのまま出すのは、利用者向けに書いた文だけを持つコード
 //! （`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`）。ほかのコードのmessageは、OSやSQLiteの
 //! エラーを含むことがあるため、コードごとの汎用の文に置き換える（messageはログに残る）。
-//! 利用者が読んで動ける理由（何が実行中か・デバイスが外れた）は、`Lock`・`Io`ではなく
+//! 利用者が読んで動ける理由（何が実行中か・デバイスが外れた）は、`Io`などではなく
 //! `Busy`・`Unavailable`で返す。
+//!
+//! ロックを取れない、というエラーはない。`Mutex`を持ったままパニックしたスレッドがあっても、
+//! 回復して続ける（`AppState::with_db`・`Held`など。ADR-158）。
 
 use serde::Serialize;
 use thiserror::Error;
 
 /// アプリケーション全体で使用するエラー型
 ///
-/// serdeのadjacently tagged表現により `{ "code": "LOCK", "message": "..." }`
+/// serdeのadjacently tagged表現により `{ "code": "DATABASE", "message": "..." }`
 /// 形式でシリアライズされる。specta::Typeによりコードのリテラル型union
 /// としてTypeScriptへエクスポートされる。
 #[derive(Debug, Clone, PartialEq, Eq, Error, Serialize, specta::Type)]
 #[serde(tag = "code", content = "message", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AppError {
-    /// ロック取得の失敗（DBロック・ステートロック）
-    #[error("{0}")]
-    Lock(String),
     /// データベース操作の失敗
     #[error("{0}")]
     Database(String),
@@ -45,7 +45,7 @@ pub enum AppError {
     /// アプリのほかの処理が実行中のため、今はできない
     ///
     /// messageは、何が実行中かを書いた利用者向けの文で、フロントエンドはそのまま出す
-    /// （`Lock`は、ロックを取れなかったなどの技術的な失敗で、汎用の文になる）。
+    /// （`Database`・`Io`は、技術的な失敗で、汎用の文になる）。
     #[error("{0}")]
     Busy(String),
     /// デバイス・ドライブが、今は使えない状態にある（外れた・ほかのアプリが使っている）
@@ -175,13 +175,6 @@ mod tests {
         let json = serde_json::to_value(&unavailable).unwrap();
         assert_eq!(json["code"], "UNAVAILABLE");
         assert_eq!(json["message"], "デバイスが見つかりません");
-    }
-
-    #[test]
-    fn test_serialize_lock_code() {
-        let error = AppError::Lock("データベースロックの取得に失敗しました".to_string());
-        let json = serde_json::to_value(&error).unwrap();
-        assert_eq!(json["code"], "LOCK");
     }
 
     /// 操作の名前とSQLiteのエラーを、1つのメッセージにする

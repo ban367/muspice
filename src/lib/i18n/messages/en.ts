@@ -96,7 +96,6 @@ export const en: Messages = {
     byCode: {
       NOT_FOUND: 'The item could not be found. It may have been moved or deleted.',
       VALIDATION: 'The input is invalid. Please check the values and try again.',
-      LOCK: 'Another operation is in progress. Please wait a moment and try again.',
       BUSY: 'Another task is running. Wait for it to finish, or stop it, and try again.',
       UNAVAILABLE:
         'The device is not available. It may have been disconnected, or another app may be using it.',

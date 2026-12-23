@@ -1,8 +1,9 @@
 //! 音量（ラウドネス）の解析のコマンド
 
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::events::{LibraryChanged, LoudnessScanFinished, LoudnessScanProgress};
+use crate::events::{LoudnessScanFinished, LoudnessScanProgress};
 use crate::loudness_scan::{
     LoudnessScanResult, LoudnessScanState, ScanScope, plan_units, scan_units,
 };
@@ -105,10 +106,8 @@ pub async fn start_loudness_scan(
             result.error_count,
             result.cancelled
         );
-        if result.written_count > 0
-            && let Err(e) = LibraryChanged.emit(&app)
-        {
-            log::warn!("Failed to emit library change event: {}", e);
+        if result.written_count > 0 {
+            notify_library_changed(&app);
         }
         if let Err(e) = LoudnessScanFinished(result.clone()).emit(&app) {
             log::warn!("Failed to emit loudness analysis completion event: {}", e);

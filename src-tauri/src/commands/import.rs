@@ -12,10 +12,11 @@
 //! 従ってコピーし、ライブラリフォルダの外のフォルダを取り込む時は、取り込まずに預かって、参照するか
 //! コピーするかを画面に選ばせる（`ImportOutcome::ChooseFolderMode` → `import_pending_folders`）。
 
+use super::notify_library_changed;
 use super::{file_dialog, pick_folder, run_blocking};
 use crate::cancel_scope::{CancelFlag, CancelScope};
 use crate::error::{AppError, AppResult};
-use crate::events::{ImportPhase, ImportProgress, LibraryChanged};
+use crate::events::{ImportPhase, ImportProgress};
 use crate::file_organize::Template;
 use crate::library::{
     DuplicateAction, ImportResult, ScannedFolder, get_default_title, get_file_format,
@@ -36,7 +37,6 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use uuid::Uuid;
@@ -103,12 +103,13 @@ pub enum FolderImportMode {
     Copy,
 }
 
-/// 参照かコピーかを選ぶまで預かっている取り込み（Tauriの管理状態。多くても1つ）
-#[derive(Default)]
-pub struct PendingImport(Mutex<Option<PendingTargets>>);
+crate::held::held_state! {
+    /// 参照かコピーかを選ぶまで預かっている取り込み（Tauriの管理状態。多くても1つ）
+    pub struct PendingImport(PendingTargets);
+}
 
 /// 預かっている取り込みの対象
-struct PendingTargets {
+pub struct PendingTargets {
     files: Vec<PathBuf>,
     folders: Vec<ScannedImportFolder>,
 }
@@ -119,32 +120,18 @@ impl PendingImport {
     /// 参照かコピーかを選ぶ画面を出している間に、別のフォルダをドロップ・選んだ場合に、先に預かった
     /// フォルダを黙って手放さない（取り込まれずに消えてしまう）。
     fn hold_new(&self, targets: PendingTargets) -> AppResult<()> {
-        let mut pending = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.is_some() {
-            return Err(AppError::Validation(
+        if self.hold_if_empty(targets) {
+            Ok(())
+        } else {
+            Err(AppError::Validation(
                 crate::error::reason::IMPORT_CHOICE_PENDING.to_string(),
-            ));
+            ))
         }
-        *pending = Some(targets);
-        Ok(())
     }
 
     /// 取り出した取り込みを、預かり直す（コピーできなかった時。その間に新しく預かったものは置き換えない）
     fn hold_again(&self, targets: PendingTargets) {
-        let mut pending = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.is_none() {
-            *pending = Some(targets);
-        }
-    }
-
-    fn take(&self) -> Option<PendingTargets> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
+        self.hold_if_empty(targets);
     }
 }
 
@@ -465,9 +452,7 @@ pub(crate) fn import_and_notify(
             .state::<LibrarySync>()
             .refresh_watches(app_handle);
         // 曲の一覧と、設定ウィンドウのライブラリフォルダの一覧に反映させる
-        if let Err(e) = LibraryChanged.emit(app_handle) {
-            log::warn!("Failed to emit library change event: {}", e);
-        }
+        notify_library_changed(app_handle);
     }
     Ok(run)
 }
@@ -959,10 +944,8 @@ fn import_with_copy(
     // 途中で登録できなくなった場合も、登録できた曲のフォルダの画像はコピーする
     copy_folder_images(&copied, &mut buffer);
     // 見つからない曲に結び付けた曲は、アルバムアートを読み直させる
-    if result.relinked_count > 0
-        && let Ok(mut cache) = state.album_art_cache.lock()
-    {
-        cache.clear();
+    if result.relinked_count > 0 {
+        state.clear_album_art_cache();
     }
     if let Some(e) = failure {
         return Err(e);
@@ -1348,9 +1331,7 @@ pub(super) fn import_audio_files(
     }
 
     // 同じパスのファイルが差し替わった可能性があるため、アルバムアートを読み直させる
-    if let Ok(mut cache) = state.album_art_cache.lock() {
-        cache.clear();
-    }
+    state.clear_album_art_cache();
 
     Ok(ImportResult {
         imported_count,

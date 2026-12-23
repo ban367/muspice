@@ -37,7 +37,8 @@ pub fn take_dropped_paths(
     let mut last = state
         .last_change_count
         .lock()
-        .map_err(|_| AppError::Lock("ドロップの状態を取得できません".to_string()))?;
+        // ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは、数だけ）
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if *last == Some(change_count) {
         return Err(AppError::Validation(
             "このドロップは、すでにインポートしました".to_string(),
