@@ -37,7 +37,10 @@
     watchMenuCommands
   } from '#lib/stores/menuCommands.js';
   import { reloadLibrary } from '#lib/stores/libraryReload.js';
-  import { showStartupNotices } from '#lib/stores/startupNotices.js';
+  import {
+    showStartupNotices,
+    warnUnregisteredGlobalShortcuts
+  } from '#lib/stores/startupNotices.js';
   import { handleError } from '#lib/stores/error.svelte.js';
   import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
@@ -78,6 +81,8 @@
   onMount(() => {
     // 起動の途中で起きた問題（DBを開けずに空のライブラリで起動した、など）を知らせる
     showStartupNotices().catch((error) => handleError(error, m.startup.context));
+    // グローバルホットキーを登録できなかった時（ほかのアプリが使っている）も知らせる
+    void warnUnregisteredGlobalShortcuts();
 
     // メニューバーの、ダイアログを開く・表示を切り替える項目は、ダイアログ・曲の情報の編集画面を
     // 開いている間は受け付けない（メインウィンドウで行う操作（`watchMenuCommands`）と同じ決まり）

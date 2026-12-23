@@ -59,6 +59,11 @@
       (device.syncAll || device.playlistIds.length > 0 || device.smartPlaylistIds.length > 0)
   );
 
+  /** 同期のボタンが押せない理由を書いた要素（読み上げで、ボタンに結び付ける） */
+  const syncBlockedReasonId = $derived(
+    !device?.connected ? 'device-disconnected-hint' : !hasSource ? 'device-source-hint' : undefined
+  );
+
   let isSyncDialogOpen = $state(false);
 
   /** 設定の一部を変えて保存する */
@@ -180,7 +185,7 @@
             class="btn-sync"
             onclick={openSyncDialog}
             disabled={!device.connected || !hasSource}
-            title={device.connected && !hasSource ? m.devices.noSource : undefined}
+            aria-describedby={syncBlockedReasonId}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -202,14 +207,19 @@
       </div>
 
       {#if !device.connected}
-        <p class="message-info disconnected-hint">{m.devices.disconnectedHint}</p>
+        <p id="device-disconnected-hint" class="message-info disconnected-hint">
+          {m.devices.disconnectedHint}
+        </p>
       {/if}
 
       <section class="source-section">
         <h2 id="device-source-title" class="source-title">{m.devices.sourceTitle}</h2>
         <!-- 選んだ内容の曲数とサイズ（コピー済みの曲・歌詞と画像を含めない、ライブラリでの合計） -->
-        <p class="hint source-hint">
-          {#if selectionQuery.data && hasSource}
+        <p id="device-source-hint" class="hint source-hint">
+          {#if !hasSource}
+            <!-- 同期のボタンが押せない理由（ホバーの`title`だけにしない） -->
+            <span class="text-warning">{m.devices.noSource}</span>
+          {:else if selectionQuery.data}
             {m.devices.selectionSummary(
               selectionQuery.data.trackCount,
               formatFileSize(selectionQuery.data.totalBytes)
