@@ -9,7 +9,7 @@ import { commands } from '#lib/bindings.js';
 import type { SmartPlaylist, SmartRules } from '#lib/types/models.js';
 import { showSuccess } from '#lib/stores/error.svelte.js';
 import { forgetTrackListView, smartPlaylistSortViewId } from '#lib/stores/trackListView.svelte.js';
-import { invalidateDeviceSelections } from './invalidation.js';
+import { invalidateDeviceSelections, invalidateSyncSummaries } from './invalidation.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
@@ -104,7 +104,7 @@ export function useUpdateSmartPlaylistMutation() {
         queryKey: queryKeys.tracks.smartPlaylist(smartPlaylist.id)
       });
       // デバイスが同期するオートプレイリストの曲も変わる
-      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      invalidateSyncSummaries(queryClient);
       showSuccess(m.notices.smartPlaylistUpdated);
     }
   }));
@@ -213,7 +213,7 @@ export function useReshuffleSmartPlaylistsMutation() {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.smartPlaylists });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      invalidateSyncSummaries(queryClient);
     }
   }));
 }

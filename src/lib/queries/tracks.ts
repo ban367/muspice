@@ -22,59 +22,15 @@ import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { patchTrackInCache, patchTracksInCache } from './trackCache.js';
 import { sortByName, sortTracksByArtistAndAlbum } from '#lib/utils/nameSort.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
+import {
+  invalidateAllTrackQueries,
+  invalidateSyncSummaries,
+  invalidateTagQueries,
+  invalidateTrackListQueries
+} from './invalidation.js';
 
 // 呼び出し側の利便性のため、このモジュールからも型を再エクスポートする
 export type { DeleteResult };
-
-// ========== Query Invalidation ヘルパー ==========
-
-/**
- * 曲の一覧と、アルバム・アーティスト・ジャンルの一覧を無効化（インポート・メタデータ編集時）
- *
- * `queryKeys.tracks.all`をプレフィックスに持つ全クエリ（全曲の一覧・検索・フィルタ・
- * アルバムやプレイリストの曲など）を無効化する。
- */
-export function invalidateTrackListQueries(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.all });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.albums.list });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.artists.list });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.genres.list });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.unique.all });
-  // デバイスの同期する内容の見通し（曲数・サイズ）も変わる（オートプレイリストの曲・ファイルのサイズ）
-  void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
-  // プレイリストは除外（プレイリストに入っている曲のIDは変わらない）
-}
-
-/**
- * 全トラック関連クエリとプレイリストを無効化（トラックの削除時、他のウィンドウでライブラリが変わった時）
- *
- * トラックを削除するとプレイリストの中からも消えるため、プレイリストも無効化する。
- */
-function invalidateAllTrackQueries(queryClient: QueryClient) {
-  invalidateTrackListQueries(queryClient);
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
-}
-
-/**
- * ライブラリが変わった時（`LibraryChanged`。インポート・再スキャン・ファイルの整理・ライブラリフォルダの
- * 削除と付け替え・音楽フォルダの設定・ほかのウィンドウでの変更）に、曲・プレイリストと、ライブラリフォルダ・
- * 音楽フォルダを無効化する
- *
- * ライブラリフォルダの一覧は、フォルダ別の画面が木の根に使う（古いままだと、新しいフォルダの曲が
- * 曲ごとの根に分かれて出る）。
- */
-export function invalidateLibraryQueries(queryClient: QueryClient) {
-  invalidateAllTrackQueries(queryClient);
-  // 音楽フォルダを変えてライブラリを置き換えると、プレイリストのフォルダも消える（ADR-086）
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.libraryFolders });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.musicFolder });
-  // ライブラリを置き換えると、プレイリストがすべて消え、デバイスが同期する対象からも外れる（ADR-086）。
-  // 曲が消えると、再生履歴の行も消える（オートプレイリストの一覧は、ライブラリが変わっても変わらない。
-  // その曲は、上の`tracks.all`で取り直す）
-  void queryClient.invalidateQueries({ queryKey: queryKeys.syncDevices });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
-}
 
 // ========== 読み取りクエリ ==========
 
@@ -387,7 +343,7 @@ export function useSetFavoriteMutation() {
       // お気に入りの一覧は、入っている曲と並びが変わるため取り直す
       void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.favorites });
       // お気に入りを条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      invalidateSyncSummaries(queryClient);
     }
   }));
 }
@@ -407,7 +363,7 @@ export function useSetRatingMutation() {
     onSuccess: (_result, { trackId, rating }) => {
       patchTrackInCache(queryClient, trackId, { rating });
       // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      invalidateSyncSummaries(queryClient);
     }
   }));
 }
@@ -476,14 +432,6 @@ function notifyNotOrganized(organized: KeepOrganizedResult | null) {
   if (organized && organized.notMovedCount > 0) {
     showWarning(m.musicFolder.keepOrganizedNotMoved(organized.notMovedCount));
   }
-}
-
-/**
- * タグを書き換えた後に、ファイルから読んだタグのキャッシュを捨て、歌詞を読み直す
- */
-export function invalidateTagQueries(queryClient: QueryClient) {
-  queryClient.removeQueries({ queryKey: queryKeys.trackTags.all });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.trackLyrics.all });
 }
 
 /**

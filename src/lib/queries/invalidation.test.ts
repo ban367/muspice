@@ -1,11 +1,16 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { describe, expect, it } from 'vitest';
-import { invalidateDeviceSelections } from './invalidation.js';
+import {
+  invalidateDeviceSelections,
+  invalidateLibraryQueries,
+  invalidatePlaylistFolderQueries,
+  invalidatePlaylistQueries,
+  invalidateSyncSummaries,
+  invalidateTrackListQueries
+} from './invalidation.js';
 import { queryKeys } from './keys.js';
 import playlistsSource from './playlists.ts?raw';
 import smartPlaylistsSource from './smartPlaylists.ts?raw';
-import { invalidatePlaylistQueries } from './playlists.js';
-import { invalidateLibraryQueries } from './tracks.js';
 import { applyTracksEdited } from './trackEditor.js';
 import { albumArtVersion } from '#lib/stores/albumArt.svelte.js';
 
@@ -163,5 +168,78 @@ describe('applyTracksEdited', () => {
 
     expect(isInvalidated(client, queryKeys.albumArtInfo.track('a'))).toBe(true);
     expect(albumArtVersion('edited-art')).toBe(1);
+  });
+});
+
+describe('まとめた無効化の関数', () => {
+  it('曲の一覧が変わった時は、プレイリストの一覧を取り直さない（入っている曲のIDは変わらない）', () => {
+    const client = clientWith([
+      queryKeys.tracks.list,
+      queryKeys.tracks.favorites,
+      queryKeys.albums.list,
+      queryKeys.artists.list,
+      queryKeys.genres.list,
+      queryKeys.syncSelectionSummary('d1'),
+      queryKeys.playlists,
+      queryKeys.playHistory
+    ]);
+
+    invalidateTrackListQueries(client);
+
+    for (const key of [
+      queryKeys.tracks.list,
+      queryKeys.tracks.favorites,
+      queryKeys.albums.list,
+      queryKeys.artists.list,
+      queryKeys.genres.list,
+      queryKeys.syncSelectionSummary('d1')
+    ]) {
+      expect(isInvalidated(client, key), JSON.stringify(key)).toBe(true);
+    }
+    expect(isInvalidated(client, queryKeys.playlists)).toBe(false);
+    expect(isInvalidated(client, queryKeys.playHistory)).toBe(false);
+  });
+
+  it('デバイスの見通しだけを取り直す関数は、デバイスの一覧を取り直さない', () => {
+    const client = clientWith([queryKeys.syncSelectionSummary('d1'), queryKeys.syncDevices]);
+
+    invalidateSyncSummaries(client);
+
+    expect(isInvalidated(client, queryKeys.syncSelectionSummary('d1'))).toBe(true);
+    expect(isInvalidated(client, queryKeys.syncDevices)).toBe(false);
+  });
+
+  it('プレイリストのフォルダを変えた時は、フォルダとプレイリストの一覧を取り直す', () => {
+    const client = clientWith([
+      queryKeys.playlistFolders,
+      queryKeys.playlists,
+      queryKeys.tracks.playlist('a')
+    ]);
+
+    invalidatePlaylistFolderQueries(client);
+
+    expect(isInvalidated(client, queryKeys.playlistFolders)).toBe(true);
+    expect(isInvalidated(client, queryKeys.playlists)).toBe(true);
+    expect(isInvalidated(client, queryKeys.tracks.playlist('a'))).toBe(false);
+  });
+});
+
+describe('無効化の書き方の決まり', () => {
+  /** `#lib/queries`と`#lib/stores`の、テストでないモジュールの中身 */
+  const sources = import.meta.glob(['./*.ts', '../stores/*.ts', '!**/*.test.ts'], {
+    query: '?raw',
+    import: 'default',
+    eager: true
+  });
+
+  it('デバイスの見通しのキーは、まとめた関数の中でだけ無効化する', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !path.endsWith('/invalidation.ts'))
+      .filter(([, source]) =>
+        /invalidateQueries\(\{\s*queryKey: queryKeys\.syncSelectionSummaries\b/.test(source)
+      )
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
   });
 });

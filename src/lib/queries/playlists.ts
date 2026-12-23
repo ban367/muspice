@@ -7,33 +7,15 @@ import {
 import { commands } from '#lib/bindings.js';
 import type { Playlist, PlaylistFolder, PlaylistTrack } from '#lib/types/models.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
-import { invalidateDeviceSelections } from './invalidation.js';
+import {
+  invalidateDeviceSelections,
+  invalidatePlaylistFolderQueries,
+  invalidatePlaylistQueries
+} from './invalidation.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { forgetTrackListView, playlistSortViewId } from '#lib/stores/trackListView.svelte.js';
-
-/**
- * プレイリストの一覧を無効化し、曲を変えたプレイリストがあれば、その曲も無効化する
- *
- * 曲を取り直すのは、曲を変えた（追加・削除・並べ替え）プレイリストだけ。ほかのプレイリストは取り直さない。
- * オートプレイリストの曲も取り直さない（開くたびに取り直す。評価を下げた曲が、無関係な操作でその場から
- * 消えない。ADR-042）。
- * @param changedPlaylistId 曲を変えたプレイリスト（一覧だけを変えた場合はnull）
- *
- * @internal テストのためにexportしている（アプリでは、このモジュールの中だけで使う）
- */
-export function invalidatePlaylistQueries(
-  queryClient: QueryClient,
-  changedPlaylistId: string | null
-) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
-  // デバイスが同期するプレイリスト（曲・削除）が変わると、見通しも変わる
-  void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
-  if (changedPlaylistId !== null) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.playlist(changedPlaylistId) });
-  }
-}
 
 /** ロールバック用に直前のプレイリスト一覧を保持するコンテキスト */
 interface PlaylistSnapshot {
@@ -296,12 +278,6 @@ export function usePlaylistFoldersQuery() {
     queryFn: () =>
       withErrorToast(m.operations.fetchPlaylistFolders, () => commands.getPlaylistFolders())
   }));
-}
-
-/** フォルダの変更の後に、フォルダとプレイリストの一覧を取り直す */
-function invalidatePlaylistFolderQueries(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
 }
 
 /**
