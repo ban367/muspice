@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { recordShortcut, shortcutKeyNames, type KeyboardEventLike } from './globalShortcut.js';
+import {
+  isRiskyShortcut,
+  recordShortcut,
+  shortcutKeyNames,
+  type KeyboardEventLike
+} from './globalShortcut.js';
 
 function key(code: string, modifiers: Partial<KeyboardEventLike> = {}): KeyboardEventLike {
   return { code, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...modifiers };
@@ -34,5 +39,24 @@ describe('shortcutKeyNames', () => {
     expect(shortcutKeyNames('control+alt+Period')).toEqual(['Control', 'Option', '.']);
     expect(shortcutKeyNames('control+F5')).toEqual(['Control', 'F5']);
     expect(shortcutKeyNames('control+Nope')).toEqual([]);
+  });
+});
+
+describe('isRiskyShortcut', () => {
+  it('Control・Option・Commandのうち、1つだけを使う割り当ては、重なりやすい', () => {
+    // ほとんどのアプリのショートカット・入力欄のカーソル移動・記号の入力
+    expect(isRiskyShortcut('super+KeyC')).toBe(true);
+    expect(isRiskyShortcut('super+KeyW')).toBe(true);
+    expect(isRiskyShortcut('control+KeyA')).toBe(true);
+    expect(isRiskyShortcut('alt+KeyP')).toBe(true);
+    // Shiftは数えない（⇧⌘Zなど）
+    expect(isRiskyShortcut('shift+super+KeyZ')).toBe(true);
+  });
+
+  it('2つ以上を使う割り当て（既定の割り当てを含む）は、重なりにくい', () => {
+    expect(isRiskyShortcut('control+alt+KeyP')).toBe(false);
+    expect(isRiskyShortcut('control+alt+Period')).toBe(false);
+    expect(isRiskyShortcut('alt+super+ArrowUp')).toBe(false);
+    expect(isRiskyShortcut('shift+control+alt+super+KeyM')).toBe(false);
   });
 });

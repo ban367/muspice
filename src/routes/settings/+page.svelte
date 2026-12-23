@@ -18,8 +18,9 @@
     Theme,
     GlobalShortcutAction
   } from '#lib/types/models.js';
-  import { recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
+  import { isRiskyShortcut, recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
   import { SIDEBAR_ITEMS, libraryScreen } from '#lib/utils/libraryNav.js';
+  import { showSuccess } from '#lib/stores/error.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   // 設定の値の範囲はRust側（settings.rs）の定数をtauri-spectaで共有する
   import { AUTO_BACKUP_KEEP, DEFAULT_ACCENT_COLOR, LIBRARY_SCAN_INTERVALS } from '#lib/bindings.js';
@@ -121,6 +122,11 @@
     pending.globalShortcutKeys = shortcut === null ? others : [...others, { action, shortcut }];
   }
 
+  /** 修飾キーが1つだけの割り当てがあるか（理由の説明を、一覧の下に出す） */
+  const hasRiskyShortcut = $derived(
+    pending?.globalShortcutKeys.some((key) => isRiskyShortcut(key.shortcut)) ?? false
+  );
+
   function startRecording(action: GlobalShortcutAction) {
     recordingAction = action;
     shortcutError = null;
@@ -212,6 +218,8 @@
     if (hasSettingsChanges) {
       try {
         await saveMutation.mutateAsync({ ...pending });
+        // 「適用」のボタンが押せなくなるだけでは、保存できたかが分かりにくいため、知らせる
+        showSuccess(m.settings.applied);
         // 保存でグローバルホットキーを登録し直すため、登録できたかを読み直す
         void globalShortcutsQuery.refetch();
       } catch {
@@ -562,6 +570,12 @@
                       {m.settings.globalShortcutClear}
                     </button>
                   {/if}
+                  <!-- 修飾キーが1つだけの組み合わせ（ほかのアプリの操作を奪う。断らずに、知らせる） -->
+                  {#if shortcut !== null && isRiskyShortcut(shortcut) && recordingAction !== info.action}
+                    <span class="shortcut-warning" role="status">
+                      {m.settings.globalShortcutRisky}
+                    </span>
+                  {/if}
                   <!-- 保存した設定がオンなのに登録されていない組み合わせ（ほかのアプリが使っている） -->
                   {#if isGlobalShortcutsSaved && pending.globalShortcuts && shortcut !== null && shortcut === savedShortcut(info.action) && !info.registered}
                     <span class="shortcut-warning" role="status">
@@ -573,6 +587,9 @@
             </ul>
             {#if shortcutError}
               <p class="shortcut-warning mt-2" role="alert">{shortcutError}</p>
+            {/if}
+            {#if hasRiskyShortcut}
+              <p class="setting-description">{m.settings.globalShortcutRiskyHint}</p>
             {/if}
           </div>
         </section>
