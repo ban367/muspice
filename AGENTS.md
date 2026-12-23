@@ -31,6 +31,7 @@ npm run lint                  # ESLint
 npm run lint:md               # markdownlint（Markdownのlint）
 npm test                      # Vitest（フロントエンドの単体テスト）
 npm run format                # Prettierフォーマット
+npm run verify                # 変更の前後のチェックを、CIと同じ並びでまとめて流す（-- --frontend / -- --backend）
 cd src-tauri && cargo test    # Rustテスト
 cd src-tauri && cargo fmt     # Rustフォーマット
 cd src-tauri && cargo clippy --all-targets -- -D warnings  # Clippy（テストのコードも見る）

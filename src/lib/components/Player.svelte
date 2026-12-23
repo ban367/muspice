@@ -267,7 +267,7 @@
     switch (event.code) {
       case 'Space':
         event.preventDefault();
-        playback?.togglePlayPause();
+        void playback?.togglePlayPause();
         break;
       case 'ArrowLeft':
         if (withModifier) {

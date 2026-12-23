@@ -2,28 +2,28 @@
 
 ## 技術スタック
 
-| 層                     | 技術                                                                            | バージョン（2026-10-22時点）                       | 備考                                                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| フロントエンド         | SvelteKit + Svelte + TypeScript                                                 | `@sveltejs/kit` 3.1.x / `svelte` 5.57.x / TS 6.0.x | SPA構成（adapter-static）。TS 7は、svelte-check・typescript-eslint・SvelteKitが対応するまで見送る（どれもpeerが`typescript` 6まで）                                                                                          |
-| ビルド                 | Vite                                                                            | 8.3.x                                              | Tailwindは`@tailwindcss/vite`経由（PostCSS設定なし）                                                                                                                                                                         |
-| テスト                 | Vitest                                                                          | 5.0.x                                              | ストア・ユーティリティの単体テスト                                                                                                                                                                                           |
-| 開発・ビルドの実行環境 | Node.js                                                                         | `.node-version`の版（26系のLTS）                   | ビルド・テスト・開発サーバーを動かす。版は`.node-version`で固定する（「ツールチェーンの版」）                                                                                                                                |
-| UIスタイル             | TailwindCSS                                                                     | 4.3.x                                              | 部品のクラス集（DaisyUIなど）は使わない（ADR-055）。`@apply`運用に制限あり                                                                                                                                                   |
-| UI部品（動作）         | Bits UI                                                                         | 2.19.x                                             | ヘッドレス（スタイルなし）。メニュー・パネル・タブで使う（ADR-056）                                                                                                                                                          |
-| データ取得             | TanStack Query（Svelte）                                                        | 6.3.x                                              | Queryキャッシュ/再取得制御                                                                                                                                                                                                   |
-| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.12.x / 2.0.0-rc.25                               | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
-| バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）          | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
-| DB                     | SQLite + FTS5                                                                   | rusqlite 0.41（bundled）                           | 全文検索・ローカル保存                                                                                                                                                                                                       |
-| メタデータ             | lofty                                                                           | 0.25                                               | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
-| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.7（notify 8）                                    | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
-| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                              | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                           |
-| 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.7.x                                  | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                  |
-| デバイスへの転送       | fs4 / unicode-normalization / libc                                              | 1.1 / 0.1 / 0.2                                    | 転送先の空き容量の取得 / ファイル名のNFC正規化 / 管理ファイルをリンクをたどらず・待たずに開くフラグの値                                                                                                                      |
-| M3Uの読み込み          | encoding_rs                                                                     | 0.8                                                | UTF-8以外（Shift_JIS・UTF-16）で書かれたM3Uの文字コードの変換                                                                                                                                                                |
-| ライブラリのXML        | plist                                                                           | 1.10                                               | iTunes形式のライブラリXML（プロパティリスト）の読み込み。Tauriが使っているものと同じ                                                                                                                                         |
-| 再生エンジン           | symphonia / cpal / rubato / rtrb                                                | 0.6 / 0.18 / 5 / 0.4                               | デコード / 出力 / サンプルレートの変換 / リングバッファ。Opusは`symphonia-adapter-libopus` 0.3（libopusを同梱。ビルドにCコンパイラとcmakeが要る）。WavPackは`wavicle` 0.1、APEは`ape-decoder` 0.3（どちらも純Rust。ADR-047） |
-| メディアキー           | objc2-media-player（objc2）                                                     | 0.3（objc2 0.6）                                   | macOSのNow Playing・リモートコマンド（MediaPlayerフレームワーク）。macOSだけの依存で、Tauriが使っているobjc2系のクレートとそろえる                                                                                           |
-| 曲の解析               | MusicUnderstanding（Swift。`swift/music_analysis.swift`）                       | macOS 27のSDK（Xcode 27）                          | 曲のテンポ・キー・ペースの解析（AIシャッフルの「似た曲」。ADR-104）。`build.rs`が`swiftc`で静的ライブラリにビルドしてリンクする。SDKにない時は組み込まず、解析を使えないものとして動く                                       |
+| 層                     | 技術                                                                            | バージョン（2026-12-22時点。正は`package.json`・`Cargo.toml`） | 備考                                                                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| フロントエンド         | SvelteKit + Svelte + TypeScript                                                 | `@sveltejs/kit` 3.4.x / `svelte` 5.60.x / TS 6.0.x             | SPA構成（adapter-static）。TS 7は、svelte-check・typescript-eslint・SvelteKitが対応するまで見送る（どれもpeerが`typescript` 6まで）                                                                                          |
+| ビルド                 | Vite                                                                            | 8.4.x                                                          | Tailwindは`@tailwindcss/vite`経由（PostCSS設定なし）                                                                                                                                                                         |
+| テスト                 | Vitest                                                                          | 5.1.x                                                          | ストア・ユーティリティの単体テスト                                                                                                                                                                                           |
+| 開発・ビルドの実行環境 | Node.js                                                                         | `.node-version`の版（26系のLTS）                               | ビルド・テスト・開発サーバーを動かす。版は`.node-version`で固定する（「ツールチェーンの版」）                                                                                                                                |
+| UIスタイル             | TailwindCSS                                                                     | 4.3.x                                                          | 部品のクラス集（DaisyUIなど）は使わない（ADR-055）。`@apply`運用に制限あり                                                                                                                                                   |
+| UI部品（動作）         | Bits UI                                                                         | 2.22.x                                                         | ヘッドレス（スタイルなし）。メニュー・パネル・タブで使う（ADR-056）                                                                                                                                                          |
+| データ取得             | TanStack Query（Svelte）                                                        | 6.4.x                                                          | Queryキャッシュ/再取得制御                                                                                                                                                                                                   |
+| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.13.x / 2.0.0-rc.25                                           | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
+| バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）                      | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
+| DB                     | SQLite + FTS5                                                                   | rusqlite 0.43（bundled）                                       | 全文検索・ローカル保存                                                                                                                                                                                                       |
+| メタデータ             | lofty                                                                           | 0.25                                                           | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
+| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.7（notify 8）                                                | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
+| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                                          | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                           |
+| 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.8.x                                              | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                  |
+| デバイスへの転送       | fs4 / unicode-normalization / libc                                              | 1.1 / 0.1 / 0.2                                                | 転送先の空き容量の取得 / ファイル名のNFC正規化 / 管理ファイルをリンクをたどらず・待たずに開くフラグの値                                                                                                                      |
+| M3Uの読み込み          | encoding_rs                                                                     | 0.8                                                            | UTF-8以外（Shift_JIS・UTF-16）で書かれたM3Uの文字コードの変換                                                                                                                                                                |
+| ライブラリのXML        | plist                                                                           | 1.10                                                           | iTunes形式のライブラリXML（プロパティリスト）の読み込み。Tauriが使っているものと同じ                                                                                                                                         |
+| 再生エンジン           | symphonia / cpal / rubato / rtrb                                                | 0.6 / 0.18 / 5 / 0.4                                           | デコード / 出力 / サンプルレートの変換 / リングバッファ。Opusは`symphonia-adapter-libopus` 0.3（libopusを同梱。ビルドにCコンパイラとcmakeが要る）。WavPackは`wavicle` 0.1、APEは`ape-decoder` 0.3（どちらも純Rust。ADR-047） |
+| メディアキー           | objc2-media-player（objc2）                                                     | 0.3（objc2 0.6）                                               | macOSのNow Playing・リモートコマンド（MediaPlayerフレームワーク）。macOSだけの依存で、Tauriが使っているobjc2系のクレートとそろえる                                                                                           |
+| 曲の解析               | MusicUnderstanding（Swift。`swift/music_analysis.swift`）                       | macOS 27のSDK（Xcode 27）                                      | 曲のテンポ・キー・ペースの解析（AIシャッフルの「似た曲」。ADR-104）。`build.rs`が`swiftc`で静的ライブラリにビルドしてリンクする。SDKにない時は組み込まず、解析を使えないものとして動く                                       |
 
 ## ディレクトリ構成
 
@@ -33,6 +33,7 @@ scripts/
 ├── spdx/                     # ライセンスの文が入っていない依存を補う、標準のライセンス文
 ├── npm-audit.mjs             # npmの依存の脆弱性の監査（`audit.yml`が実行する。受容済みのアドバイザリを除いて判定する）
 ├── report-audit-failure.mjs  # 定期の監査が失敗した時に、Issueで知らせる（`audit.yml`が実行する）
+├── verify.mjs                # 変更の前後に流すチェックを、CIと同じ並びで流す（`npm run verify`。先に、`node_modules`が`package-lock.json`と合っているかを確かめる）
 ├── check-node-version.mjs    # `.node-version`が、同じメジャーの最新の版より遅れていないかを確かめ、Issueで知らせる（`node-version.yml`が実行する。ADR-124）
 └── github-issues.mjs         # ワークフローがIssueを立てる時の共通の処理（`gh`の実行・ワークフローが立てたIssueかの判定）
 ```
@@ -68,16 +69,19 @@ src-tauri/swift/
 src-tauri/src/
 ├── commands/
 │   ├── mod.rs             # コマンドの公開（re-export）と、共通の処理（ダイアログ・`run_blocking`）
+│   ├── ai.rs              # 曲の解析（開始・中止・状態・結果の削除）とAIシャッフルの選曲
 │   ├── album_art.rs       # アルバムアートの埋め込み・取り除き・情報の取得（ADR-035）
 │   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）
 │   ├── convert.rs         # 形式の変換（計画の取得・書き出し・置き換え・実行の状態。ADR-054）
 │   ├── devices.rs         # 転送先デバイスの登録・設定・同期
 │   ├── import.rs
+│   ├── library_export.rs  # ライブラリの一覧の書き出し（XML・CSV）
 │   ├── library_folders.rs
 │   ├── library_xml.rs     # iTunes形式のライブラリXMLの取り込み（ADR-033）
 │   ├── loudness.rs        # 音量（ラウドネス）の解析の開始・中断・状態（ADR-053）
 │   ├── m3u.rs             # プレイリストのM3Uの読み込み・書き出し（ADR-032）
 │   ├── metadata_cmd.rs
+│   ├── missing_tracks.rs  # 見つからない曲（ファイルの場所の指定・フォルダから探す・一覧からの削除。ADR-117）
 │   ├── music_folder.rs    # 音楽フォルダ（新しい曲を置く宛先）の設定と、書式の例（ADR-068）
 │   ├── organize.rs        # ファイルの整理（計画の取得・実行・中止。ADR-052・ADR-070）
 │   ├── playback.rs        # 再生エンジンのコマンド
@@ -88,6 +92,7 @@ src-tauri/src/
 │   ├── smart_playlist_cmd.rs # オートプレイリストのコマンド（ADR-127）
 │   ├── stats.rs
 │   ├── system.rs
+│   ├── track_editor.rs    # 曲の情報の編集画面（別のウィンドウ）を開く・前後の曲へ移る（ADR-094・ADR-119）
 │   └── tracks.rs
 ├── main.rs
 ├── lib.rs
@@ -112,6 +117,7 @@ src-tauri/src/
 ├── repository.rs
 ├── search_text.rs         # 検索用の文字列の正規化（全文検索の表のトリガーが使うSQLの関数）
 ├── library.rs
+├── library_export.rs      # ライブラリの一覧の書き出し（XML・CSVの組み立て）
 ├── library_folder.rs
 ├── library_sync.rs        # ライブラリフォルダの変更の自動反映（起動時・定期・監視）
 ├── loudness.rs            # ラウドネスの測定（ITU-R BS.1770。K特性のフィルターとゲート）と、ReplayGainの値の計算（ADR-053）
@@ -490,7 +496,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - `package.json`の`engines`（Node.js 24.15以上・npm 11以上）を、`.npmrc`の`engine-strict=true`で守らせる。npm 10（Node.js 22）では、依存のpeerの食い違いでlockfileを入れられない。24.15は、依存（markdownlint-cliが使う`ini`）が求める最小の版
 - Rust: `rust-toolchain.toml`だけに書く（ほかの所には版を書かない。Dependabotが上げるたびに食い違うため）。CIは`rustup toolchain install`でこの版とコンポーネントを入れ、miseも同じファイルを読む（miseは`RUSTUP_TOOLCHAIN`を設定するため、`mise.toml`や全体の設定の`rust = "stable"`が使われると、`rust-toolchain.toml`より優先される）
   - 新しい版は、Dependabot（`rust-toolchain`）が毎週PRで上げる。新しい版のclippyのlintで落ちたら、そのPRで直す（stableのままだと、コードを変えていないPRでもCIが急に落ちる。ADR-060）
-  - `src-tauri/Cargo.toml`の`rust-version`は、`rust-toolchain.toml`の版以下にする（今は、patchを除いて同じ）。それより新しい標準ライブラリのAPIを使うと、clippy（`incompatible_msrv`）が知らせる
+  - `src-tauri/Cargo.toml`の`rust-version`は、`rust-toolchain.toml`の版以下にする（`rust-version`は、使う標準ライブラリのAPIに合わせて上げる。`rust-toolchain.toml`の版と同じとは限らない）。それより新しい標準ライブラリのAPIを使うと、clippy（`incompatible_msrv`）が知らせる
 
 ## テスト方針
 
@@ -504,9 +510,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - Svelteはアプリと同じクライアント向けにコンパイルする（`vitest.environment.ts`の環境と、Vitest実行時の`resolve.conditions: ['browser']`）。組み込みの`node`環境ではサーバー向けになり、`$effect`が実行されない
   - コンパイルした`.svelte`は、読み込まれた時にDOMの操作の準備をする（Svelte 5.60から。`svelte/internal/init-operations`が`window`・`document`を使う）。テストにはDOMがなく、コンポーネントを描画もしないため、Vitestの実行時だけ、Svelteがブラウザでない環境に使う「何もしない」モジュールに差し替える（`vite.config.js`の`resolve.alias`。`.svelte`を含む依存（`@tanstack/svelte-query`）を読み込むテストが、`window is not defined`で落ちるのを防ぐ）
   - コンポーネント内の判定ロジックはテストしやすいよう `#lib/utils` の純粋関数へ切り出す（例: `selection.ts`、`listNavigation.ts`）
-- 変更前後で最低限以下を確認する
+- 変更前後で最低限以下を確認する（`npm run verify`で、CIと同じ並びで、まとめて流せる。失敗した所で止まり、そのチェックの終了コードで終わる。`-- --frontend`・`-- --backend`で、片方だけを流す。先に、`node_modules`が`package-lock.json`と合っているかを確かめ、合っていなければ流さない（古い`node_modules`のままでも、チェックは通ってしまうため）。CIのコマンドを変えたら、`scripts/verify.mjs`も変える（食い違うと、`verify.test.mjs`が落ちる））
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）
   - Lint（`npm run lint`）: 警告も失敗扱い（`--max-warnings 0`）
+    - アプリのコード（`src/`）には、型を使うルールもかける（`no-floating-promises`・`no-misused-promises`）。待たないPromiseは、失敗が黙って消える（未処理の拒否になる）ため、待つか、結果を使わないことを`void`で書く
+    - `void`にしてよいのは、失敗を自分で扱う呼び出しだけ: 失敗をトーストにする関数・ミューテーション（`withErrorToast`を通すもの。`mutate()`）、キャッシュの無効化（`queryClient.invalidateQueries`）、画面の移動（`goto`）。結果を待って続きを行う時は、`await`して、`catch`の中に「トーストで知らせ済み」と書く（`console.error`だけにしない。後から調べたい失敗は`reportError`）
   - フロントエンドテスト（`npm test`）
   - Rust静的検査（`cargo clippy --all-targets ... -D warnings`。`--all-targets`で、テストのコードも見る。CIは、`--locked`も付ける（`Cargo.toml`だけを変えて`Cargo.lock`を上げ忘れた変更を、黙って解決せずに落とす））
   - Rustテスト（`cargo test`。CIは、`--locked`を付ける）

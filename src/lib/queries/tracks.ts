@@ -35,13 +35,13 @@ export type { DeleteResult };
  * アルバムやプレイリストの曲など）を無効化する。
  */
 export function invalidateTrackListQueries(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: queryKeys.tracks.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.albums.list });
-  queryClient.invalidateQueries({ queryKey: queryKeys.artists.list });
-  queryClient.invalidateQueries({ queryKey: queryKeys.genres.list });
-  queryClient.invalidateQueries({ queryKey: queryKeys.unique.all });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.all });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.albums.list });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.artists.list });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.genres.list });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.unique.all });
   // デバイスの同期する内容の見通し（曲数・サイズ）も変わる（オートプレイリストの曲・ファイルのサイズ）
-  queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
   // プレイリストは除外（プレイリストに入っている曲のIDは変わらない）
 }
 
@@ -52,7 +52,7 @@ export function invalidateTrackListQueries(queryClient: QueryClient) {
  */
 function invalidateAllTrackQueries(queryClient: QueryClient) {
   invalidateTrackListQueries(queryClient);
-  queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
 }
 
 /**
@@ -380,9 +380,9 @@ export function useSetFavoriteMutation() {
     onSuccess: (_result, { trackIds, favorite }) => {
       patchTracksInCache(queryClient, trackIds, { isFavorite: favorite });
       // お気に入りの一覧は、入っている曲と並びが変わるため取り直す
-      queryClient.invalidateQueries({ queryKey: queryKeys.tracks.favorites });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.favorites });
       // お気に入りを条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
     }
   }));
 }
@@ -402,7 +402,7 @@ export function useSetRatingMutation() {
     onSuccess: (_result, { trackId, rating }) => {
       patchTrackInCache(queryClient, trackId, { rating });
       // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
     }
   }));
 }
@@ -478,7 +478,7 @@ function notifyNotOrganized(organized: KeepOrganizedResult | null) {
  */
 export function invalidateTagQueries(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: queryKeys.trackTags.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.trackLyrics.all });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.trackLyrics.all });
 }
 
 /**

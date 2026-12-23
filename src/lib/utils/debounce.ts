@@ -10,7 +10,7 @@
  * @returns デバウンスされた関数とキャンセル関数
  */
 export function createDebounce<TArgs extends unknown[]>(
-  callback: (...args: TArgs) => void,
+  callback: (...args: TArgs) => void | Promise<void>,
   delay: number = 300
 ): { debounced: (...args: TArgs) => void; cancel: () => void } {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -20,7 +20,8 @@ export function createDebounce<TArgs extends unknown[]>(
       clearTimeout(timeoutId);
     }
     timeoutId = setTimeout(() => {
-      callback(...args);
+      // 失敗は、コールバックが自分で扱う（ここでは待たない）
+      void callback(...args);
       timeoutId = null;
     }, delay);
   };

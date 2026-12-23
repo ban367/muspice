@@ -91,7 +91,7 @@ graph TD
 - OSのメディアキー・Now Playing: `media_controls/`。`set_now_playing`で届いた曲のIDから、曲の情報とアルバムアート（`album_art.rs`のキャッシュ）を読んでOSへ渡し、OSからの操作を`PlaybackControl`イベントでフロントエンドへ送る。macOSだけに対応し（`macos.rs`。MediaPlayerフレームワーク）、ほかのOSでは何もしない。MediaPlayerのオブジェクトはメインスレッドだけで扱う（ADR-029）
 - メニューバー: `menu.rs`（設定の言語に合わせる。項目とキーはmacOSの慣習にそろえる。ADR-109）。「再生」メニューの項目は、`PlaybackControl`イベントを送る（キーは割り当てない）。新規プレイリスト・検索・「曲」メニュー・ライブラリの再読み込みなど、メインウィンドウで行う操作は`MenuCommand`イベントを送り、フロントエンドの`stores/menuCommands.ts`が行う
 - コマンド登録: `tauri_specta::collect_commands!` でインポート/検索/編集/再生/統計/システム操作を公開（同じ一覧から、TypeScriptのバインディングも生成する）
-- DB初期化: `db.rs` のマイグレーションでテーブル・インデックス・FTS5・トリガーを作成
+- DB初期化: `db.rs` が、テーブル・インデックス・FTS5・トリガーを最終の形で作成（リリースの前は、移行を持たない。ADR-129）
 
 ## 主要データフロー
 

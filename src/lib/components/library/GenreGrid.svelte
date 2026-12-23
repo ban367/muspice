@@ -62,7 +62,7 @@
 
   // ジャンルをクリック（詳細ページに遷移）
   function handleGenreClick(genre: GenreSummary) {
-    goto(resolve(`library/genres/${encodeURIComponent(genre.name)}`));
+    void goto(resolve(`library/genres/${encodeURIComponent(genre.name)}`));
   }
 
   // ジャンルをダブルクリック（すべて再生）

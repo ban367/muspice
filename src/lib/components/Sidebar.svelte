@@ -107,7 +107,7 @@
       // 選ばずに閉じた
       if (!device) return;
       showSuccess(m.devices.added(device.name));
-      goto(resolve(`devices/${device.id}`));
+      void goto(resolve(`devices/${device.id}`));
     } catch {
       // 失敗はミューテーション内でトースト通知済み
     }
