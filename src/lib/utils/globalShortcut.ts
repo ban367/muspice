@@ -97,3 +97,25 @@ export function shortcutKeyNames(shortcut: string): string[] {
   );
   return [...names, label];
 }
+
+/** ほかのアプリの操作と重なりにくくするのに要る、修飾キー（Control・Option・Command）の数 */
+const SAFE_MODIFIER_COUNT = 2;
+
+/**
+ * ほかのアプリの操作と重なりやすい割り当てか（Control・Option・Commandのうち、1つだけを使う）
+ *
+ * グローバルホットキーは、ほかのアプリより先に受け取る。Commandだけとの組み合わせは、ほとんどのアプリの
+ * ショートカット（⌘C・⌘V・⌘Wなど）、Controlだけは文字の入力欄のカーソル移動（⌃A・⌃E）、Optionだけは
+ * 記号の入力（⌥P）と重なり、割り当てると、ほかのアプリでその操作ができなくなる。割り当ては断らず
+ * （使っていない組み合わせもある）、設定の画面で知らせる。Shiftは数えない。
+ */
+export function isRiskyShortcut(shortcut: string): boolean {
+  const modifiers = new Set(
+    shortcut
+      .split('+')
+      .slice(0, -1)
+      .map((part) => part.toLowerCase())
+  );
+  const count = ['control', 'alt', 'super'].filter((name) => modifiers.has(name)).length;
+  return count < SAFE_MODIFIER_COUNT;
+}

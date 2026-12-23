@@ -300,6 +300,8 @@ src-tauri/src/
 - エンジンへ渡す番号（トークン）は、再生する曲・続けて再生する曲ごとに増やす。通知（`PlaybackEvent`）は番号で見分け、前の曲についての通知は捨てる
 - ミニプレーヤー（ADR-046）は、別のウィンドウを作らず、メインウィンドウを小さくして`MiniPlayer`をウィンドウいっぱいに重ねる（`#lib/stores/miniPlayer.svelte`の`miniPlayer.toggle()`。`set_mini_player`でウィンドウを切り替えてから、表示を切り替える）。通常の画面と`Player`（再生コントローラーを持つ）は、下で動き続ける。プレーヤーの外から再生を操作する時は、`#lib/stores/playback.svelte`の`togglePlayback`・`skipToNextTrack`・`skipToPreviousTrack`・`seekPlayback`を使う
 - メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る
+  - グローバルホットキーの割り当ては、Control・Option・Commandのうち1つだけを使う組み合わせでも断らず、設定の画面で知らせる（`#lib/utils/globalShortcut`の`isRiskyShortcut`。ほかのアプリの操作を奪うため。ADR-164）。起動時に登録できなかった操作は、メインウィンドウが警告のトーストで知らせる（`#lib/stores/startupNotices`の`warnUnregisteredGlobalShortcuts`）
+- ボタンを無効にする時は、理由を画面に出す（ホバーの`title`だけにしない）。理由を書いた要素を、ボタンに`aria-describedby`で結び付ける（例: デバイスのページの「同期」。ADR-164）
   - メニューバーのアイコン（`NSStatusItem`）の作成・削除は、メインスレッドで行う（`tray::apply`が`run_on_main_thread`で渡す。コマンドのスレッドから直接行うと、macOSで異常終了する）
   - メニューの文言の書き換え（再生中の曲・再生 / 一時停止）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
   - ウィンドウを隠している間もキューの処理（フロントエンド）が動くよう、`tauri.conf.json`でメインウィンドウの`backgroundThrottling`を無効にしている

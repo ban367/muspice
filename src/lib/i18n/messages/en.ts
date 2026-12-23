@@ -1074,7 +1074,9 @@ export const en: Messages = {
           : 'No backup to restore was found. Set the music folder again to load your tracks again (information only this app had, such as play counts and playlists, will not come back).'
       }`,
     restoreFailed: (detail) =>
-      `Restoring from the backup failed. The library is as it was before the restore.\nMuspice will try the restore again the next time it starts.\n\nDetails: ${detail}`
+      `Restoring from the backup failed. The library is as it was before the restore.\nMuspice will try the restore again the next time it starts.\n\nDetails: ${detail}`,
+    globalShortcutsUnavailable: (actions) =>
+      `Could not register the global shortcuts (${actions}). Another app is using them. You can assign different keys under General in Settings`
   },
 
   about: {
@@ -1467,6 +1469,10 @@ export const en: Messages = {
     globalShortcutNeedsModifier: 'Press it together with Control, Option or Command',
     globalShortcutUnsupported: 'This key cannot be assigned',
     globalShortcutInUse: (action) => `Already assigned to "${action}"`,
+    globalShortcutRisky: 'This combination is likely to clash with other apps',
+    globalShortcutRiskyHint:
+      'A combination with only one of Control, Option and Command clashes with shortcuts in other apps (⌘C, ⌘W and so on) and with typing. Once assigned, those actions stop working in other apps. A combination with two or more of them (such as ⌃⌥P) is recommended',
+    applied: 'Settings applied',
     soundPanelNote:
       'ReplayGain, gapless playback, crossfade, the equalizer and crossfeed are in the Sound panel of the right sidebar.',
     outputDevice: 'Output device',
