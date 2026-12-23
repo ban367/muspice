@@ -92,7 +92,9 @@
          ある時は、一覧のまま） -->
     <QueryState
       loading={queryState.isLoading}
-      error={playlistsQuery.data && smartPlaylistsQuery.data ? null : queryState.error}
+      error={playlistsQuery.data && foldersQuery.data && smartPlaylistsQuery.data
+        ? null
+        : queryState.error}
     >
       {#if playlists.length > 0 || smartPlaylists.length > 0}
         {#if smartPlaylists.length > 0}
