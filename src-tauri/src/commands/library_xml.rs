@@ -104,7 +104,7 @@ fn import_file(
                     continue;
                 }
                 let name = m3u::sanitize_playlist_name(&playlist.name);
-                crate::playlist::insert_playlist_with_tracks(tx, &name, &track_ids)?;
+                crate::playlist::create_playlist_with_tracks(tx, &name, &track_ids)?;
                 created += 1;
             }
         }

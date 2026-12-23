@@ -103,7 +103,7 @@ src-tauri/src/
 ├── backup.rs              # ライブラリのデータ（DB・設定）のバックアップの作成・確認、復元の用意と起動時の置き換え、自動のバックアップ（ADR-073）
 ├── cancel_scope.rs        # 実行中の処理の中止の印を、その処理を実行しているスレッドにだけ見せる仕組み（取り込み・再スキャンの中止。ADR-142）
 ├── datetime.rs            # 日時（jiff）。DBに書くRFC 3339の文字列の形と、DBの日時の読み方（ADR-131）
-├── db.rs
+├── db.rs                  # DBを開く・表を作る（スキーマ）。SQLの層の書き込みをまとめる`atomically`（セーブポイント。ADR-159）
 ├── device.rs              # 転送先デバイスの記録（SQL）と同期の実行状態
 ├── device_manifest.rs     # デバイス側の管理ファイル（.muspice/manifest.json）
 ├── device_sync.rs         # デバイス上の配置と差分の計算（ファイルシステムに触れない）
@@ -449,6 +449,7 @@ src-tauri/src/
   - 画面で確かめる間にRust側が預かる値（選んだファイル・フォルダなど。多くても1つ）は、`Mutex<Option<T>>`を自作せず、`held::held_state!`で型を作る（`hold`・`hold_if_empty`・`take`・`get`・`clear`・`read`）
 - DBアクセスはコマンド層で `AppState::with_db` を経由し、ロック取得エラーの処理を一元化する
   - 複数の書き込みを1つのトランザクションにまとめる時は、`AppState::with_transaction`を使う（クロージャが成功したらコミットし、失敗したら何も書き換えない。開始・コミットを自分で書かない）
+  - SQLの層（`repository.rs`・`playlist.rs`など）の関数が、自分の書き込みをまとめる時は、`db::atomically(conn, db_error("操作の名前"), |conn| …)`を使う（セーブポイント。ADR-159）。`conn.transaction()`・`unchecked_transaction()`を直に書かない（トランザクションの中から呼ぶと失敗するため、`with_transaction`の中で使えず、同じ処理を「開く関数」と「開かない関数」に作り分けることになる）。`atomically`は、トランザクションの中からも呼べて、失敗した時に自分の分だけを取り消す。引数は`&Connection`で受ける（`&mut`にしない）
   - SQLの失敗は、`error::db_error("操作の名前")`で`DATABASE`のエラーにする（`.map_err(db_error("曲の取得"))`。メッセージは「{操作}に失敗しました: {SQLiteのエラー}」）。見つからない時を区別する問い合わせは、`optional()`で`Option`にしてから、`NOT_FOUND`にする
   - DBを使う処理がパニックした後も、`with_db`はロックを回復して続ける（回復しないと、再起動するまですべてのDBの操作が失敗する）。途中で止まった処理のトランザクションが残っていれば取り消し、ログに残す
 - ファイルI/O・タグ解析・大量のDB書き込みなど重い同期処理は `commands::run_blocking` で実行する（asyncコマンド内で直接行うと非同期ランタイムのワーカーを占有する）。状態が必要な場合は `AppHandle` を受け取り、クロージャ内で `app.state::<AppState>()` から取得する
