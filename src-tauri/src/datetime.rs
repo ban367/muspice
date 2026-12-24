@@ -3,7 +3,7 @@
 //! DBに書く日時は、UTCのRFC 3339の文字列にする（`2026-11-24T05:12:34.123456+00:00`）。
 //! 秒未満の桁は値に合わせて0・3・6・9桁にし、オフセットは`Z`ではなく`+00:00`と書く
 //! （置き換える前のchronoの`to_rfc3339`と同じ形。DBの日時は、SQLで文字列のまま比べ・並べるため、形をそろえる）。
-//! 日時の値は`jiff::Timestamp`で持ち、手元の日付・時刻（バックアップのファイル名など）は`jiff::Zoned::now()`から求める。
+//! 日時の値は`jiff::Timestamp`で持ち、手元の日付・時刻（バックアップのファイル名など）は`jiff::ZonedDateTime::now()`から求める。
 
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -48,7 +48,7 @@ pub fn parse_stored(value: &str) -> Option<Timestamp> {
     parse_rfc3339(value).or_else(|| {
         DateTime::strptime("%Y-%m-%d %H:%M:%S", value)
             .ok()?
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .ok()
             .map(|zoned| zoned.timestamp())
     })
