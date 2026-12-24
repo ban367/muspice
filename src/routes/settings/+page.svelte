@@ -791,11 +791,11 @@
   }
 
   .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-2;
+    @apply mb-2;
   }
 
   .setting-description {
-    @apply text-xs text-text-muted mt-1 m-0;
+    @apply mt-1;
   }
 
   /* 見出しの下の、まとまり全体についての説明 */

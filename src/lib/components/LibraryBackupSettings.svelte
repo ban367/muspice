@@ -175,7 +175,7 @@
   }
 
   .setting-description {
-    @apply text-xs text-text-muted mt-1 m-0;
+    @apply mt-1;
   }
 
   .backup-actions {

@@ -401,10 +401,6 @@
     @apply flex items-center gap-2 text-sm text-text-secondary cursor-pointer whitespace-nowrap;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .preview {
     @apply mt-4;
   }

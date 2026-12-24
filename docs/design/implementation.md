@@ -428,6 +428,9 @@ src-tauri/src/
 - 配色はテーマ（`<html data-theme="dark|light">`）ごとに`app.css`で定義する。ダークの色は`@theme static`の値で、ライトの色は「配色（ダーク / ライト）」の`:root[data-theme='light']`で上書きする。`static`は、ユーティリティで使っていない変数も出力させるための指定（Tailwindは、使っていない変数を出力しない。コンポーネントの`<style>`やスクリプトから`var(--color-…)`で読めるようにする）。色の変数を追加したら、`@theme`とライトの配色の両方に書く
 - 子のコンポーネントに渡したクラス（`MarqueeText`の`class="track-title"`など）へ`:global`で書く時は、`.queue-track :global(.track-title)`のように親の要素で限定する。`:global(.track-title)`だけにすると、同じ名前のクラスを使うほかのコンポーネントにも当たり、どちらが勝つかがCSSの読み込み順で変わる（常駐する右サイドバーのスタイルが、後から開いた画面のスタイルに上書きされる）
 - 見た目は、Tailwindのユーティリティと`app.css`の独自クラス（`btn-primary`・`form-input`など）で作る。部品のクラス集（DaisyUIなど）は入れない（クラス名がコンポーネントの中のクラス名と重なり、意図しないスタイルが当たるため。ADR-055）
+  - 補足の文は`hint`、設定の項目の名前と説明は`setting-label`・`setting-description`（`app.css`。文字の大きさと色を、コンポーネントごとに書かない）。この3つは`@layer components`に置いてあり、上下の余白を、置く側がユーティリティで足せる（`class="hint mt-2"`）
+  - 余白のユーティリティを足す要素のクラスに、コンポーネントの`<style>`で余白（`m-0`など）を書かない。`<style>`の指定（レイヤーの外）は、ユーティリティ（レイヤーの中）より優先されるため、`mt-2`が効かなくなる
+  - プレイリストのアイコンの下地は`playlist-tile`（オートプレイリストは、`smart`を足して色を変える）
 - 右サイドバーのパネルの幅は、`app.css`の`--spacing-side-panel`。パネルを切り替えても幅が変わらないよう、再生キュー・サウンド・アルバム情報・曲情報のパネルのどれも同じ幅にする（ADR-077）。パネルを本文の横に並べる間（`ui.isRightSidebarDocked`: 固定した時）は、レイアウトが本文をその幅だけ寄せる（`.main-container`の`margin-right`）。幅を変える時は変数だけを変える
 - 右サイドバーのパネル（`src/lib/components/rightSidebar/`）は、`SidePanel`の枠に中身を渡して作る（見出しの文字・高さ（48px）・余白・スクロールを、パネルごとに書かない。ADR-079）
   - 見出しのボタンは`actions`のスニペットに`SidePanelButton`（アイコンのボタン。説明は、ツールチップと読み上げに使う）を並べる。常に見せる領域（曲のカード`SidePanelTrack`）は`top`のスニペット、残りは本文に置く
@@ -491,7 +494,7 @@ src-tauri/src/
   1. `events.rs` に `#[derive(Serialize, Type, Event)]` の型を定義する（イベント名は型名のケバブケース）
   2. `lib.rs` の `collect_events![]` に追加する（未登録のまま `emit` するとパニックする）
   3. Rust側は `イベント.emit(&app_handle)`、フロントは `events.xxx.listen()` を使う（`@tauri-apps/api/event` の `listen` を文字列で直接呼ばない）
-- 型定義は `src/lib/types/models.ts` が `bindings.ts` を再エクスポートする。TS側で手書きの重複定義を作らない
+- 型定義は `src/lib/types/models.ts` が `bindings.ts` の型をすべて再エクスポートする（`export type *`。Rust側で型を足しても、ここを直す必要はない）。TS側で手書きの重複定義を作らない
 - フロントと共有する定数（設定の値の範囲など）は、`specta_builder()` の `.constant()` で `bindings.ts` にエクスポートし、TS側で同じ値を書かない（例: `MAX_CROSSFADE_SECONDS`・`LIBRARY_SCAN_INTERVALS`）
 - `i64`/`usize` はTypeScriptへ直接エクスポートできない（精度損失防止）。件数は `u32`、`i64` は `#[specta(type = specta_typescript::Number)]` で明示する
 - 省略可能な入力（`Option<T>`）は `#[specta(optional)]` を付け、TS側で `field?: T | null` として扱えるようにする

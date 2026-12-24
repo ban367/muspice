@@ -527,10 +527,6 @@
     @apply m-0 mb-4;
   }
 
-  .hint {
-    @apply text-xs text-text-muted m-0;
-  }
-
   .source-hint {
     @apply mb-4;
   }

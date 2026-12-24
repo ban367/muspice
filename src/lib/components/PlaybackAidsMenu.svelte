@@ -356,7 +356,7 @@
   }
 
   .hint {
-    @apply mt-1 mb-3 text-xs text-text-muted;
+    @apply mt-1 mb-3;
   }
 
   .source {

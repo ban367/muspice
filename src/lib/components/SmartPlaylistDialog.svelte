@@ -529,7 +529,7 @@
   }
 
   .hint {
-    @apply mt-2 mb-0 text-xs text-text-muted;
+    @apply mt-2;
   }
 
   .count {

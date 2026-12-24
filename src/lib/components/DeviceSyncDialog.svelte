@@ -338,11 +338,7 @@
     @apply text-text-primary;
   }
 
-  /* 余白はここで指定する（スコープ付きのスタイルは、テンプレートのユーティリティより優先されるため） */
-  .hint {
-    @apply text-xs text-text-muted m-0;
-  }
-
+  /* 補足の文（`.hint`。app.css）の余白 */
   .cancelled-hint {
     @apply text-center mb-4;
   }

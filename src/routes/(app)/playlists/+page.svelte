@@ -56,7 +56,7 @@
     href={smart ? resolve(`smart-playlists/${id}`) : resolve(`playlists/${id}`)}
     class="playlist-card"
   >
-    <div class="playlist-icon" class:smart>
+    <div class="playlist-icon playlist-tile" class:smart>
       <PlaylistIcon {smart} class="w-7 h-7 text-white" />
     </div>
     <div class="playlist-info">
@@ -165,12 +165,6 @@
 
   .playlist-icon {
     @apply w-14 h-14 flex items-center justify-center rounded-md;
-    background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-focus) 100%);
-  }
-
-  /* オートプレイリストは、色を変えて見分ける */
-  .playlist-icon.smart {
-    background: linear-gradient(135deg, #f6a13c 0%, #e0567a 100%);
   }
 
   .playlist-info {
