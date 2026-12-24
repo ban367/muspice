@@ -4,7 +4,8 @@
  * ソースを文字列として読み、`m.common.cancel`の形の参照を集める（型は見ない）。
  *
  * - グループを別名で受けた所（`const messages = m.libraryFolders;`・`$derived(m.devices.syncDialog)`）は、
- *   その別名からの参照（`messages.added`）を追う
+ *   その別名からの参照（`messages.added`）を追う。別名からキーを式で選ぶ所（`messages[key]`）は、
+ *   下と同じく、グループの下のキーをすべて使っているとみなす
  * - グループをそのまま使った所（`m.fields[field]`のように、キーを式で選ぶ所）は、どのキーを
  *   使うかが文字列からは分からないため、グループの下のキーをすべて使っているとみなす
  *   （こういうグループのキーは、型が`Record<…>`で決まり、型チェックで過不足が分かる）
@@ -37,17 +38,19 @@ function normalize(source: string): string {
 function referencedPaths(source: string, groups: ReadonlySet<string>): string[] {
   const text = normalize(source);
   const paths: string[] = [];
-  let rest = text;
-  for (const [declaration, name, members] of text.matchAll(ALIAS_DECLARATION)) {
-    const group = members.slice(1);
-    if (!groups.has(group)) continue;
-    rest = rest.replace(declaration, '');
+  const aliases = [...text.matchAll(ALIAS_DECLARATION)]
+    .map(([declaration, name, members]) => ({ declaration, name, group: members.slice(1) }))
+    .filter(({ group }) => groups.has(group));
+  // 別名の宣言そのものは、参照に数えない（数えると、グループをそのまま使ったことになる）
+  const rest = aliases.reduce((result, { declaration }) => result.replace(declaration, ''), text);
+  for (const { name, group } of aliases) {
     const aliasReference = new RegExp(
-      String.raw`(?<![\w$.])${name.replace(/\$/g, String.raw`\$`)}${MEMBERS}`,
+      String.raw`(?<![\w$.])${name.replace(/\$/g, String.raw`\$`)}(?![\w$])${MEMBERS}?`,
       'g'
     );
-    for (const [, aliasMembers] of text.matchAll(aliasReference)) {
-      paths.push(`${group}${aliasMembers}`);
+    // メンバーのない参照（`messages[key]`・関数へ渡す）は、グループをそのまま使った所
+    for (const [, members = ''] of rest.matchAll(aliasReference)) {
+      paths.push(`${group}${members}`);
     }
   }
   for (const [, members] of rest.matchAll(MESSAGE_REFERENCE)) {
