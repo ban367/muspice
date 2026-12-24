@@ -80,7 +80,7 @@
 - ワークフローの`actions/checkout`は、`persist-credentials: false`にする（チェックアウトの後にgitで通信しないため、トークンを残さない）
 - cargoは、間接の依存（`Cargo.lock`にだけあるクレート）も上げる（`dependabot.yml`の`allow`に`dependency-type: all`。既定は`Cargo.toml`に書いた直接の依存だけで、yankedの版や古い版が`Cargo.lock`に残り続けた。ADR-124）。yankedの版はアドバイザリのIDがなく`--ignore`で除けないため、`cargo-audit`で落ちたら`Cargo.lock`を上げて直す。npmは、Dependabotが間接の依存に対応していないため、直接の依存だけを上げる（間接の依存の脆弱性は、`npm audit`と`overrides`で扱う）
 - Node.jsの版（`.node-version`）はDependabotの対象外のため、`.github/workflows/node-version.yml`が毎週、同じメジャーの最新の版と比べ、遅れていればIssueを立てる（ban367をアサインし、`dependencies`のラベルを付ける。同じメジャーのIssueが開いていれば、題名と本文を新しい版に書き換える。新しいメジャーのLTSは知らせるだけ。ADR-124）
-- 不具合のある版は、`.github/dependabot.yml` の `ignore` でその版だけを飛ばす（現在は lofty 0.25.5。MP4のタグがちょうど8バイト縮むと書き込みでpanicするため、0.25.4に留める（[lofty-rs#758](https://github.com/Serial-ATA/lofty-rs/issues/758)。修正はマージ済みで未リリース）。次の版が出たら外す）
+- 不具合のある版は、`.github/dependabot.yml` の `ignore` でその版だけを飛ばす（理由と、外す条件を添えて書く。今は、飛ばしている版はない。lofty 0.25.5 は、MP4のタグがちょうど8バイト縮むと書き込みでpanicするため飛ばしていたが、修正の入った 0.26 に上げて外した。[lofty-rs#758](https://github.com/Serial-ATA/lofty-rs/issues/758)）
 - 周辺のツールが対応するまで見送るメジャー更新は、`.github/dependabot.yml` の `ignore` に理由と外す条件を添えて書く（現在は TypeScript 7。svelte-check・typescript-eslint・@sveltejs/kit が対応したら外す）
 - 依存の依存の脆弱性で、直した版があるのに上流が上げていないものは、`package.json` の `overrides` で直した版にする（現在は markdownlint-cli の `katex`・`re2js` と、eslint・typescript-eslint・markdownlint-cli が使う `minimatch`。上流が直した版を使うようになったら外す。ADR-060）。`minimatch` は直した版が11系だけのためメジャーが上がるが、どの利用側も `new Minimatch(...).match()` と `minimatch()` だけを使い、11系で消えたAPIには触れない（eslint・markdownlintの対象ファイルと結果が変わらないことを確かめた）
 - 上流の対応待ちで受容しているアドバイザリ（解消条件を満たしたら再確認する。追跡は #113）

@@ -9,7 +9,7 @@
 //!   Picard（`users@musicbrainz.org`）が書いた評価だけは、Picardの付け方（星1つが51）で読み書きする
 //! - MP4の`rate`、Vorbisコメント・APEv2タグの数値だけの`RATING`（0〜100）: 10刻み（星3.5は70）
 //!
-//! lofty（0.25）は、評価を整数の星（`StarRating`）にしてから汎用タグ（`Tag`）へ入れ、汎用タグを
+//! lofty（0.26）は、評価を整数の星（`StarRating`）にしてから汎用タグ（`Tag`）へ入れ、汎用タグを
 //! 書く時も整数の星の値で書く。そのため、汎用タグだけで読み書きすると、半分の星を読めず、評価以外の
 //! 項目を保存しただけでも、ファイルの半分の星が整数の星に書き換わる。ここでは、ID3v2・MP4について、
 //! 形式ごとのタグから元の値を読み（`read_file`）、半分の星がある時は、形式ごとのタグを組み立てて
@@ -214,7 +214,7 @@ pub fn read_rating(tag: &Tag) -> i32 {
 
 /// 数値だけの`RATING`を読む（Vorbisコメント・APEv2タグだけ）
 ///
-/// lofty（0.25）は、Vorbisコメントの`RATING`を汎用タグへ文字列のまま入れるだけで、
+/// lofty（0.26）は、Vorbisコメントの`RATING`を汎用タグへ文字列のまま入れるだけで、
 /// `Tag::ratings()`では読めない（読めるのは`RATING:書き手`の形だけ）。APEv2タグの`RATING`は、
 /// `ape_tag`が同じ形で汎用タグへ入れる。
 fn plain_rating(tag: &Tag) -> Option<(i32, PlainScale)> {
@@ -230,7 +230,7 @@ fn plain_rating(tag: &Tag) -> Option<(i32, PlainScale)> {
 /// （書き込んだアプリが、自分の付け方のまま読めるようにする）。ない場合は、MusicBeeの書き手で書く。
 ///
 /// Vorbisコメント（FLACなど）とAPEv2タグは、書き手を付けない`RATING`に数値だけを書く。
-/// lofty（0.25）は汎用タグの評価をVorbisコメントへ変換せずに書き出すため、loftyの形の
+/// lofty（0.26）は汎用タグの評価をVorbisコメントへ変換せずに書き出すため、loftyの形の
 /// まま入れると、他のアプリが読めない値（`RATING=MusicBee|4|0`）がファイルに書かれる。
 /// APEv2タグは、loftyに対応する項目がないため、検査なしで入れる（保存時に`ape_tag`が書く）。
 pub fn set_rating(tag: &mut Tag, rating: i32) {

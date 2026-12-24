@@ -118,6 +118,8 @@ fn save_tagged_file(tagged_file: &TaggedFile, file_path: &Path) -> AppResult<()>
                     let (tag, options) = id3v2_options(tag);
                     rating_tag::save_tag(&tag, temp, options)
                 }
+                // Lyrics3は、ファイルにあるままにする（`is_left_untouched`）
+                tag_type if is_left_untouched(tag_type) => Ok(()),
                 // 読めるだけで書けない種類のタグ（FLACのID3v2など）は、そのままにする
                 tag_type if tagged_file.tag_support(tag_type).is_writable() => {
                     rating_tag::save_tag(tag, temp, WriteOptions::default())
@@ -824,6 +826,15 @@ fn modify_file_tag_of_type(
     Ok(true)
 }
 
+/// 読むだけにして、書き換えないタグか（MP3のLyrics3）
+///
+/// Lyrics3は、歌詞のための古いタグで、loftyが0.26から読むようになった。このアプリは、歌詞を
+/// 既定のタグ（ID3v2）と`.lrc`のファイルで扱う。ほかのタグと同じに、既定のタグの内容で作り直すと、
+/// Lyrics3にだけ入っている歌詞・情報が消えるため、ファイルにあるままにする（ADR-172）。
+fn is_left_untouched(tag_type: TagType) -> bool {
+    matches!(tag_type, TagType::Lyrics3 | TagType::Lyrics3v2)
+}
+
 /// 既定のタグの内容を、ファイルにあるほかの書き込めるタグへ写す
 ///
 /// 書き換えるのは既定のタグ（MP3・WAV・AIFFはID3v2）だけのため、写さないと、同じファイルの
@@ -833,7 +844,8 @@ fn modify_file_tag_of_type(
 /// そのタグにしかなかった項目はなくなる）。アーティスト・ジャンルの複数の値は、`; `でつないだ
 /// 1つの値にする（`join_multiple_values`）。画像は、そのタグにもともと画像があった場合だけ写す
 /// （MP3のAPEv2に、同じ画像をもう1つ足さない）。ID3v1は文字をLatin-1で書くため、日本語などの
-/// 文字は`?`になる。ファイルになかった種類のタグは作らない（ADR-075）。
+/// 文字は`?`になる。ファイルになかった種類のタグは作らない（ADR-075）。Lyrics3には写さない
+/// （`is_left_untouched`）。
 fn mirror_primary_tag(tagged_file: &mut TaggedFile) {
     let primary_type = tagged_file.primary_tag_type();
     let Some(primary) = tagged_file.primary_tag() else {
@@ -844,6 +856,7 @@ fn mirror_primary_tag(tagged_file: &mut TaggedFile) {
         .iter()
         .filter(|other| {
             other.tag_type() != primary_type
+                && !is_left_untouched(other.tag_type())
                 && tagged_file.tag_support(other.tag_type()).is_writable()
         })
         .map(|other| {

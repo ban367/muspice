@@ -1,6 +1,6 @@
 //! APEv2タグ（WavPack・Monkey's Audio）の読み書き
 //!
-//! lofty（0.25）の汎用タグ（`Tag`）は、APEv2タグのうち、対応する項目（`ItemKey`）があるもの
+//! loftyの汎用タグ（`Tag`）は、APEv2タグのうち、対応する項目（`ItemKey`）があるもの
 //! だけを持つ。そのため、汎用タグだけで読み書きすると、次のようになる:
 //!
 //! - BPM（`BPM`）・評価（`RATING`）・画像（`Cover Art (Front)`など）を読めず、書けない
