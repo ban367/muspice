@@ -28,7 +28,7 @@
   } from '#lib/stores/playbackAids.svelte.js';
   import type { Settings } from '#lib/types/models.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
-  import { Popover } from '#lib/components/ui/index.js';
+  import { Popover, Icon } from '#lib/components/ui/index.js';
 
   /** 曲の元の選択肢で、ライブラリ全体を表す値 */
   const LIBRARY_SOURCE = '';
@@ -91,21 +91,7 @@
         title={m.playbackAids.title}
         aria-label={m.playbackAids.title}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
+        <Icon name="clock" size={18} />
       </button>
     {/snippet}
 

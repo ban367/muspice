@@ -13,6 +13,7 @@
   import LibraryGrid from './LibraryGrid.svelte';
   import MarqueeText from '../MarqueeText.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // Props
   interface Props {
@@ -98,16 +99,7 @@
   onOpen={handleGenreClick}
 >
   {#snippet emptyIcon()}
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-    >
-      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-    </svg>
+    <Icon name="book" strokeWidth={1.5} />
   {/snippet}
 
   {#snippet gridCard(genre)}
@@ -130,9 +122,7 @@
           onclick={(e) => handlePlayClick(e, genre)}
           title={m.library.playGenre}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5v14l11-7z" />
-          </svg>
+          <Icon name="play" />
         </button>
       </div>
     </div>
@@ -160,9 +150,7 @@
         onclick={(e) => handlePlayClick(e, genre)}
         title={m.library.playGenre}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M8 5v14l11-7z" />
-        </svg>
+        <Icon name="play" />
       </button>
     </div>
   {/snippet}
@@ -221,7 +209,7 @@
     @apply scale-110 bg-white;
   }
 
-  .genre-play-button svg {
+  .genre-play-button :global(svg) {
     @apply w-5 h-5 ml-0.5;
   }
 
@@ -258,7 +246,7 @@
     @apply bg-primary text-primary-content;
   }
 
-  .list-play-btn svg {
+  .list-play-btn :global(svg) {
     @apply w-4 h-4;
   }
 </style>

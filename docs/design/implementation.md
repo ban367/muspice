@@ -253,7 +253,7 @@ src-tauri/src/
   - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・デバイスへの同期・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
   - 中止は、中止中の印（`isCancelling`など）を立ててからコマンドを呼び、**失敗したら、印を戻して知らせる**（もう一度押せるようにする。ストアは`handleError`、ダイアログは画面の中かトースト）。成功した時は、印を戻さない（処理が終わった時に戻す）
   - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
-- ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`NavIcon`が描く
+- ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`Icon`が描く（ほかの所でも使う形は、`#lib/utils/icons`の表から使う）
   - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
 - 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
@@ -431,6 +431,10 @@ src-tauri/src/
   - 補足の文は`hint`、設定の項目の名前と説明は`setting-label`・`setting-description`（`app.css`。文字の大きさと色を、コンポーネントごとに書かない）。この3つは`@layer components`に置いてあり、上下の余白を、置く側がユーティリティで足せる（`class="hint mt-2"`）
   - 余白のユーティリティを足す要素のクラスに、コンポーネントの`<style>`で余白（`m-0`など）を書かない。`<style>`の指定（レイヤーの外）は、ユーティリティ（レイヤーの中）より優先されるため、`mt-2`が効かなくなる
   - プレイリストのアイコンの下地は`playlist-tile`（オートプレイリストは、`smart`を足して色を変える）
+- アイコンは、`#lib/components/ui`の`Icon`で描く（ADR-170）。2か所以上で使う形は、`#lib/utils/icons`の表（`ICONS`）に名前で置き、`<Icon name="play" class="w-4 h-4" />`のように使う（同じ形のSVGを、画面ごとに写さない。写すと、テストが落ちる）。1か所だけの形は、その場にSVGで書いてよい
+  - 大きさは`class`（`w-4 h-4`など）か`size`（px）、線の太さは`strokeWidth`（既定は2）で決める。お気に入りのハートのように、オンの時に中を塗る形は`filled`
+  - `Icon`のSVGは子の部品が描くため、コンポーネントの`<style>`の`.foo svg`は当たらない。大きさを親から決める時は、`.foo :global(svg)`と書く（クラスで決める時は、ユーティリティを`class`で渡す）
+  - 飾りとして描く（`aria-hidden`）。意味は、置く側のボタンの`aria-label`・`title`で伝える
 - 右サイドバーのパネルの幅は、`app.css`の`--spacing-side-panel`。パネルを切り替えても幅が変わらないよう、再生キュー・サウンド・アルバム情報・曲情報のパネルのどれも同じ幅にする（ADR-077）。パネルを本文の横に並べる間（`ui.isRightSidebarDocked`: 固定した時）は、レイアウトが本文をその幅だけ寄せる（`.main-container`の`margin-right`）。幅を変える時は変数だけを変える
 - 右サイドバーのパネル（`src/lib/components/rightSidebar/`）は、`SidePanel`の枠に中身を渡して作る（見出しの文字・高さ（48px）・余白・スクロールを、パネルごとに書かない。ADR-079）
   - 見出しのボタンは`actions`のスニペットに`SidePanelButton`（アイコンのボタン。説明は、ツールチップと読み上げに使う）を並べる。常に見せる領域（曲のカード`SidePanelTrack`）は`top`のスニペット、残りは本文に置く

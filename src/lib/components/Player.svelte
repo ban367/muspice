@@ -34,6 +34,7 @@
   import ContextMenu from './ContextMenu.svelte';
   import FavoriteButton from './library/FavoriteButton.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   let progressBar = $state<HTMLElement>();
   let volumeBar = $state<HTMLElement>();
@@ -388,18 +389,7 @@
             aria-label={m.player.aiShuffle}
             aria-pressed={player.isAiShuffleEnabled}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9L10 3zm8 10l.95 2.05L21 16l-2.05.95L18 19l-.95-2.05L15 16l2.05-.95L18 13zM18 2l.7 1.3L20 4l-1.3.7L18 6l-.7-1.3L16 4l1.3-.7L18 2z"
-              />
-            </svg>
+            <Icon name="sparkles" size={18} />
           </button>
 
           <button
@@ -430,15 +420,7 @@
             title={m.player.previousTitle}
             aria-label={m.player.previous}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-            </svg>
+            <Icon name="previous" size={20} />
           </button>
         </div>
 
@@ -460,15 +442,7 @@
               <rect x="14" y="4" width="4" height="16" />
             </svg>
           {:else}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <Icon name="play" size={28} />
           {/if}
         </button>
 
@@ -480,15 +454,7 @@
             title={m.player.nextTitle}
             aria-label={m.player.next}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-            </svg>
+            <Icon name="next" size={20} />
           </button>
 
           <button

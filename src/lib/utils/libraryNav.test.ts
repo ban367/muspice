@@ -48,7 +48,7 @@ describe('libraryNav', () => {
     for (const screen of LIBRARY_SCREENS) {
       expect(routeFiles, screen.id).toContain(`/src/routes/(app)/${screen.route}/+page.svelte`);
       expect(
-        screen.icon.paths.length + (screen.icon.circles?.length ?? 0),
+        (screen.icon.paths ?? []).length + (screen.icon.circles?.length ?? 0),
         screen.id
       ).toBeGreaterThan(0);
       expect(screen.label(), screen.id).not.toBe('');

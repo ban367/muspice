@@ -32,7 +32,7 @@
   import LibraryBackupSettings from '#lib/components/LibraryBackupSettings.svelte';
   import MusicAnalysisSettings from '#lib/components/MusicAnalysisSettings.svelte';
   import { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
-  import { DiscardConfirm } from '#lib/components/ui/index.js';
+  import { DiscardConfirm, Icon } from '#lib/components/ui/index.js';
 
   type SettingsSection = 'general' | 'playback' | 'library' | 'ai' | 'appearance';
 
@@ -327,16 +327,7 @@
               </svg>
             {:else if section === 'ai'}
               <!-- AIシャッフルのボタンと同じ、きらめきの形 -->
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path
-                  d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9L10 3zm8 10l.95 2.05L21 16l-2.05.95L18 19l-.95-2.05L15 16l2.05-.95L18 13zM18 2l.7 1.3L20 4l-1.3.7L18 6l-.7-1.3L16 4l1.3-.7L18 2z"
-                />
-              </svg>
+              <Icon name="sparkles" class="nav-icon" />
             {:else}
               <svg
                 xmlns="http://www.w3.org/2000/svg"

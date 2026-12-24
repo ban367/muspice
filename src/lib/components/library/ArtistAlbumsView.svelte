@@ -43,7 +43,8 @@
     BaseContextMenu,
     MenuSeparator,
     PlaylistSubmenu,
-    QueueMenuItems
+    QueueMenuItems,
+    Icon
   } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
@@ -295,9 +296,7 @@
         onclick={handlePlayAll}
         title={singleAlbum ? m.library.playAlbum : m.common.playAll}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M8 5v14l11-7z" />
-        </svg>
+        <Icon name="play" />
       </button>
       <!-- 1枚のアルバムだけを出す時はアルバムのメニュー（曲を取得するまでは出さない）、ほかは一覧のメニュー -->
       {#if !singleAlbum || headerAlbum}
@@ -311,11 +310,7 @@
               ? openAlbumMenu(event, headerAlbum)
               : (groupMenu = { ...menuPosition(event), album: null })}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="12" cy="5" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="12" cy="19" r="2" />
-          </svg>
+          <Icon name="moreVertical" />
         </button>
       {/if}
       {#if onClose}
@@ -405,9 +400,7 @@
                   onclick={() => handleAlbumPlay(album)}
                   title={m.common.play}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
+                  <Icon name="play" />
                 </button>
                 <button
                   class="album-action-btn"
@@ -416,11 +409,7 @@
                   aria-haspopup="menu"
                   onclick={(event) => openAlbumMenu(event, album)}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-                    <circle cx="12" cy="5" r="2" />
-                    <circle cx="12" cy="12" r="2" />
-                    <circle cx="12" cy="19" r="2" />
-                  </svg>
+                  <Icon name="moreVertical" />
                 </button>
               </div>
             </div>
@@ -486,15 +475,7 @@
                       onclick={(e) => openTrackMenu(e, track)}
                       ondblclick={(e) => e.stopPropagation()}
                     >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                      >
-                        <circle cx="12" cy="5" r="2" />
-                        <circle cx="12" cy="12" r="2" />
-                        <circle cx="12" cy="19" r="2" />
-                      </svg>
+                      <Icon name="moreVertical" />
                     </button>
                   </div>
                 {/each}
@@ -597,7 +578,7 @@
     @apply bg-secondary-focus;
   }
 
-  .action-btn svg {
+  .action-btn :global(svg) {
     @apply w-5 h-5;
   }
 
@@ -623,7 +604,7 @@
     @apply w-8 h-8;
   }
 
-  .artist-albums.compact .action-btn svg {
+  .artist-albums.compact .action-btn :global(svg) {
     @apply w-4 h-4;
   }
 
@@ -707,7 +688,7 @@
     @apply bg-surface-hover text-text-primary;
   }
 
-  .album-action-btn svg {
+  .album-action-btn :global(svg) {
     @apply w-4 h-4;
   }
 
@@ -830,7 +811,7 @@
     @apply bg-surface-active text-text-primary;
   }
 
-  .track-action-btn svg {
+  .track-action-btn :global(svg) {
     @apply w-4 h-4;
   }
 </style>

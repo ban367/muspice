@@ -4,6 +4,7 @@
   import { useGroupTracksQuery } from '#lib/queries/tracks.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // URLからジャンル名を取得
   // SvelteKitがルートパラメータをデコード済みのため再デコードしない
@@ -22,15 +23,7 @@
   <!-- ジャンルヘッダー -->
   <div class="genre-header">
     <a href={resolve('library/genres')} class="back-link">
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="back-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-      </svg>
+      <Icon name="chevronLeft" class="w-4 h-4" />
       {m.library.genreList}
     </a>
     <h1 class="genre-title">{genreName}</h1>
@@ -67,10 +60,6 @@
 
   .back-link {
     @apply flex items-center gap-1 text-sm text-text-muted hover:text-text-primary transition-colors;
-  }
-
-  .back-icon {
-    @apply w-4 h-4;
   }
 
   .genre-title {

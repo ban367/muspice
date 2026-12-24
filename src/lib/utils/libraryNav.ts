@@ -8,16 +8,7 @@
 
 import { m } from '#lib/i18n/i18n.svelte.js';
 import type { SidebarItem } from '#lib/types/models.js';
-
-/** アイコンの形（24×24の枠に、線で描く。`#lib/components/ui`の`NavIcon`が描く） */
-export interface NavIconShape {
-  /** `<path>`の`d` */
-  paths: readonly string[];
-  /** `<circle>`の、中心のx・中心のy・半径 */
-  circles?: readonly (readonly [number, number, number])[];
-  /** 線の端と角を丸くするか */
-  rounded?: boolean;
-}
+import { ICONS, type IconShape } from './icons.js';
 
 /** ライブラリの画面（サイドバーで隠せる項目と、見つからない曲の画面） */
 export type LibraryScreenId = SidebarItem | 'missing';
@@ -30,60 +21,43 @@ interface ScreenDefinition {
   /** 画面のパス（先頭の`/`なし。`resolve`へ渡す） */
   route: string;
   section: LibrarySectionId;
-  icon: NavIconShape;
+  icon: IconShape;
   /** 画面の名前（サイドバー・ページの見出し・設定で同じ文を使う） */
   label: () => string;
 }
 
-const rounded = (...paths: string[]): NavIconShape => ({ paths, rounded: true });
+const rounded = (...paths: string[]): IconShape => ({ paths, rounded: true });
 
 /** 画面ごとの定義（並びは、サイドバーに出す順） */
 const SCREENS = {
   songs: {
     route: 'library/songs',
     section: 'browse',
-    icon: {
-      paths: ['M9 18V5l12-2v13'],
-      circles: [
-        [6, 18, 3],
-        [18, 16, 3]
-      ]
-    },
+    icon: ICONS.music,
     label: () => m.sidebar.songs
   },
   albums: {
     route: 'library/albums',
     section: 'browse',
-    icon: {
-      paths: [],
-      circles: [
-        [12, 12, 10],
-        [12, 12, 3]
-      ]
-    },
+    icon: ICONS.disc,
     label: () => m.sidebar.albums
   },
   artists: {
     route: 'library/artists',
     section: 'browse',
-    icon: { paths: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'], circles: [[12, 7, 4]] },
+    icon: ICONS.person,
     label: () => m.sidebar.artists
   },
   genres: {
     route: 'library/genres',
     section: 'browse',
-    icon: {
-      paths: [
-        'M4 19.5A2.5 2.5 0 0 1 6.5 17H20',
-        'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'
-      ]
-    },
+    icon: ICONS.book,
     label: () => m.sidebar.genres
   },
   folders: {
     route: 'library/folders',
     section: 'browse',
-    icon: rounded('M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z'),
+    icon: ICONS.folder,
     label: () => m.sidebar.folders
   },
   years: {
@@ -97,9 +71,7 @@ const SCREENS = {
   favorites: {
     route: 'library/favorites',
     section: 'library',
-    icon: rounded(
-      'M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z'
-    ),
+    icon: ICONS.heart,
     label: () => m.sidebar.favorites
   },
   recentlyAdded: {
@@ -111,7 +83,7 @@ const SCREENS = {
   playHistory: {
     route: 'library/history',
     section: 'library',
-    icon: rounded('M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'),
+    icon: ICONS.clock,
     label: () => m.sidebar.playHistory
   },
   mostPlayed: {
@@ -176,4 +148,4 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = LIBRARY_SCREENS.map(
 ).filter((id): id is SidebarItem => id !== 'missing');
 
 /** プレイリストの一覧のアイコン */
-export const PLAYLISTS_ICON: NavIconShape = rounded('M4 6h16M4 10h16M4 14h16M4 18h16');
+export const PLAYLISTS_ICON: IconShape = ICONS.list;

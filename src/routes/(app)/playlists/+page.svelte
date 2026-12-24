@@ -10,7 +10,7 @@
   import PlaylistIcon from '#lib/components/PlaylistIcon.svelte';
   import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { buildPlaylistTree, sortPlaylistItems } from '#lib/utils/playlistTree.js';
-  import { PageHeader, QueryState } from '#lib/components/ui/index.js';
+  import { PageHeader, QueryState, Icon } from '#lib/components/ui/index.js';
   import { PLAYLISTS_ICON } from '#lib/utils/libraryNav.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
@@ -118,20 +118,7 @@
         {/each}
       {:else}
         <div class="empty-state">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="empty-icon"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 6h16M4 10h16M4 14h16M4 18h16"
-            />
-          </svg>
+          <Icon name="list" class="opacity-50" />
           <p>{m.playlists.empty}</p>
           <p class="hint">{m.playlists.emptyHint}</p>
         </div>
@@ -193,10 +180,6 @@
 
   .empty-state {
     @apply flex flex-col items-center justify-center h-full text-center text-text-muted;
-  }
-
-  .empty-icon {
-    @apply w-16 h-16 mb-4 opacity-50;
   }
 
   .empty-state p {

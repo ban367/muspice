@@ -44,7 +44,7 @@
     type RuleField
   } from '#lib/utils/smartPlaylist.js';
   import { validatePlaylistName, toSafeString } from '#lib/utils/validation.js';
-  import { Modal } from '#lib/components/ui/index.js';
+  import { Modal, Icon } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import { RATING_VALUES, formatRatingStars } from '#lib/utils/rating.js';
   import { formatMusicKey } from '#lib/utils/musicKey.js';
@@ -349,20 +349,7 @@
             aria-label={m.smartPlaylist.removeRule}
             disabled={isSaving}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            <Icon name="close" class="w-4 h-4" />
           </button>
         </li>
       {/each}

@@ -28,7 +28,7 @@
   import { AAC_BITRATES_KBPS, DEFAULT_DEVICE_TEMPLATE, DEVICE_MUSIC_DIR } from '#lib/bindings.js';
   import { deviceConfigOf } from '#lib/utils/devices.js';
   import { formatDateTime, formatFileSize } from '#lib/utils/format.js';
-  import { QueryState } from '#lib/components/ui/index.js';
+  import { QueryState, Icon } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // URLからデバイスIDを取得
@@ -141,21 +141,7 @@
       <div class="device-header">
         <div class="device-info">
           <div class="device-icon" class:connected={device.connected}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-10 h-10"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="1.5"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"
-              />
-              <path stroke-linecap="round" d="M9.5 6.5v3M12 6.5v3M14.5 8.5v1" />
-            </svg>
+            <Icon name="device" class="w-10 h-10" strokeWidth={1.5} />
           </div>
           <div class="device-details">
             <h1 class="device-name">{device.name}</h1>
