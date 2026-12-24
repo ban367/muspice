@@ -7,6 +7,7 @@
 //! - フォルダ内のファイルの変更の通知を受けたとき（`watch_library_folders`）。
 //!   短時間に続いた変更はまとめて、変更のあったフォルダだけを再スキャンする。読み飛ばす場所
 //!   （隠しフォルダ・ゴミ箱・パッケージ・読み込まないフォルダ）の中だけの変更では、再スキャンしない
+//!   OSが変更を取りこぼしたかもしれないという通知を受けたときは、すべてのフォルダを再スキャンする
 //!
 //! フォルダが見つからない場合（外付けドライブが外れているなど）は何もしない。
 //! ライブラリが変わった場合は、再スキャンの処理が`LibraryChanged`イベントを送る。
@@ -25,7 +26,7 @@ use crate::repository::{count_tracks_under, find_all_track_file_states};
 use crate::settings::{Settings, SettingsState};
 use crate::state::AppState;
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -186,14 +187,37 @@ fn spawn_timer(app: AppHandle, interval: Duration) -> mpsc::Sender<()> {
     stop
 }
 
+/// 変更の通知から決まる、再スキャンの対象
+#[derive(Debug, PartialEq)]
+enum WatchAction {
+    /// 変更のあったパス（そのパスのあるフォルダだけを再スキャンする）
+    Changed(Vec<PathBuf>),
+    /// 監視しているすべて
+    All,
+}
+
+/// 変更の通知から、再スキャンの対象を決める
+///
+/// OSが変更を取りこぼしたかもしれない時（`Rescan`。通知が多すぎてあふれた時など）は、どのパスが
+/// 変わったかが分からないため、すべてを確かめる。今後足される種類の通知も、同じに扱う。
+fn watch_action(batch: DebouncedEventBatch) -> WatchAction {
+    match batch {
+        DebouncedEventBatch::Events(events) => {
+            WatchAction::Changed(events.into_iter().map(|event| event.path).collect())
+        }
+        _ => WatchAction::All,
+    }
+}
+
 /// フォルダの監視を作る（変更の通知はまとめてから、変更のあったフォルダを再スキャンする）
 fn create_watcher(app: &AppHandle) -> Option<Debouncer<RecommendedWatcher>> {
     let ignored = app_directories(app);
     let handler_app = app.clone();
-    let handler = move |result: DebounceEventResult| match result {
-        Ok(events) => {
-            let paths: Vec<PathBuf> = events.into_iter().map(|event| event.path).collect();
-            rescan_changed_folders(&handler_app, &paths, &ignored);
+    let handler = move |result: DebounceEventResult| match result.map(watch_action) {
+        Ok(WatchAction::Changed(paths)) => rescan_changed_folders(&handler_app, &paths, &ignored),
+        Ok(WatchAction::All) => {
+            log::warn!("The folder watcher may have missed changes; rescanning all folders");
+            rescan_all_folders(&handler_app, "missed file changes");
         }
         Err(e) => log::warn!("Folder watcher error: {}", e),
     };
@@ -550,6 +574,25 @@ mod tests {
             last_scanned_at: None,
             is_music_folder: false,
         }
+    }
+
+    #[test]
+    fn test_watch_action_rescans_everything_when_changes_were_missed() {
+        use notify_debouncer_mini::{DebouncedEvent, DebouncedEventKind};
+
+        let events = vec![
+            DebouncedEvent::new(PathBuf::from("/music/a.flac"), DebouncedEventKind::Any),
+            DebouncedEvent::new(PathBuf::from("/music/b.flac"), DebouncedEventKind::Any),
+        ];
+
+        assert_eq!(
+            watch_action(DebouncedEventBatch::Events(events)),
+            WatchAction::Changed(vec![
+                PathBuf::from("/music/a.flac"),
+                PathBuf::from("/music/b.flac")
+            ])
+        );
+        assert_eq!(watch_action(DebouncedEventBatch::Rescan), WatchAction::All);
     }
 
     #[test]
