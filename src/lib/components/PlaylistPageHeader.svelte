@@ -40,7 +40,7 @@
 
 <div class="playlist-header">
   <div class="playlist-info">
-    <div class="playlist-icon playlist-tile" class:smart>
+    <div class={['playlist-icon playlist-tile', { smart }]}>
       <PlaylistIcon {smart} class="w-10 h-10 text-white" />
     </div>
     <div class="playlist-details">

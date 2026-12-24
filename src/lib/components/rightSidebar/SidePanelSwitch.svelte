@@ -17,8 +17,7 @@
 
 <button
   type="button"
-  class="panel-switch"
-  class:active={checked}
+  class={['panel-switch', { active: checked }]}
   role="switch"
   aria-checked={checked}
   title={hint}

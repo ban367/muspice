@@ -164,11 +164,15 @@
             <!-- キー操作は一覧（listbox）で受けるため、行はフォーカスを受けない -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
             <div
-              class="play-row"
-              class:selected={selection.has(item.id)}
-              class:missing={item.track.isMissing}
-              class:playing={player.currentTrack?.id === item.track.id}
-              class:dragging={isDragging && selection.has(item.id)}
+              class={[
+                'play-row',
+                {
+                  selected: selection.has(item.id),
+                  missing: item.track.isMissing,
+                  playing: player.currentTrack?.id === item.track.id,
+                  dragging: isDragging && selection.has(item.id)
+                }
+              ]}
               title={item.track.isMissing ? m.common.fileMissing : undefined}
               style="height: {ROW_HEIGHT}px;"
               draggable="true"

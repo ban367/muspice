@@ -265,7 +265,7 @@
   }
 </script>
 
-<div class="artist-albums" class:compact>
+<div class={['artist-albums', { compact }]}>
   <!-- ヘッダー（1枚のアルバムだけを出す時は、アルバムの見出しを兼ねる。メニューは「その他」のボタンからも使える） -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="detail-header" oncontextmenu={handleHeaderContextMenu}>
@@ -427,11 +427,15 @@
                   <!-- キー操作は一覧（listbox）で受けるため、行はフォーカスを受けない -->
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
                   <div
-                    class="track-row"
-                    class:selected={selection.has(track.id)}
-                    class:missing={track.isMissing}
+                    class={[
+                      'track-row',
+                      {
+                        selected: selection.has(track.id),
+                        missing: track.isMissing,
+                        playing: player.currentTrack?.id === track.id
+                      }
+                    ]}
                     title={track.isMissing ? m.common.fileMissing : undefined}
-                    class:playing={player.currentTrack?.id === track.id}
                     draggable="true"
                     ondragstart={(e) => handleDragStart(e, track.id)}
                     onclick={(e) => handleTrackClick(track.id, e)}
@@ -441,7 +445,9 @@
                     aria-selected={selection.has(track.id)}
                     data-track-id={track.id}
                   >
-                    <span class="track-number" class:playing={player.currentTrack?.id === track.id}>
+                    <span
+                      class={['track-number', { playing: player.currentTrack?.id === track.id }]}
+                    >
                       {#if player.currentTrack?.id === track.id}
                         <PlayingIndicator size="small" />
                       {:else}

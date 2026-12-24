@@ -149,8 +149,7 @@
       <!-- 保存ボタン（カスタム状態でのみ有効） -->
       <button
         type="button"
-        class="icon-btn"
-        class:highlight={isCustom && equalizer.enabled}
+        class={['icon-btn', { highlight: isCustom && equalizer.enabled }]}
         onclick={savePreset}
         disabled={!equalizer.enabled || !isCustom}
         title={isCustom ? m.equalizer.savePreset : m.equalizer.savePresetHint}
@@ -206,7 +205,7 @@
     </div>
 
     <!-- スライダーエリア -->
-    <div class="eq-sliders-wrapper" class:disabled={!equalizer.enabled}>
+    <div class={['eq-sliders-wrapper', { disabled: !equalizer.enabled }]}>
       <!-- ゲインラベル（左側） -->
       <div class="gain-labels">
         <span>+{MAX_GAIN}</span>
@@ -253,9 +252,10 @@
         <div class="freq-cell">
           <span class="freq-label">{EQ_FREQUENCY_LABELS[freq]}</span>
           <span
-            class="gain-value"
-            class:positive={equalizer.bands[freq] > 0}
-            class:negative={equalizer.bands[freq] < 0}
+            class={[
+              'gain-value',
+              { positive: equalizer.bands[freq] > 0, negative: equalizer.bands[freq] < 0 }
+            ]}
           >
             {formatGain(equalizer.bands[freq])}
           </span>

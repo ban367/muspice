@@ -40,7 +40,7 @@
     <div class="panel-top">{@render top()}</div>
   {/if}
 
-  <div class="panel-body" class:scroll bind:this={body}>
+  <div class={['panel-body', { scroll }]} bind:this={body}>
     {@render children()}
   </div>
 </section>

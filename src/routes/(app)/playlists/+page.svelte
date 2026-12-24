@@ -56,7 +56,7 @@
     href={smart ? resolve(`smart-playlists/${id}`) : resolve(`playlists/${id}`)}
     class="playlist-card"
   >
-    <div class="playlist-icon playlist-tile" class:smart>
+    <div class={['playlist-icon playlist-tile', { smart }]}>
       <PlaylistIcon {smart} class="w-7 h-7 text-white" />
     </div>
     <div class="playlist-info">

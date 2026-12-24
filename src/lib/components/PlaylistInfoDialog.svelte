@@ -93,7 +93,7 @@
         bind:value={description}
         rows="5"
         disabled={isSaving}></textarea>
-      <p class="count" class:over={descriptionError !== null}>
+      <p class={['count', { over: descriptionError !== null }]}>
         {m.playlists.descriptionCount(descriptionLength, MAX_PLAYLIST_DESCRIPTION_LENGTH)}
       </p>
     </div>

@@ -28,7 +28,7 @@
 <div class="slider-field">
   <div class="slider-header">
     <label class="slider-label" for={inputId}>{label}</label>
-    <span class="slider-value" class:disabled aria-hidden="true">{format(shown)}</span>
+    <span class={['slider-value', { disabled }]} aria-hidden="true">{format(shown)}</span>
   </div>
   <input
     id={inputId}

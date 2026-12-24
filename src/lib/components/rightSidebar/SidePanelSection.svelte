@@ -37,7 +37,7 @@
   const headingId = $props.id();
 </script>
 
-<section class="section" class:group={variant === 'group'} class:fill aria-labelledby={headingId}>
+<section class={['section', { group: variant === 'group', fill }]} aria-labelledby={headingId}>
   <div class="section-header">
     <h3 class="section-heading" id={headingId}>{title}</h3>
     {#if actions}
@@ -45,7 +45,7 @@
     {/if}
   </div>
   {#if children}
-    <div class="section-body" class:flush class:fill>
+    <div class={['section-body', { flush, fill }]}>
       {@render children()}
     </div>
   {/if}
