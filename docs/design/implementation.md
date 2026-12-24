@@ -329,6 +329,7 @@ src-tauri/src/
 ### 多言語化（i18n）
 
 - 画面に表示する文言は、コンポーネントに直接書かず`src/lib/i18n/messages/ja.ts`（正）と`en.ts`に定義し、`#lib/i18n/i18n.svelte`の`m`から読む（例: `m.common.cancel`、`m.common.trackCount(3)`）。英語は`Messages`型（`typeof ja`）にするため、キーの過不足は型チェックで分かる
+  - 使わなくなった文言は、定義からも消す。ソースから使っていないキーがあると、テストが落ちる（`#lib/testing/messageUsage`。ソースを文字列として読み、`m.common.cancel`の形の参照を集める。ADR-167）。グループは、`const messages = m.libraryFolders;`か`$derived(m.devices.syncDialog)`の形で受けた時だけ、その先の参照を追える（それ以外の形で受けると、グループの下のキーをすべて使っているとみなす）
   - 引数のある文言は関数にし、語順や単数形・複数形は言語ごとの関数で決める（文字列をつなげて文を作らない）
   - コンソールのログ（`console.*`）・Rustのログは英語で書き、言語の設定では切り替えない（利用者に表示しない）
 - `m`は読むたびに今の言語のメッセージを返す。テンプレート・`$derived`・イベント処理の中で読む。スクリプトの初期化時に文字列として取り出すと、言語を切り替えても変わらない（選択肢は値の配列にして、ラベルをテンプレートで`m`から読む。propsの既定値に文言を書かず、テンプレートで`??`で補う）
@@ -472,6 +473,8 @@ src-tauri/src/
 - トラック関連のSQLは `repository.rs`、プレイリスト関連のSQLは `playlist.rs`、オートプレイリストのSQLは `smart_playlist/`（表の読み書きは`mod.rs`、条件から作るSQLは`rules.rs`）、ライブラリフォルダの記録のSQLは `library_folder.rs`、ライブラリから削除した曲の記録のSQLは `removed_tracks.rs`、転送先デバイスの記録のSQLは `device.rs` に集約する（コマンド層に生SQLを書かない）
 - オートプレイリストの条件からSQLを作る時は、項目・比べ方を列挙型から決まった式へ対応させ、値はすべてプレースホルダーで渡す（入力した文字列をSQLへ埋め込まない）。項目を足す時は、Rustの列挙型（`TextField`など）と、フロントの`#lib/utils/smartPlaylist`の`RULE_FIELDS`、モックの`#lib/mocks/smartPlaylist`に足す
 - ログは `log` クレートのマクロ（`log::info!` / `log::warn!` / `log::error!`）で出力する。`lib.rs` の `log_plugin()` が `tauri-plugin-log` を `log` のロガーとして登録しており、Tauriや依存クレートのログも同じ出力先に記録される
+  - 出すレベルは`Info`まで。このクレートのログだけ、デバッグビルド（`npm run tauri dev`）では`log::debug!`も出す（ADR-167）。握りつぶしてよい失敗の理由など、普段は要らないが開発中に追いたいものは、`log::debug!`にする。リリースビルドでは出ないため、利用者の問い合わせで要るものは`log::info!`以上にする
+  - 標準出力・標準エラーへ直に書かない（`println!`・`eprintln!`・`dbg!`。ログファイルに残らない。clippyが知らせる）
   - プラグインのJS API（`log:default` 等）はcapabilityに追加しない。WebViewからログを書き込ませない（ADR-005）
   - ログの文言は英語で書く（フロントの`console.*`、panicのメッセージ（`expect`など）も同じ）。ログにだけ渡す引数（再スキャンの理由など）も英語にする。`AppError`のメッセージ（利用者に表示する）は日本語のため、ログに埋め込んだエラーの部分は日本語になる
 
@@ -553,6 +556,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
     - `void`にしてよいのは、失敗を自分で扱う呼び出しだけ: 失敗をトーストにする関数・ミューテーション（`withErrorToast`を通すもの。`mutate()`）、キャッシュの無効化（`queryClient.invalidateQueries`）、画面の移動（`goto`）。結果を待って続きを行う時は、`await`して、`catch`の中に「トーストで知らせ済み」と書く（`console.error`だけにしない。後から調べたい失敗は`reportError`）
   - フロントエンドテスト（`npm test`）
   - Rust静的検査（`cargo clippy --all-targets ... -D warnings`。`--all-targets`で、テストのコードも見る。CIは、`--locked`も付ける（`Cargo.toml`だけを変えて`Cargo.lock`を上げ忘れた変更を、黙って解決せずに落とす））
+    - 既定のlintに加えて、`src-tauri/Cargo.toml`の`[lints.clippy]`のlintも見る（ADR-167）: `unwrap`（`expect`に英語の理由を書くか、エラーとして返す）・`dbg!`・`todo!`・`unimplemented!`・`println!`・`eprintln!`・理由（`// SAFETY:`）のない`unsafe`のブロック。テストのコードでは、`unwrap`・`dbg!`・`println!`を使ってよい（`src-tauri/clippy.toml`）
   - Rustテスト（`cargo test`。CIは、`--locked`を付ける）
 
 ### 長い一覧の描画（仮想スクロール）

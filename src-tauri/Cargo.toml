@@ -17,6 +17,21 @@ rust-version = "1.99"
 name = "muspice_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# clippyの追加のlint（ADR-167）。CIは`-D warnings`で流すため、警告でも落ちる。
+# テストのコードでは、`unwrap`・`dbg!`・`println!`を使ってよい（`clippy.toml`）
+[lints.clippy]
+# 失敗の理由が残らないパニックを避ける（`expect`に英語の理由を書くか、エラーとして返す）
+unwrap_used = "warn"
+# 確かめるために足したものを、残さない
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# 出力は`log`クレートのマクロで行う（標準出力へ直に書くと、ログファイルに残らない）
+print_stdout = "warn"
+print_stderr = "warn"
+# `unsafe`のブロックには、安全である理由（`// SAFETY:`）を書く
+undocumented_unsafe_blocks = "warn"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 # 曲の解析のSwiftのビルド（build.rs）: Swiftの実行環境の場所（`swiftc -print-target-info`）を読む
