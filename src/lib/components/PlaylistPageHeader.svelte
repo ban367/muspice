@@ -40,7 +40,7 @@
 
 <div class="playlist-header">
   <div class="playlist-info">
-    <div class="playlist-icon" class:smart>
+    <div class="playlist-icon playlist-tile" class:smart>
       <PlaylistIcon {smart} class="w-10 h-10 text-white" />
     </div>
     <div class="playlist-details">
@@ -73,12 +73,6 @@
 
   .playlist-icon {
     @apply w-20 h-20 shrink-0 flex items-center justify-center rounded-lg;
-    background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-focus) 100%);
-  }
-
-  /* オートプレイリストは、プレイリストと色を変えて見分ける */
-  .playlist-icon.smart {
-    background: linear-gradient(135deg, #f6a13c 0%, #e0567a 100%);
   }
 
   .playlist-details {

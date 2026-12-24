@@ -15,7 +15,7 @@
   import { useLibraryFoldersQuery } from '#lib/queries/libraryFolders.js';
   import type { SyncDevice } from '#lib/types/models.js';
   import { LIBRARY_SECTIONS, type LibraryScreenId } from '#lib/utils/libraryNav.js';
-  import { NavIcon } from '#lib/components/ui/index.js';
+  import { Icon } from '#lib/components/ui/index.js';
   import DeviceContextMenu from './DeviceContextMenu.svelte';
   import SidebarPlaylists from './SidebarPlaylists.svelte';
   import SidebarSmartPlaylists from './SidebarSmartPlaylists.svelte';
@@ -137,20 +137,7 @@
       title={m.sidebar.importFolder}
       onclick={handleOpenImportDialog}
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="w-5 h-5"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-        />
-      </svg>
+      <Icon name="export" class="w-5 h-5" />
     </button>
   </div>
 
@@ -171,7 +158,7 @@
                       class="nav-item-base flex-1"
                       class:active={currentPath === `/${screen.route}`}
                     >
-                      <NavIcon icon={screen.icon} class="nav-icon" />
+                      <Icon shape={screen.icon} class="nav-icon" />
                       <span class="flex-1 text-left">{screen.label()}</span>
                     </a>
                     <button
@@ -182,17 +169,13 @@
                       aria-label={m.sidebar.expandGenres}
                       aria-expanded={isGenreExpanded}
                     >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        class="w-4 h-4 transition-transform duration-200"
-                        class:rotate-90={isGenreExpanded}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                      </svg>
+                      <Icon
+                        name="chevronRight"
+                        class={[
+                          'w-4 h-4 transition-transform duration-200',
+                          isGenreExpanded && 'rotate-90'
+                        ]}
+                      />
                     </button>
                   </div>
                   <!-- ジャンルサブリスト -->
@@ -219,7 +202,7 @@
                     class="nav-item-base"
                     class:active={currentPath === `/${screen.route}`}
                   >
-                    <NavIcon icon={screen.icon} class="nav-icon" />
+                    <Icon shape={screen.icon} class="nav-icon" />
                     <span>{screen.label()}</span>
                     {#if screen.id === 'missing'}
                       <span class="nav-count">{missingTrackCount}</span>
@@ -247,20 +230,7 @@
         {m.sidebar.devices}
       </h2>
       <button class="btn-icon w-6 h-6 p-0" title={m.sidebar.addDevice} onclick={handleAddDevice}>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 4v16m8-8H4"
-          />
-        </svg>
+        <Icon name="plus" class="w-4 h-4" />
       </button>
     </div>
 
@@ -278,21 +248,7 @@
               class:active={currentPath === `/devices/${device.id}`}
               oncontextmenu={(e) => openDeviceMenu(e, device)}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"
-                />
-                <path stroke-linecap="round" d="M9.5 6.5v3M12 6.5v3M14.5 8.5v1" />
-              </svg>
+              <Icon name="device" class="nav-icon" />
               <MarqueeText text={device.name} class="flex-1" />
               <span
                 class="device-status"

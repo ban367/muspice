@@ -7,7 +7,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { VirtualList } from '#lib/components/ui/index.js';
+  import { VirtualList, Icon } from '#lib/components/ui/index.js';
   import { flattenTree, type TreeNode, type TreeRow } from '#lib/utils/libraryViews.js';
   import { treeKeyAction } from '#lib/utils/listNavigation.js';
 
@@ -107,15 +107,10 @@
         ondblclick={(event) => event.stopPropagation()}
         aria-hidden="true"
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-3 h-3 transition-transform"
-          class:rotate-90={item.isExpanded}
-          viewBox="0 0 24 24"
-          fill="currentColor"
-        >
-          <path d="M8 5v14l11-7z" />
-        </svg>
+        <Icon
+          name="play"
+          class={['w-3 h-3 transition-transform', item.isExpanded && 'rotate-90']}
+        />
       </span>
       <span class="tree-label">
         <span class="truncate">{item.node.label}</span>

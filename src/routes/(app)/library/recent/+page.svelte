@@ -10,7 +10,7 @@
   - カードは、サイドバーのプレイリストへドラッグできる（アルバムはその曲すべて、曲のカードはその曲を追加する）
 -->
 <script lang="ts">
-  import { PageHeader } from '#lib/components/ui/index.js';
+  import { PageHeader, Icon } from '#lib/components/ui/index.js';
   import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { AlbumSummary } from '#lib/types/models.js';
@@ -207,13 +207,7 @@
                         }}
                         title={item.kind === 'album' ? m.library.playAlbum : m.common.play}
                       >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                        >
-                          <path d="M8 5v14l11-7z" />
-                        </svg>
+                        <Icon name="play" />
                       </button>
                     </div>
                   </div>

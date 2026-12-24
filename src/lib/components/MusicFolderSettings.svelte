@@ -224,14 +224,6 @@
     @apply mb-6;
   }
 
-  .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-1 m-0;
-  }
-
-  .setting-description {
-    @apply text-xs text-text-muted m-0;
-  }
-
   /* 場所は長いことが多いため、操作は場所の下に並べる */
   .music-folder-row {
     @apply flex flex-col gap-3 mt-3 p-3 border border-border rounded-md;

@@ -98,7 +98,7 @@
   }
 
   .hint {
-    @apply mt-3 mb-0 text-xs text-text-muted;
+    @apply mt-3;
   }
 
   .error-list {

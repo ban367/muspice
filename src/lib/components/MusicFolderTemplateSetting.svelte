@@ -143,14 +143,6 @@
     @apply mb-6;
   }
 
-  .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-1;
-  }
-
-  .setting-description {
-    @apply text-xs text-text-muted m-0;
-  }
-
   .template-options {
     @apply flex items-center gap-4 mt-2;
   }

@@ -18,6 +18,7 @@
   import type { Snippet } from 'svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import DiscardConfirm from './DiscardConfirm.svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     /** 表示するか */
@@ -177,20 +178,7 @@
             disabled={!dismissible}
             aria-label={m.common.close}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-5 h-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            <Icon name="close" class="w-5 h-5" />
           </button>
         </div>
       {/if}

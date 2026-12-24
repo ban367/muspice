@@ -227,10 +227,6 @@
     @apply mt-1;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .info + .hint {
     @apply mt-3;
   }

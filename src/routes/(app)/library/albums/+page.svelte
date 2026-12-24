@@ -20,6 +20,7 @@
   import { revealAlbumArtistKey } from '#lib/utils/libraryReveal.js';
   import { startTrackGroupDrag } from '#lib/utils/trackDrag.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // クエリ
   const albumsQuery = useAlbumsQuery();
@@ -67,16 +68,7 @@
   revealListKey={(request) => (request.kind === 'album' ? revealAlbumArtistKey(request) : null)}
 >
   {#snippet emptyIcon()}
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-    >
-      <circle cx="12" cy="12" r="10" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
+    <Icon name="disc" strokeWidth={1.5} />
   {/snippet}
 
   {#snippet gridView(displayMode)}

@@ -452,10 +452,6 @@
     @apply flex-1 min-w-48;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .destination {
     @apply flex flex-col gap-2 mb-4 p-0 border-none;
   }

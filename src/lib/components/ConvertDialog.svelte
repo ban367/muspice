@@ -389,10 +389,6 @@
     @apply flex items-center gap-2 text-sm text-text-secondary cursor-pointer;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .warning {
     @apply mt-3 mb-0 text-sm text-warning;
   }

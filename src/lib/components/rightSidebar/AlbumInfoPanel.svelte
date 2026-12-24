@@ -31,6 +31,7 @@
   import SidePanelTrack from './SidePanelTrack.svelte';
   import SidePanelTrackDetails from './SidePanelTrackDetails.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   const current = $derived(player.currentTrack);
 
@@ -241,9 +242,7 @@
           title={m.common.playAll}
           aria-label={m.common.playAll}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5v14l11-7z" />
-          </svg>
+          <Icon name="play" />
         </button>
       </div>
 
@@ -370,7 +369,7 @@
     @apply opacity-50 cursor-not-allowed;
   }
 
-  .album-play svg {
+  .album-play :global(svg) {
     @apply w-4 h-4;
   }
 

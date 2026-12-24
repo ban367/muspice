@@ -609,14 +609,6 @@
     @apply text-xl font-semibold mb-6 m-0;
   }
 
-  .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-1 m-0;
-  }
-
-  .setting-description {
-    @apply text-xs text-text-muted m-0;
-  }
-
   .folders-header {
     @apply flex items-start justify-between gap-4 mb-4;
   }

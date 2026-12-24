@@ -34,7 +34,7 @@
     trackColumnLabel,
     type TrackColumnId
   } from '#lib/utils/trackColumns.js';
-  import { VirtualList } from '#lib/components/ui/index.js';
+  import { VirtualList, Icon } from '#lib/components/ui/index.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import { moveItems } from '#lib/utils/reorder.js';
@@ -662,20 +662,7 @@
       {/if}
     {:else}
       <div class="empty-state">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-16 h-16 text-text-dimmed/50 mb-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-          />
-        </svg>
+        <Icon name="musicNotes" class="w-16 h-16 text-text-dimmed/50 mb-4" />
         <p>{emptyMessage ?? m.library.emptyLibrary}</p>
         <p class="text-sm text-text-dimmed">{emptyHint ?? m.library.emptyLibraryHint}</p>
         {@render emptyActions?.()}

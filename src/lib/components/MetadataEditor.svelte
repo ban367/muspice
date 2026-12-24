@@ -40,7 +40,7 @@
   import { formatDateTime, formatDuration, formatFileSize } from '#lib/utils/format.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { toErrorMessage } from '#lib/stores/error.svelte.js';
-  import { DiscardConfirm, TabPanel, Tabs } from '#lib/components/ui/index.js';
+  import { DiscardConfirm, TabPanel, Tabs, Icon } from '#lib/components/ui/index.js';
   import AlbumArt from './AlbumArt.svelte';
   import AlbumArtEditor, { type AlbumArtChange } from './AlbumArtEditor.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -395,16 +395,7 @@
             title={m.metadataEditor.previousTrack}
             aria-label={m.metadataEditor.previousTrack}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
+            <Icon name="chevronLeft" class="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -414,16 +405,7 @@
             title={m.metadataEditor.nextTrack}
             aria-label={m.metadataEditor.nextTrack}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
+            <Icon name="chevronRight" class="w-4 h-4" />
           </button>
         </div>
       {/if}

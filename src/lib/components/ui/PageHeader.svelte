@@ -6,12 +6,13 @@
    * 取る）。ほかの画面は、`title`と`icon`を渡す。
    */
   import type { Snippet } from 'svelte';
-  import { libraryScreen, type LibraryScreenId, type NavIconShape } from '#lib/utils/libraryNav.js';
-  import NavIcon from './NavIcon.svelte';
+  import type { IconShape } from '#lib/utils/icons.js';
+  import { libraryScreen, type LibraryScreenId } from '#lib/utils/libraryNav.js';
+  import Icon from './Icon.svelte';
 
   type Props = (
     | { screen: LibraryScreenId; title?: undefined; icon?: undefined }
-    | { screen?: undefined; title: string; icon: NavIconShape }
+    | { screen?: undefined; title: string; icon: IconShape }
   ) & {
     /** 名前の下に出す説明 */
     description?: Snippet;
@@ -28,7 +29,7 @@
 </script>
 
 <div class="page-header">
-  <NavIcon icon={shown.icon} class="w-6 h-6 text-primary shrink-0" />
+  <Icon shape={shown.icon} class="w-6 h-6 text-primary shrink-0" />
   {#if description}
     <div class="min-w-0 flex-1">
       <h1 class="page-title">{shown.title}</h1>

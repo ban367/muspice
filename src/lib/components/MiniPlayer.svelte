@@ -19,6 +19,7 @@
   import AlbumArt from './AlbumArt.svelte';
   import MarqueeText from './MarqueeText.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   const track = $derived(player.currentTrack);
 
@@ -113,15 +114,7 @@
         title={m.player.previous}
         aria-label={m.player.previous}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-        >
-          <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-        </svg>
+        <Icon name="previous" size={18} />
       </button>
       <button
         type="button"
@@ -149,15 +142,7 @@
         title={m.player.next}
         aria-label={m.player.next}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-        >
-          <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-        </svg>
+        <Icon name="next" size={18} />
       </button>
       <span class="time">
         {formatDuration(player.currentTime, '0:00')} / {formatDuration(player.duration, '0:00')}
