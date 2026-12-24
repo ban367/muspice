@@ -1492,3 +1492,147 @@ fn test_embedded_picture_type_is_sniffed_from_the_data() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// 歌詞の入ったLyrics3v2のタグ（と、ID3v2・ID3v1のタグ）を持つMP3を作る
+fn write_mp3_with_lyrics3v2(dir: &Path) -> std::path::PathBuf {
+    use lofty::id3::lyrics3::v2::Lyrics3v2Tag;
+    use lofty::id3::v1::Id3v1Tag;
+
+    let file = copy_fixture(dir, "lame.mp3");
+    let mut mpeg = read_mpeg(&file);
+    mpeg.remove_id3v2();
+    mpeg.remove_id3v1();
+    let mut id3v2 = Id3v2Tag::new();
+    id3v2.set_title("Old Title".to_string());
+    mpeg.set_id3v2(id3v2);
+    let mut id3v1 = Id3v1Tag::new();
+    id3v1.set_title("Old Title".to_string());
+    mpeg.set_id3v1(id3v1);
+    let mut lyrics3 = Lyrics3v2Tag::new();
+    lyrics3.lyrics = Some("[00:01]First line\r\n[00:05]Second line".to_string());
+    lyrics3.info = Some("Ripped by another app".to_string());
+    mpeg.set_lyrics3v2(lyrics3);
+    mpeg.save_to_path(&file, WriteOptions::default()).unwrap();
+    file
+}
+
+/// Lyrics3のタグは、書き換えない（タグ・評価・画像・ゲインのどれを書いても、歌詞が残る）
+///
+/// lofty 0.26から、Lyrics3のタグを読むようになった。ほかのタグと同じに、既定のタグの内容で
+/// 作り直すと、Lyrics3にだけ入っている歌詞が消える。
+#[test]
+fn test_lyrics3_tags_are_left_untouched() {
+    let dir = temp_dir();
+    let file = write_mp3_with_lyrics3v2(&dir);
+    let lyrics3 = |file: &Path| read_mpeg(file).lyrics3v2().cloned();
+    let before = lyrics3(&file).expect("the fixture has a Lyrics3v2 tag");
+    assert!(before.lyrics.is_some());
+
+    update_file_metadata(
+        &file,
+        &Metadata {
+            title: Some("New Title".to_string()),
+            ..Default::default()
+        },
+        true,
+    )
+    .unwrap();
+    assert_eq!(lyrics3(&file), Some(before.clone()));
+    update_file_rating(&file, 4).unwrap();
+    assert_eq!(lyrics3(&file), Some(before.clone()));
+    set_file_album_art(
+        &file,
+        &EmbeddedPicture {
+            data: jpeg(8, 8),
+            mime_type: "image/jpeg".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(lyrics3(&file), Some(before.clone()));
+    assert!(remove_file_album_art(&file).unwrap());
+    assert_eq!(lyrics3(&file), Some(before));
+
+    // 既定のタグ（ID3v2）と、ID3v1には、書いた内容が入る
+    let mpeg = read_mpeg(&file);
+    assert_eq!(mpeg.id3v2().unwrap().title().as_deref(), Some("New Title"));
+    assert_eq!(mpeg.id3v1().unwrap().title().as_deref(), Some("New Title"));
+}
+
+/// 既定のタグ（ID3v2）がないMP3でも、Lyrics3からは、曲名・歌詞を読まない
+///
+/// 既定のタグがない時は、ファイルのほかのタグを代わりに読む。lofty 0.26から、Lyrics3がその
+/// 候補に入るため、外している（Lyrics3は、仕様でID3v1と組になっており、loftyも、ID3v1のない
+/// ファイルへは書けない）。
+#[test]
+fn test_lyrics3_is_not_read_in_place_of_the_primary_tag() {
+    use lofty::id3::lyrics3::v2::Lyrics3v2Tag;
+    use lofty::id3::v1::Id3v1Tag;
+
+    let dir = temp_dir();
+    let file = copy_fixture(&dir, "lame.mp3");
+    let mut mpeg = read_mpeg(&file);
+    mpeg.remove_id3v2();
+    mpeg.remove_id3v1();
+    let mut id3v1 = Id3v1Tag::new();
+    id3v1.set_title("V1 Title".to_string());
+    mpeg.set_id3v1(id3v1);
+    let mut lyrics3 = Lyrics3v2Tag::new();
+    lyrics3.lyrics = Some("Only in Lyrics3".to_string());
+    lyrics3.extended_track_title = Some("Lyrics3 Title".to_string());
+    mpeg.set_lyrics3v2(lyrics3.clone());
+    mpeg.save_to_path(&file, WriteOptions::default()).unwrap();
+    // 保存は、持っているタグを書くだけで、ファイルにあったID3v2は消さない
+    lofty::tag::TagType::Id3v2
+        .remove_from_path(&file, WriteOptions::default())
+        .unwrap();
+    let written = read_mpeg(&file);
+    assert!(written.id3v2().is_none());
+    assert_eq!(written.lyrics3v2(), Some(&lyrics3));
+
+    // 曲名は、ID3v1から読む。歌詞は、ない
+    assert_eq!(
+        read_file_tags(&file).unwrap().title.as_deref(),
+        Some("V1 Title")
+    );
+    assert_eq!(read_file_lyrics(&file).unwrap(), None);
+
+    // 書く時も、新しく作る既定のタグへ、Lyrics3の内容を引き継がない
+    update_file_rating(&file, 4).unwrap();
+    let mpeg = read_mpeg(&file);
+    assert_eq!(mpeg.id3v2().unwrap().title().as_deref(), Some("V1 Title"));
+    assert_eq!(read_file_lyrics(&file).unwrap(), None);
+    assert_eq!(mpeg.lyrics3v2(), Some(&lyrics3));
+}
+
+/// MP4のタグが、どの長さだけ縮んでも書ける
+///
+/// lofty 0.25.5は、タグ（`ilst`）がちょうど8バイト縮むと、空きを埋めるatomを書く所でpanicした
+/// （lofty-rs#758。そのため、0.25.4に留めていた）。
+#[test]
+fn test_mp4_tags_can_shrink_by_any_length() {
+    let dir = temp_dir();
+    let file = copy_fixture(&dir, "apple_aac.m4a");
+    let write_title = |length: usize| {
+        let title = "a".repeat(length);
+        update_file_metadata(
+            &file,
+            &Metadata {
+                title: Some(title.clone()),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_all_file_info(&file).unwrap().metadata.title,
+            Some(title)
+        );
+    };
+
+    for shrink in 1..=16 {
+        write_title(40);
+        write_title(40 - shrink);
+    }
+    // 再生時間も読める（タグの後ろの音声のデータを壊していない）
+    assert!(extract_all_file_info(&file).unwrap().duration.is_some());
+}
