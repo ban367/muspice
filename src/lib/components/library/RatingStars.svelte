@@ -82,12 +82,10 @@
   ondblclick={(e) => e.stopPropagation()}
 >
   {#each STARS as star (star)}
-    {@const fill = starFill(star, shown)}
+    {const fill = $derived(starFill(star, shown))}
     <button
       type="button"
-      class="star"
-      class:filled={fill === 'full'}
-      class:half={fill === 'half'}
+      class={['star', { filled: fill === 'full', half: fill === 'half' }]}
       onmousemove={(e) => (hovered = valueAt(star, e))}
       onclick={(e) => select(star, e)}
       title={m.library.stars(star)}

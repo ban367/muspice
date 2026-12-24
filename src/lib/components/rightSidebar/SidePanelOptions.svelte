@@ -20,8 +20,7 @@
   {#each options as option (option.value)}
     <button
       type="button"
-      class="option"
-      class:selected={option.value === value}
+      class={['option', { selected: option.value === value }]}
       aria-pressed={option.value === value}
       {disabled}
       onclick={() => {

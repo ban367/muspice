@@ -67,8 +67,7 @@
     <!-- ビュー切り替えボタン -->
     <div class="view-toggle">
       <button
-        class="view-btn"
-        class:active={displayMode === 'list'}
+        class={['view-btn', { active: displayMode === 'list' }]}
         onclick={() => setDisplayMode('list')}
         disabled={!showListMode}
         title={m.library.listView}
@@ -77,8 +76,7 @@
         <Icon name="list" class="w-5 h-5" />
       </button>
       <button
-        class="view-btn"
-        class:active={displayMode === 'grid'}
+        class={['view-btn', { active: displayMode === 'grid' }]}
         onclick={() => setDisplayMode('grid')}
         disabled={!showGridMode}
         title={m.library.gridView}

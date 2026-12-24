@@ -155,15 +155,16 @@
                   <div class="genre-nav-container">
                     <a
                       href={resolve(screen.route)}
-                      class="nav-item-base flex-1"
-                      class:active={currentPath === `/${screen.route}`}
+                      class={[
+                        'nav-item-base flex-1',
+                        { active: currentPath === `/${screen.route}` }
+                      ]}
                     >
                       <Icon shape={screen.icon} class="nav-icon" />
                       <span class="flex-1 text-left">{screen.label()}</span>
                     </a>
                     <button
-                      class="genre-expand-btn"
-                      class:active={isGenreExpanded}
+                      class={['genre-expand-btn', { active: isGenreExpanded }]}
                       onclick={toggleGenreExpand}
                       title={m.sidebar.expandGenres}
                       aria-label={m.sidebar.expandGenres}
@@ -185,9 +186,14 @@
                         <li>
                           <a
                             href={resolve(`library/genres/${encodeURIComponent(genre.name)}`)}
-                            class="genre-item"
-                            class:active={currentPath ===
-                              `/library/genres/${encodeURIComponent(genre.name)}`}
+                            class={[
+                              'genre-item',
+                              {
+                                active:
+                                  currentPath ===
+                                  `/library/genres/${encodeURIComponent(genre.name)}`
+                              }
+                            ]}
                           >
                             <span class="genre-name">{genre.name}</span>
                             <span class="genre-count">{genre.trackCount}</span>
@@ -199,8 +205,7 @@
                 {:else}
                   <a
                     href={resolve(screen.route)}
-                    class="nav-item-base"
-                    class:active={currentPath === `/${screen.route}`}
+                    class={['nav-item-base', { active: currentPath === `/${screen.route}` }]}
                   >
                     <Icon shape={screen.icon} class="nav-icon" />
                     <span>{screen.label()}</span>
@@ -244,15 +249,13 @@
           <li>
             <a
               href={resolve(`devices/${device.id}`)}
-              class="nav-item-base"
-              class:active={currentPath === `/devices/${device.id}`}
+              class={['nav-item-base', { active: currentPath === `/devices/${device.id}` }]}
               oncontextmenu={(e) => openDeviceMenu(e, device)}
             >
               <Icon name="device" class="nav-icon" />
               <MarqueeText text={device.name} class="flex-1" />
               <span
-                class="device-status"
-                class:connected={device.connected}
+                class={['device-status', { connected: device.connected }]}
                 title={device.connected ? m.devices.connected : m.devices.disconnected}
                 role="img"
                 aria-label={device.connected ? m.devices.connected : m.devices.disconnected}

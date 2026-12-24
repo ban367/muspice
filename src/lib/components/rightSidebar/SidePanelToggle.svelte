@@ -20,8 +20,7 @@
 
 <button
   type="button"
-  class="toggle"
-  class:active={checked}
+  class={['toggle', { active: checked }]}
   role="switch"
   aria-checked={checked}
   aria-label={label}

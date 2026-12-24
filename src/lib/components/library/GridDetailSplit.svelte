@@ -104,8 +104,7 @@
     <!-- 境目（ドラッグ・キーボードで、下の領域の高さを変える） -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
-      class="split-handle"
-      class:dragging={dragHeight !== null}
+      class={['split-handle', { dragging: dragHeight !== null }]}
       role="separator"
       aria-orientation="horizontal"
       aria-label={m.library.detailResize}

@@ -324,7 +324,7 @@
         </div>
         {#each previewChanges as change (change.track.id)}
           {#each change.fields as field, index (field.field)}
-            <div class="preview-row" class:first={index === 0} role="row">
+            <div class={['preview-row', { first: index === 0 }]} role="row">
               <span role="cell" class="file" title={change.track.filePath}>
                 {index === 0 ? change.track.fileName : ''}
               </span>
