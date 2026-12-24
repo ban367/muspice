@@ -538,6 +538,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ## テスト方針
 
 - Rustユニットテストを `cargo test` で実行
+  - テストは、対象のファイルの末尾の`mod tests`に書く。テストが1,000行を超えたら、`<モジュールの名前>/tests.rs`へ出し、元のファイルには`#[cfg(test)] mod tests;`だけを残す（ADR-168。`repository`・`playback/engine`・`metadata`・`device_sync`・`commands/import`・`library_folder`）。出しても、`use super::*;`でモジュールの非公開の関数を呼べる
   - 再生エンジン（`playback/`）は、音声デバイスのない環境でも動かせるよう、出力を`OutputBackend`で差し替えてテストする（エンジンをスレッドなしで動かし、出力のコールバックの代わりにテストから音声を取り出す）
   - 非可逆の形式（MP3・AAC・Opus・Vorbis）の、曲の頭・終わりの余分とシークの位置は、`src-tauri/tests/fixtures/playback/`の短いファイルで確かめる（作り直す手順は`decoder.rs`のテストのコメント）
   - 実際の出力デバイスでの再生は、手動のテストで確かめる（音量を0にするため音は出ない）: `PLAYBACK_TEST_FILES=a.flac:b.mp3 cargo test real_output -- --ignored --nocapture`。再生位置・曲の切り替わりの通知と、かかった時間（実時間で再生されたか）、音切れのログを表示する（`PLAYBACK_TEST_CROSSFADE=2`でクロスフェードの秒数、`PLAYBACK_TEST_PLAIN=1`で途中の操作なしを指定できる）
