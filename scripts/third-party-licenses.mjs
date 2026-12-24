@@ -5,7 +5,7 @@
  * - npm: フロントのバンドルに入ったモジュールのパスから、パッケージを集める（`vite.config.js`のプラグインが渡す）
  *
  * パッケージごとに、名前・版・ライセンスの表記・入手先と、パッケージに入っているライセンスの文
- * （`LICENSE*`・`COPYING*`・`NOTICE*`など）を集める。ライセンスの文が入っていないパッケージは、
+ * （`LICENSE*`・`COPYING*`・`NOTICE*`・`ATTRIBUTION*`など）を集める。ライセンスの文が入っていないパッケージは、
  * 表記から選んだライセンスの標準の文（`scripts/spdx/`）で補う。
  *
  * 受け入れるライセンス（`ACCEPTED_LICENSES`）にないものが見つかったら、エラーにする（GPLなど、アプリの
@@ -62,8 +62,13 @@ const UNDECLARED_LICENSES = {
 /** 「A OR B」から選ぶ順（標準の文で補う時に使う。前にあるものを選ぶ） */
 const PREFERRED_LICENSES = ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'BSD-2-Clause', 'Zlib'];
 
-/** ライセンスの文として集めるファイルの名前 */
-const LICENSE_FILE_PATTERN = /^(licen[sc]e|copying|unlicense|notice|copyright)/i;
+/**
+ * ライセンスの文として集めるファイルの名前
+ *
+ * `ATTRIBUTION`は、元になった実装の著作権表示を置くファイル（wavicleは、WavPackの参照実装の
+ * BSD-3-Clauseの表示を、ここに置いている。配る時に、表示を載せる条件がある）。
+ */
+const LICENSE_FILE_PATTERN = /^(licen[sc]e|copying|unlicense|notice|copyright|attribution)/i;
 
 /** ライセンスの文として読むファイルの大きさの上限（これより大きいファイルは、ライセンスの文ではない） */
 const MAX_LICENSE_FILE_BYTES = 200 * 1024;

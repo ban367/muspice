@@ -99,6 +99,21 @@ describe('describePackage', () => {
     expect(described.texts).toEqual(['copying', 'Apache text', 'MIT text']);
   });
 
+  it('元になった実装の著作権表示（ATTRIBUTION）も集める', () => {
+    const described = describePackage(
+      source(
+        { license: 'MPL-2.0' },
+        {
+          LICENSE: 'MPL text',
+          'ATTRIBUTION.md': 'Copyright (c) the upstream author',
+          'PROVENANCE.md': 'not a license'
+        }
+      )
+    );
+
+    expect(described.texts).toEqual(['Copyright (c) the upstream author', 'MPL text']);
+  });
+
   it('ライセンスの文がなければ、選んだライセンスの標準の文に、作者の名前を入れて補う', () => {
     const described = describePackage(source({ license: 'Zlib OR Apache-2.0 OR MIT' }));
 
