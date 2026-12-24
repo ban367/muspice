@@ -52,14 +52,16 @@ pub fn file_url(path: &str) -> String {
 
 /// DBに保存した日時（RFC 3339）を、プロパティリストの日時にする（読めなければNone）
 fn plist_date(value: &str) -> Option<Value> {
-    crate::datetime::parse_rfc3339(value).map(whole_second_date)
+    crate::datetime::parse_rfc3339(value).and_then(whole_second_date)
 }
 
 /// プロパティリストの日時（秒まで）
 ///
 /// プロパティリストの`<date>`は`2026-01-02T03:04:05Z`の形で、秒の小数を書くと、Appleの`plutil`・
 /// Pythonの`plistlib`などが読めない（DJソフトなど、読む側の多くも同じ）。秒の小数は切り捨てる。
-fn whole_second_date(date: Timestamp) -> Value {
+/// OSの時刻で表せない日時は`None`（その項目を書かない。jiffが扱える範囲の端の日時で、実際の
+/// ライブラリには現れない）。
+fn whole_second_date(date: Timestamp) -> Option<Value> {
     let whole_second = date
         .round(
             TimestampRound::new()
@@ -67,7 +69,9 @@ fn whole_second_date(date: Timestamp) -> Value {
                 .mode(RoundMode::Floor),
         )
         .unwrap_or(date);
-    Value::Date(SystemTime::from(whole_second).into())
+    SystemTime::try_from(whole_second)
+        .ok()
+        .map(|time| Value::Date(time.into()))
 }
 
 fn integer(value: impl Into<i64>) -> Value {
@@ -276,7 +280,9 @@ pub fn build_itunes_xml(
         "Application Version".to_string(),
         Value::String(format!("Muspice {}", app_version)),
     );
-    root.insert("Date".to_string(), whole_second_date(now));
+    if let Some(date) = whole_second_date(now) {
+        root.insert("Date".to_string(), date);
+    }
     root.insert("Features".to_string(), integer(5));
     root.insert("Show Content Ratings".to_string(), Value::Boolean(true));
     if let Some(folder) = music_folder {

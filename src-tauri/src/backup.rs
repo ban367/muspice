@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult, db_error};
 use crate::settings::SettingsState;
 use crate::startup::DB_FILE_NAME;
 use crate::state::AppState;
-use jiff::{Zoned, civil};
+use jiff::{ZonedDateTime, civil};
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use std::fs;
 use std::io::ErrorKind;
@@ -434,7 +434,7 @@ pub fn create_backup_in(
 ) -> AppResult<PathBuf> {
     fs::create_dir_all(dir)
         .map_err(|e| AppError::Io(format!("バックアップのフォルダを作れません: {}", e)))?;
-    let path = dir.join(kind.file_name(Zoned::now().datetime()));
+    let path = dir.join(kind.file_name(ZonedDateTime::now().datetime()));
     write_backup(conn, &path, meta)?;
     prune_backups(dir, kind)?;
     Ok(path)
@@ -502,7 +502,7 @@ fn run_auto_backup(app: &AppHandle) -> AppResult<()> {
         .app_data_dir()
         .map_err(|e| AppError::Io(format!("アプリのデータのフォルダを取得できません: {}", e)))?;
     let dir = backups_dir(&app_data_dir);
-    if !needs_auto_backup(&dir, Zoned::now().date()) {
+    if !needs_auto_backup(&dir, ZonedDateTime::now().date()) {
         return Ok(());
     }
 
@@ -879,7 +879,7 @@ mod tests {
             &meta(Some(SETTINGS)),
         )
         .unwrap();
-        let today = Zoned::now().date();
+        let today = ZonedDateTime::now().date();
         assert!(!needs_auto_backup(dir.path(), today));
         assert!(needs_auto_backup(dir.path(), today.tomorrow().unwrap()));
         // 復元の前に退避したものは、自動のバックアップに数えない

@@ -13,7 +13,7 @@
 
 use crate::db::{self, DbOpenError};
 use crate::settings::Language;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::civil::DateTime;
 use rusqlite::{Connection, ErrorCode};
 use serde::Serialize;
@@ -116,10 +116,11 @@ pub fn open_database(app_data_dir: &Path) -> Result<OpenedDatabase, StartupFailu
         DbOpenError::OlderSchema { .. } => log::warn!("{}; moving it aside", error),
         _ => log::error!("The database is damaged; moving it aside: {}", error),
     }
-    let quarantined = quarantine_database(&db_path, Zoned::now().datetime()).map_err(|e| {
-        log::error!("Cannot move the database aside: {}", e);
-        StartupFailure::Database(format!("{} ({})", error, e))
-    })?;
+    let quarantined =
+        quarantine_database(&db_path, ZonedDateTime::now().datetime()).map_err(|e| {
+            log::error!("Cannot move the database aside: {}", e);
+            StartupFailure::Database(format!("{} ({})", error, e))
+        })?;
     let conn = db::init_db(db_path).map_err(|e| {
         log::error!("Cannot create a new database: {}", e);
         StartupFailure::Database(e.to_string())
