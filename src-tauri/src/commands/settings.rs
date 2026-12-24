@@ -10,7 +10,6 @@ use tauri_specta::Event;
 
 /// 現在の設定を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_settings(state: State<'_, SettingsState>) -> AppResult<Settings> {
     state.get()
 }
@@ -20,7 +19,6 @@ pub async fn get_settings(state: State<'_, SettingsState>) -> AppResult<Settings
 /// 設定がオフの間は、どれも登録されていない。オンでも、ほかのアプリが使っている組み合わせは
 /// 登録できないことがある。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_global_shortcuts(
     app: AppHandle,
 ) -> AppResult<Vec<crate::global_shortcuts::GlobalShortcutInfo>> {
@@ -32,7 +30,6 @@ pub async fn get_global_shortcuts(
 /// ウィンドウの大きさを変えるだけで、画面の切り替えはフロントエンドが行う。ミニプレーヤーの間に
 /// もう一度`enabled: true`で呼ぶと、「常に手前に表示」だけを変える。
 #[tauri::command]
-#[specta::specta]
 pub async fn set_mini_player(
     enabled: bool,
     always_on_top: bool,
@@ -55,7 +52,6 @@ pub async fn set_mini_player(
 ///
 /// 保存後に`SettingsChanged`イベントを送り、設定ウィンドウ以外（メインウィンドウ）にも反映させる。
 #[tauri::command]
-#[specta::specta]
 pub async fn save_settings(
     settings: Settings,
     state: State<'_, SettingsState>,

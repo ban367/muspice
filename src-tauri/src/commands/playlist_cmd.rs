@@ -11,7 +11,6 @@ use tauri::State;
 
 /// プレイリストを作成
 #[tauri::command]
-#[specta::specta]
 pub async fn create_playlist(
     name: String,
     state: State<'_, AppState>,
@@ -25,14 +24,12 @@ pub async fn create_playlist(
 
 /// すべてのプレイリストを取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_playlists(state: State<'_, AppState>) -> AppResult<Vec<crate::models::Playlist>> {
     state.with_db(|db| crate::playlist::get_all_playlists(db))
 }
 
 /// プレイリストの曲を取得（プレイリストの中の並び順）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_playlist_tracks(
     playlist_id: String,
     state: State<'_, AppState>,
@@ -47,7 +44,6 @@ pub async fn get_playlist_tracks(
 /// すでに入っているトラックは飛ばし、追加したトラック数を返す。
 /// 見つからないトラックがある場合は、1曲も追加しない。
 #[tauri::command]
-#[specta::specta]
 pub async fn add_tracks_to_playlist(
     playlist_id: String,
     track_ids: Vec<String>,
@@ -73,7 +69,6 @@ pub async fn add_tracks_to_playlist(
 ///
 /// 入っていないトラックは飛ばし、外したトラック数を返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_tracks_from_playlist(
     playlist_id: String,
     track_ids: Vec<String>,
@@ -100,7 +95,6 @@ pub async fn remove_tracks_from_playlist(
 /// `tracks`は、外す前の位置と追加日時。すでに入っている曲と、ライブラリにもうない曲は飛ばし、
 /// 戻した曲数を返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn restore_playlist_tracks(
     playlist_id: String,
     tracks: Vec<PlaylistTrack>,
@@ -132,7 +126,6 @@ pub async fn restore_playlist_tracks(
 ///
 /// 同じ曲は、最初の1回だけを入れる。見つからない曲がある場合は、プレイリストを作らない。
 #[tauri::command]
-#[specta::specta]
 pub async fn create_playlist_with_tracks(
     name: String,
     track_ids: Vec<String>,
@@ -149,7 +142,6 @@ pub async fn create_playlist_with_tracks(
 
 /// プレイリストの説明を変更（値なし・空の文字列は、説明なし）
 #[tauri::command]
-#[specta::specta]
 pub async fn set_playlist_description(
     playlist_id: String,
     description: Option<String>,
@@ -167,14 +159,12 @@ pub async fn set_playlist_description(
 
 /// プレイリストのフォルダを取得（手動の並び順）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_playlist_folders(state: State<'_, AppState>) -> AppResult<Vec<PlaylistFolder>> {
     state.with_db(|db| crate::playlist::get_playlist_folders(db))
 }
 
 /// プレイリストのフォルダを作成
 #[tauri::command]
-#[specta::specta]
 pub async fn create_playlist_folder(
     name: String,
     state: State<'_, AppState>,
@@ -187,7 +177,6 @@ pub async fn create_playlist_folder(
 
 /// プレイリストのフォルダの名前を変更
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_playlist_folder(
     folder_id: String,
     name: String,
@@ -202,7 +191,6 @@ pub async fn rename_playlist_folder(
 
 /// プレイリストのフォルダを削除（中のプレイリストは消さず、フォルダの外へ出す）
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_playlist_folder(
     folder_id: String,
     state: State<'_, AppState>,
@@ -216,7 +204,6 @@ pub async fn delete_playlist_folder(
 ///
 /// 手動の並び順では、移した先のいちばん後ろに置く。
 #[tauri::command]
-#[specta::specta]
 pub async fn move_playlist(
     playlist_id: String,
     folder_id: Option<String>,
@@ -234,7 +221,6 @@ pub async fn move_playlist(
 ///
 /// 並び順は同じフォルダの中で比べるため、1つのフォルダ（またはフォルダの外）のプレイリストを渡す。
 #[tauri::command]
-#[specta::specta]
 pub async fn reorder_playlists(
     playlist_ids: Vec<String>,
     state: State<'_, AppState>,
@@ -248,7 +234,6 @@ pub async fn reorder_playlists(
 
 /// プレイリストのフォルダの手動の並び順を変更（渡した順に並べる）
 #[tauri::command]
-#[specta::specta]
 pub async fn reorder_playlist_folders(
     folder_ids: Vec<String>,
     state: State<'_, AppState>,
@@ -262,7 +247,6 @@ pub async fn reorder_playlist_folders(
 
 /// プレイリストの名前を変更
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_playlist(
     playlist_id: String,
     name: String,
@@ -280,7 +264,6 @@ pub async fn rename_playlist(
 
 /// プレイリストを削除
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_playlist(playlist_id: String, state: State<'_, AppState>) -> AppResult<()> {
     // プレイリストIDをバリデーション
     validate_playlist_id(&playlist_id)?;
@@ -290,7 +273,6 @@ pub async fn delete_playlist(playlist_id: String, state: State<'_, AppState>) ->
 
 /// プレイリスト内のトラックを並び替え
 #[tauri::command]
-#[specta::specta]
 pub async fn reorder_playlist_tracks(
     playlist_id: String,
     track_ids: Vec<String>,

@@ -11,7 +11,7 @@
 | UIスタイル             | TailwindCSS                                                                     | 4.3.x                                                          | 部品のクラス集（DaisyUIなど）は使わない（ADR-055）。`@apply`運用に制限あり                                                                                                                                                   |
 | UI部品（動作）         | Bits UI                                                                         | 2.22.x                                                         | ヘッドレス（スタイルなし）。メニュー・パネル・タブで使う（ADR-056）                                                                                                                                                          |
 | データ取得             | TanStack Query（Svelte）                                                        | 6.4.x                                                          | Queryキャッシュ/再取得制御                                                                                                                                                                                                   |
-| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.13.x / 2.0.0-rc.25                                           | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
+| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.13.x / 2.0.0-rc.30                                           | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
 | バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）                      | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
 | DB                     | SQLite + FTS5                                                                   | rusqlite 0.44（bundled）                                       | 全文検索・ローカル保存                                                                                                                                                                                                       |
 | メタデータ             | lofty                                                                           | 0.26                                                           | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
@@ -491,7 +491,7 @@ src-tauri/src/
 - Rust⇔TypeScriptの型とコマンド呼び出しは tauri-specta が `src/lib/bindings.ts` に自動生成する（生成物のためlint/formatの対象外・手動編集禁止）
 - 生成タイミング: デバッグビルド起動時（`npm run tauri dev`）、または `cargo test export_typescript_bindings`
 - 新しいコマンドを追加する手順:
-  1. コマンド関数に `#[tauri::command]` と `#[specta::specta]` を付与する
+  1. コマンド関数に `#[tauri::command]` を付与する（`#[specta::specta]`は要らない。tauri-specta 2.0.0-rc.30から、Tauriが出すコマンドの情報で呼び出しを作る）
   2. 引数・戻り値の型に `specta::Type` を derive する
   3. `lib.rs` の `specta_builder()` 内 `collect_commands![]` に追加する（`invoke_handler`は自動で追随する）
 - フロントエンドは `invoke()` を直接使わず `commands.xxx()` を使う（コマンド名・引数・戻り値が型チェックされる）
@@ -503,6 +503,8 @@ src-tauri/src/
 - フロントと共有する定数（設定の値の範囲など）は、`specta_builder()` の `.constant()` で `bindings.ts` にエクスポートし、TS側で同じ値を書かない（例: `MAX_CROSSFADE_SECONDS`・`LIBRARY_SCAN_INTERVALS`）
 - `i64`/`usize` はTypeScriptへ直接エクスポートできない（精度損失防止）。件数は `u32`、`i64` は `#[specta(type = specta_typescript::Number)]` で明示する
 - 省略可能な入力（`Option<T>`）は `#[specta(optional)]` を付け、TS側で `field?: T | null` として扱えるようにする
+- `Option`の項目を持つ型などは、`bindings.ts`で、Rustが書き出す形（`Track_Serialize`。すべてのキーがある）と、Rustが読み込む形（`Track_Deserialize`。`Option`の項目は省ける）に分かれる。元の名前（`Track`）は、書き出す形（フロントエンドが受け取る形）にしてある（`lib.rs`の`received_shape_aliases`が、書き出しの後に直す。ADR-173）。画面のコードは、元の名前だけを使う。コマンドの引数は`…_Deserialize`の型で、受け取った値をそのまま渡せる
+  - モックのバックエンド（`src/lib/mocks/backend/`）は、コマンドを受け取る側のため、引数が`…_Deserialize`の型で届く。省かれた項目は、Rustと同じく値なし（`?? null`）にしてから、状態に入れる
 
 ### 状態管理の使い分け
 

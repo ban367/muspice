@@ -173,7 +173,6 @@ fn validate_track_ids(track_ids: &[String]) -> AppResult<()> {
 /// `sequence`は、開いた一覧の曲の並び（1曲の編集で、編集画面から前後の曲へ移るのに使う。ADR-119）。
 /// 一括編集・並びのない所から開く時は、空にする。
 #[tauri::command]
-#[specta::specta]
 pub async fn open_track_editor(
     track_ids: Vec<String>,
     sequence: Vec<String>,
@@ -236,7 +235,6 @@ pub fn focus_track_editor<R: Runtime>(app: &AppHandle<R>) {
 
 /// 編集画面で扱う曲を、開いた時の順に返す（ライブラリから外された曲は除く）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_track_editor_tracks(
     editor: State<'_, TrackEditorState>,
     state: State<'_, AppState>,
@@ -248,7 +246,6 @@ pub async fn get_track_editor_tracks(
 
 /// 編集している曲の、開いた一覧の並びでの位置（並びのない編集ではnull。ADR-119）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_track_editor_position(
     editor: State<'_, TrackEditorState>,
 ) -> AppResult<Option<TrackEditorPosition>> {
@@ -260,7 +257,6 @@ pub async fn get_track_editor_position(
 /// 移ったらtrue（編集画面は、`get_track_editor_tracks`で曲を取り直す）。並びの端ではfalse。ライブラリから
 /// 外された曲と、CUEシートの曲（編集できない。ADR-123）は飛ばす。前の曲で選んで使わなかった画像は捨てる。
 #[tauri::command]
-#[specta::specta]
 pub async fn move_track_editor(
     offset: i32,
     editor: State<'_, TrackEditorState>,

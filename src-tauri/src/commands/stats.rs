@@ -14,7 +14,6 @@ use tauri::{AppHandle, Manager, State};
 /// お気に入りはタグに持てないため、データベースだけに保存する。
 /// 見つからないトラックがある場合は`NOT_FOUND`で、1曲も変えない。
 #[tauri::command]
-#[specta::specta]
 pub async fn set_favorite(
     track_ids: Vec<String>,
     favorite: bool,
@@ -32,7 +31,6 @@ pub async fn set_favorite(
 /// `rating`は半分の星の単位（0〜10。0は評価を外す。7は星3.5。ADR-082）。
 /// ファイルへ書き込めない場合はエラーにし、データベースも変えない。
 #[tauri::command]
-#[specta::specta]
 pub async fn set_rating(track_id: String, rating: i32, app: AppHandle) -> AppResult<()> {
     validate_track_id(&track_id)?;
     validate_rating(rating)?;
@@ -74,7 +72,6 @@ pub async fn set_rating(track_id: String, rating: i32, app: AppHandle) -> AppRes
 ///
 /// いつ数えるか（曲の半分か4分を聴いた時）は、フロントエンドの再生コントローラーが決める。
 #[tauri::command]
-#[specta::specta]
 pub async fn increment_play_count(
     track_id: String,
     state: State<'_, AppState>,
@@ -88,7 +85,6 @@ pub async fn increment_play_count(
 ///
 /// いつ数えるか（再生回数に数える前に、別の曲へ移った時）は、フロントエンドの再生コントローラーが決める。
 #[tauri::command]
-#[specta::specta]
 pub async fn increment_skip_count(track_id: String, state: State<'_, AppState>) -> AppResult<i32> {
     validate_track_id(&track_id)?;
 
@@ -97,14 +93,12 @@ pub async fn increment_skip_count(track_id: String, state: State<'_, AppState>) 
 
 /// お気に入りトラック一覧を取得（最近お気に入りにした順。件数の上限はない）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_favorite_tracks(state: State<'_, AppState>) -> AppResult<Vec<Track>> {
     state.with_db(|db| crate::repository::find_favorite_tracks(db))
 }
 
 /// 最も再生されたトラック一覧を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_most_played_tracks(
     limit: Option<i32>,
     state: State<'_, AppState>,
@@ -117,7 +111,6 @@ pub async fn get_most_played_tracks(
 ///
 /// 曲の情報は含めない（フロントエンドが、全曲の一覧からトラックIDで引く）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_play_history(state: State<'_, AppState>) -> AppResult<Vec<PlayHistoryEntry>> {
     state.with_db(|db| crate::repository::find_play_history(db))
 }

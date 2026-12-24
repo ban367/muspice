@@ -169,7 +169,6 @@ fn to_bytes(bytes: u64) -> i64 {
 /// 書式の誤りは、入力の誤り（`VALIDATION`）として返す。`musicFolder`では`template`を使わず、設定の
 /// 音楽フォルダの書式を使う（音楽フォルダが未設定・見つからない場合は`NOT_FOUND`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn plan_file_organize(
     track_ids: Vec<String>,
     template: String,
@@ -202,7 +201,6 @@ pub async fn plan_file_organize(
 /// 移せなかった曲は、結果の`errors`へ理由を入れて残りを続ける。曲ごとに`OrganizeProgress`を送り、
 /// `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`BUSY`。
 #[tauri::command]
-#[specta::specta]
 pub async fn organize_files(
     track_ids: Vec<String>,
     template: String,
@@ -245,7 +243,6 @@ pub async fn organize_files(
 ///
 /// 移している途中の曲は、移し終えてから止まる。
 #[tauri::command]
-#[specta::specta]
 pub async fn cancel_file_organize(organize: State<'_, OrganizeState>) -> AppResult<()> {
     organize.request_cancel();
     Ok(())

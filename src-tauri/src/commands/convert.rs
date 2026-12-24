@@ -124,7 +124,6 @@ fn build_plan(
 ///
 /// 形式の変換は、macOSだけで使える。空の場合、画面は変換の項目を出さない。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_convert_formats() -> AppResult<Vec<ConvertFormat>> {
     Ok(if transcode::is_available() {
         vec![
@@ -144,7 +143,6 @@ pub async fn get_convert_formats() -> AppResult<Vec<ConvertFormat>> {
 /// ファイルは作らない。書き出しでは、書き出すフォルダをまだ選んでいないため、出力先の同じ名前の
 /// ファイルは調べない（`convert_tracks`が、フォルダを選んだ後に調べる）。
 #[tauri::command]
-#[specta::specta]
 pub async fn plan_conversion(
     track_ids: Vec<String>,
     options: ConvertOptions,
@@ -170,7 +168,6 @@ pub async fn plan_conversion(
 /// 終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`BUSY`。
 /// 変換できなかった曲は、結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
-#[specta::specta]
 pub async fn convert_tracks(
     track_ids: Vec<String>,
     options: ConvertOptions,
@@ -261,7 +258,6 @@ pub async fn convert_tracks(
 ///
 /// 変換の途中の曲は、出力を残さずに終わる（置き換えでは、元のファイルをそのまま残す）。
 #[tauri::command]
-#[specta::specta]
 pub async fn cancel_conversion(convert: State<'_, ConvertState>) -> AppResult<()> {
     convert.request_cancel();
     Ok(())

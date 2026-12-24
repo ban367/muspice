@@ -70,7 +70,6 @@ fn validate_metadata_input(metadata: &Metadata) -> AppResult<()> {
 /// 作曲者・コメント・歌詞などはデータベースに保存していないため、編集画面を開く時に呼ぶ。
 /// ファイルが見つからない・読めない場合はエラー（その曲は、タグを書き込むこともできない）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_track_tags(track_id: String, state: State<'_, AppState>) -> AppResult<Metadata> {
     validate_track_id(&track_id)?;
 
@@ -84,7 +83,6 @@ pub async fn get_track_tags(track_id: String, state: State<'_, AppState>) -> App
 ///
 /// 時刻付きの歌詞は、LRC形式の文字列のまま返す（解釈はフロントエンドが行う）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_track_lyrics(
     track_id: String,
     state: State<'_, AppState>,
@@ -119,7 +117,6 @@ pub(super) fn file_state_of(path: &Path) -> (Option<i64>, Option<i64>) {
 ///
 /// @returns 移し直した結果（移し直さない場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn update_track_metadata(
     track_id: String,
     metadata: Metadata,
@@ -202,7 +199,6 @@ pub struct BulkUpdateResult {
 /// 結果の`errors`へ理由を入れ、残りのトラックの更新を続ける。設定「音楽フォルダを整理された状態に
 /// 保つ」がオンなら、更新できた音楽フォルダの中の曲を、書式どおりの場所へ移し直す（`organized`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn update_multiple_tracks_metadata(
     track_ids: Vec<String>,
     metadata: Metadata,
@@ -252,7 +248,6 @@ pub struct TrackMetadataChange {
 /// 文字列の項目に空の値を渡すと、その項目をタグから取り除く。音楽フォルダの曲の移し直しも、
 /// `update_multiple_tracks_metadata`と同じ。
 #[tauri::command]
-#[specta::specta]
 pub async fn apply_metadata_changes(
     changes: Vec<TrackMetadataChange>,
     app: AppHandle,
@@ -371,7 +366,6 @@ pub struct RefreshMetadataResult {
 /// 全トラックのファイルを読み直し、タグの内容（タイトルなど・評価・トラック番号・
 /// ReplayGain）と長さなどをデータベースに反映する。お気に入り・再生回数は変えない。
 #[tauri::command]
-#[specta::specta]
 pub async fn refresh_library_metadata(app: AppHandle) -> AppResult<RefreshMetadataResult> {
     // 全ファイルの読み取りとバッチ書き込みはブロッキング処理用スレッドで行う
     run_blocking(move || refresh_library_metadata_blocking(app.state::<AppState>().inner())).await

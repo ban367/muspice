@@ -98,7 +98,6 @@ pub struct PickedAlbumArt {
 ///
 /// アートがなければNone。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_album_art_info(
     track_id: String,
     state: State<'_, AppState>,
@@ -118,7 +117,6 @@ pub async fn get_album_art_info(
 /// 画像（JPEG・PNG、10MBまで）を確かめて預かり、見本の画像と印を返す。選び直すと、前の画像は捨てる。
 /// 画像を選ばなかった場合はNoneを返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_album_art(app: AppHandle) -> AppResult<Option<PickedAlbumArt>> {
     run_blocking(move || {
         let labels = Labels::for_language(crate::menu::current_language(&app));
@@ -163,7 +161,6 @@ fn hold_picture(pending: &PendingAlbumArt, picture: EmbeddedPicture) -> PickedAl
 /// 画像は縮小せず、そのまま埋め込む。表示している画像（フロントカバー）を置き換える。
 /// 書き込めなかったトラックは、結果の`errors`へ理由を入れて残りを続ける。預かっていない印は`VALIDATION`。
 #[tauri::command]
-#[specta::specta]
 pub async fn set_album_art(
     track_ids: Vec<String>,
     token: String,
@@ -189,7 +186,6 @@ pub async fn set_album_art(
 ///
 /// 埋め込みの画像がないトラックは書き換えず、結果の件数にも数えない。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_album_art(
     track_ids: Vec<String>,
     app: AppHandle,

@@ -10,7 +10,6 @@ use tauri::State;
 ///
 /// WebViewから任意のパスを指定できないよう、トラックIDからDB上のパスを解決する。
 #[tauri::command]
-#[specta::specta]
 pub async fn show_in_folder(track_id: String, state: State<'_, AppState>) -> AppResult<()> {
     // トラックIDをバリデーション
     validate_track_id(&track_id)?;
@@ -39,7 +38,6 @@ pub const PROJECT_URL: &str = "https://github.com/ban367/muspice";
 ///
 /// WebViewから任意のURLを開けないよう、開く先は固定のURLに限る。
 #[tauri::command]
-#[specta::specta]
 pub async fn open_project_page() -> AppResult<()> {
     tauri_plugin_opener::open_url(PROJECT_URL, None::<&str>)
         .map_err(|e| AppError::Io(format!("ブラウザを開けませんでした: {}", e)))
@@ -50,7 +48,6 @@ pub async fn open_project_page() -> AppResult<()> {
 /// ライブラリのDBを開けずに空のライブラリで起動した・用意してあった復元を当てられなかった、など
 /// （ADR-088）。メインウィンドウが、起動した時に1回呼ぶ。
 #[tauri::command]
-#[specta::specta]
 pub fn take_startup_notices(
     notices: State<'_, crate::startup::StartupNotices>,
 ) -> AppResult<Vec<crate::startup::StartupNotice>> {
@@ -63,7 +60,6 @@ pub fn take_startup_notices(
 /// エラーなどを、ここへ送る。文は1行にして切り、短い時間に多すぎる分は書かない
 /// （`diagnostics::FrontendLogLimiter`）。書き込む先は、アプリのログだけ（WebViewから場所を選べない）。
 #[tauri::command]
-#[specta::specta]
 pub fn log_frontend_message(
     level: crate::diagnostics::FrontendLogLevel,
     message: String,

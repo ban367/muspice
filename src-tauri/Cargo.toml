@@ -96,9 +96,9 @@ plist = "1"
 thiserror = "2"
 # Tauriが内部で使うtokioと同じもの（セマフォのためsync機能のみ追加）
 tokio = { version = "1", features = ["sync"] }
-specta = { version = "=2.0.0-rc.25", features = ["derive"] }
-specta-typescript = "0.0.12"
-tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+specta-typescript = "0.0.16"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 
 [target.'cfg(unix)'.dependencies]
 # デバイスの管理ファイルを、リンクをたどらず・待たずに開く（`O_NOFOLLOW`・`O_NONBLOCK`の値）

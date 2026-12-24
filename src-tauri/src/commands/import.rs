@@ -168,7 +168,6 @@ fn is_import_cancelled() -> bool {
 ///
 /// @returns 結果（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn import_folder(
     duplicate_action: DuplicateAction,
     app_handle: AppHandle,
@@ -199,7 +198,6 @@ pub async fn import_folder(
 ///
 /// @returns 結果（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn import_files(
     duplicate_action: DuplicateAction,
     app_handle: AppHandle,
@@ -242,7 +240,6 @@ pub async fn import_files(
 /// コピーする設定で、ライブラリフォルダの外のフォルダがあれば、取り込まずに預かる
 /// （`ChooseFolderMode`。選んだ方法で、一緒にドロップしたファイルも取り込む）。
 #[tauri::command]
-#[specta::specta]
 pub async fn import_dropped_files(
     names: Vec<String>,
     app_handle: AppHandle,
@@ -267,7 +264,6 @@ pub async fn import_dropped_files(
 /// 音楽フォルダへコピーできなかった場合（`MusicFolderMissing`・`NotEnoughSpace`）は、預かったままにする
 /// （参照して取り込むこともできる）。預かっているものがなければ`NOT_FOUND`。
 #[tauri::command]
-#[specta::specta]
 pub async fn import_pending_folders(
     mode: FolderImportMode,
     duplicate_action: DuplicateAction,
@@ -315,7 +311,6 @@ pub async fn import_pending_folders(
 /// 残り、結果の`cancelled`がtrueになる。参照して取り込んでいたフォルダは、ライブラリフォルダとして
 /// 記録しない（記録すると、次の再スキャンが残りを取り込み、中止にならない）。実行中でなければ、何もしない。
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_import(cancel: tauri::State<'_, ImportCancel>) -> AppResult<()> {
     cancel.request();
     Ok(())
@@ -323,7 +318,6 @@ pub fn cancel_import(cancel: tauri::State<'_, ImportCancel>) -> AppResult<()> {
 
 /// 預かっているフォルダの取り込みをやめる（預かっていなければ、何もしない）
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_pending_import(pending: tauri::State<'_, PendingImport>) -> AppResult<()> {
     pending.take();
     Ok(())
@@ -333,7 +327,6 @@ pub fn cancel_pending_import(pending: tauri::State<'_, PendingImport>) -> AppRes
 ///
 /// フロントエンドは、起動した時と、`TracksOpened`が届いた時に呼び、受け取った曲を再生する。
 #[tauri::command]
-#[specta::specta]
 pub fn take_opened_files(
     opened: tauri::State<'_, crate::opened_files::OpenedFilesState>,
 ) -> AppResult<crate::opened_files::OpenedFiles> {

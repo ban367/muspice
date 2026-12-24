@@ -48,7 +48,6 @@ impl Labels {
 /// 上のフォルダの一致で対応を付ける）。同じ名前のプレイリストがあれば、番号を付けた名前で作る。
 /// ファイルを選ばなかった場合は、空の一覧を返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn import_m3u_playlists(app: AppHandle) -> AppResult<Vec<M3uImportResult>> {
     run_blocking(move || {
         let labels = Labels::for_language(crate::menu::current_language(&app));
@@ -133,7 +132,6 @@ fn import_file(state: &AppState, matcher: &m3u::TrackMatcher, path: &Path) -> M3
 /// `relative_paths`がtrueなら、曲の場所を書き出し先のフォルダからの相対パスで書く（falseは絶対パス）。
 /// 保存先を選ばなかった場合はnullを返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn export_playlist_m3u(
     playlist_id: String,
     relative_paths: bool,
@@ -145,7 +143,6 @@ pub async fn export_playlist_m3u(
 
 /// オートプレイリストの今の曲を、保存先を選んでM3U8へ書き出す（`export_playlist_m3u`と同じ書き方）
 #[tauri::command]
-#[specta::specta]
 pub async fn export_smart_playlist_m3u(
     smart_playlist_id: String,
     relative_paths: bool,
@@ -221,7 +218,6 @@ async fn export_with_dialog(
 /// `relative_paths`がtrueなら、曲の場所を書き出したファイルのフォルダからの相対パスで書く（falseは
 /// 絶対パス）。フォルダを選ばなかった場合はnullを返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn export_all_playlists_m3u(
     relative_paths: bool,
     app: AppHandle,

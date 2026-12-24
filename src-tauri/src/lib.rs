@@ -424,6 +424,52 @@ fn bindings_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/lib/bindings.ts")
 }
 
+/// TypeScriptバインディングを書き出す（中身が変わらない時は、ファイルを書き直さない）
+///
+/// 作ったものの一部を直す（`received_shape_aliases`）ため、いったん別の場所へ書き出してから、
+/// 直したものを出力先へ書く（出力先へ直に書くと、開発サーバーが、直す前の中身を読むことがある）。
+#[cfg(any(debug_assertions, test))]
+fn export_bindings(builder: &tauri_specta::Builder<tauri::Wry>) -> std::io::Result<()> {
+    let staging = std::env::temp_dir().join(format!("muspice-bindings-{}.ts", std::process::id()));
+    let exported = builder
+        .export(typescript_exporter(), &staging)
+        .map_err(|e| std::io::Error::other(e.to_string()))
+        .and_then(|()| std::fs::read_to_string(&staging));
+    // 残っても害はないため、消せなくても続ける
+    let _ = std::fs::remove_file(&staging);
+    let bindings = received_shape_aliases(&exported?);
+
+    let path = bindings_path();
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(bindings.as_str()) {
+        std::fs::write(&path, bindings)?;
+    }
+    Ok(())
+}
+
+/// 送る形と受ける形に分かれた型の、元の名前を、受ける形（Rustが書き出す形）にする
+///
+/// specta（2.0.0-rc.29〜）は、`Option`の項目を持つ型などを、Rustが書き出す形（`Track_Serialize`。
+/// すべてのキーがある）と、Rustが読み込む形（`Track_Deserialize`。`Option`の項目は省ける）に分け、
+/// 元の名前を、その2つの和（`Track = Track_Serialize | Track_Deserialize`）にする。フロントエンドが
+/// 持つ値は、Rustから受け取ったものなので、元の名前は受ける形にする（和のままだと、受け取った値の
+/// 項目を読むたびに、省かれた場合を確かめることになる）。コマンドの引数は、作られた時点で
+/// `…_Deserialize`の型になっており、受ける形の値をそのまま渡せる（ADR-173）。
+#[cfg(any(debug_assertions, test))]
+fn received_shape_aliases(bindings: &str) -> String {
+    let mut output = String::with_capacity(bindings.len());
+    for line in bindings.split_inclusive('\n') {
+        let narrowed = line
+            .strip_prefix("export type ")
+            .and_then(|rest| rest.split_once(" = "))
+            .filter(|(name, shapes)| {
+                shapes.trim_end() == format!("{name}_Serialize | {name}_Deserialize;")
+            })
+            .map(|(name, _)| format!("export type {name} = {name}_Serialize;\n"));
+        output.push_str(narrowed.as_deref().unwrap_or(line));
+    }
+    output
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // panicの内容を、ログファイルにも残す（ログのプラグインを登録した後のpanicが対象。ADR-089）
@@ -433,9 +479,7 @@ pub fn run() {
 
     // デバッグビルド時にTypeScriptバインディングを自動生成する
     #[cfg(debug_assertions)]
-    builder
-        .export(typescript_exporter(), bindings_path())
-        .expect("Failed to export TypeScript bindings");
+    export_bindings(&builder).expect("Failed to export TypeScript bindings");
 
     // WebViewに公開するプラグインはdialogのみ。ファイルアクセスやURL/フォルダを開く処理は
     // Rust側のコマンドで行い、WebViewから任意のパスやURLを扱えないようにする
@@ -455,8 +499,9 @@ pub fn run() {
         })
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
-            // 型付きイベントを登録する（未登録のイベントをemitするとパニックする）
-            builder.mount_events(app);
+            // 型付きイベントを登録する。登録できないのは、イベントの名前の重なりなど、作りの誤りだけ
+            // （登録しないまま続けると、最初の送信でパニックするため、起動を止める）
+            builder.mount_events(app)?;
 
             log::info!("Application started");
 
@@ -755,9 +800,26 @@ mod tests {
     /// エクスポートが壊れた場合（Type未実装の型の混入等）はこのテストが失敗する。
     #[test]
     fn export_typescript_bindings() {
-        super::specta_builder()
-            .export(super::typescript_exporter(), super::bindings_path())
+        super::export_bindings(&super::specta_builder())
             .expect("Failed to export TypeScript bindings");
+    }
+
+    #[test]
+    fn test_received_shape_aliases_narrow_only_the_split_types() {
+        let bindings = "export type Track = Track_Serialize | Track_Deserialize;\n\
+            export type Track_Serialize = {\n\tid: string,\n};\n\
+            export type Either = A_Serialize | B_Deserialize;\n\
+            export type Theme = \"dark\" | \"light\";\n\
+            export type Last = Last_Serialize | Last_Deserialize;";
+
+        assert_eq!(
+            super::received_shape_aliases(bindings),
+            "export type Track = Track_Serialize;\n\
+            export type Track_Serialize = {\n\tid: string,\n};\n\
+            export type Either = A_Serialize | B_Deserialize;\n\
+            export type Theme = \"dark\" | \"light\";\n\
+            export type Last = Last_Serialize;\n"
+        );
     }
 
     /// ログのレベルを変える対象が、このクレートのログの対象（モジュールのパスの先頭）と同じ

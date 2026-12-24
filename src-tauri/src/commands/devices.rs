@@ -149,7 +149,6 @@ fn validate_device_folder(state: &AppState, folder: &Path) -> AppResult<String> 
 /// 接続の確認は、外れたネットワークドライブなどで時間がかかることがあるため、
 /// ブロッキング処理用スレッドで行う。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_sync_devices(app_handle: AppHandle) -> AppResult<Vec<SyncDevice>> {
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
@@ -169,7 +168,6 @@ pub async fn get_sync_devices(app_handle: AppHandle) -> AppResult<Vec<SyncDevice
 ///
 /// @returns 登録したデバイス（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn register_sync_device(app_handle: AppHandle) -> AppResult<Option<SyncDevice>> {
     run_blocking(move || {
         let labels = Labels::for_language(crate::menu::current_language(&app_handle));
@@ -219,7 +217,6 @@ fn register_device(state: &AppState, folder: &Path, name: &str) -> AppResult<Str
 
 /// デバイスの設定（名前と同期する対象）を更新する
 #[tauri::command]
-#[specta::specta]
 pub async fn update_sync_device(
     device_id: String,
     config: SyncDeviceConfig,
@@ -259,7 +256,6 @@ pub async fn update_sync_device(
 ///
 /// @returns 転送先を変えたデバイス（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn relink_sync_device(
     device_id: String,
     app_handle: AppHandle,
@@ -305,7 +301,6 @@ fn relink_device(state: &AppState, device_id: &str, folder: &Path) -> AppResult<
 /// デバイス上の曲と管理ファイルは消さない（同じフォルダをもう一度登録すると、
 /// コピー済みの曲を引き継ぐ）。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_sync_device(device_id: String, state: State<'_, AppState>) -> AppResult<()> {
     validate_device_id(&device_id)?;
     state.with_db(|db| {
@@ -630,7 +625,6 @@ fn selection_summary(state: &AppState, device_id: &str) -> AppResult<SyncSelecti
 ///
 /// デバイスに触れず、ライブラリの記録から求める（接続されていなくても求められる）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_sync_selection_summary(
     device_id: String,
     app_handle: AppHandle,
@@ -646,7 +640,6 @@ pub async fn get_sync_selection_summary(
 /// 管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
 /// 同期の実行中は`BUSY`。ほかのアプリがファイルを開いているなどで取り出せない時は`UNAVAILABLE`。
 #[tauri::command]
-#[specta::specta]
 pub async fn eject_sync_device(device_id: String, app_handle: AppHandle) -> AppResult<()> {
     validate_device_id(&device_id)?;
     run_blocking(move || {
@@ -724,7 +717,6 @@ fn free_space(root: &Path) -> AppResult<i64> {
 ///
 /// デバイスが接続されていない場合は`NOT_FOUND`。
 #[tauri::command]
-#[specta::specta]
 pub async fn plan_device_sync(
     device_id: String,
     app_handle: AppHandle,
@@ -745,7 +737,6 @@ pub async fn plan_device_sync(
 /// 同期する対象を選んでいない場合と、空き容量が足りない場合は`VALIDATION`。
 /// ファイル単位の失敗は結果の`errors`に入れて続ける。
 #[tauri::command]
-#[specta::specta]
 pub async fn run_device_sync(
     device_id: String,
     app_handle: AppHandle,
@@ -841,7 +832,6 @@ fn sync_device(
 
 /// 実行中の同期を中止する（コピー中のファイルの途中でも止める。実行中でなければ何もしない）
 #[tauri::command]
-#[specta::specta]
 pub async fn cancel_device_sync(sync_state: State<'_, DeviceSyncState>) -> AppResult<()> {
     sync_state.request_cancel();
     Ok(())

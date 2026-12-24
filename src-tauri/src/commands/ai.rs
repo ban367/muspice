@@ -16,7 +16,6 @@ const MAX_EXCLUDED_TRACKS: usize = ai_shuffle::EXCLUSION_WINDOW as usize * 2 + 1
 
 /// 曲の解析の状態を取得する（このMacで使えるか・実行中か・解析した曲の数）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_music_analysis_status(
     state: State<'_, AppState>,
     analysis: State<'_, MusicAnalysisState>,
@@ -29,21 +28,18 @@ pub async fn get_music_analysis_status(
 /// すぐに返る。進み具合と終わりは`MusicAnalysisProgress`で知らせる。止めるまでに終わらなければ、
 /// 次の起動で続きから再開する。このMacで使えない時（macOS 27より古い）は`VALIDATION`。
 #[tauri::command]
-#[specta::specta]
 pub async fn start_music_analysis(app: AppHandle) -> AppResult<()> {
     music_analysis::start(&app)
 }
 
 /// 実行中の曲の解析を止める（解析中の曲が終わってから止まる）。次の起動でも再開しない
 #[tauri::command]
-#[specta::specta]
 pub async fn stop_music_analysis(app: AppHandle) -> AppResult<()> {
     music_analysis::stop(&app)
 }
 
 /// 曲の解析の結果をすべて消す（実行中は`BUSY`）
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_music_analysis(
     state: State<'_, AppState>,
     analysis: State<'_, MusicAnalysisState>,
@@ -63,7 +59,6 @@ pub async fn delete_music_analysis(
 /// `excluded_track_ids`の曲（キューの今の位置の前後の曲）は選ばない。ほかに選べる曲がなければ、
 /// 今の曲だけを避けて選ぶ。選べる曲がない（ライブラリに今の曲しかない）時はnull。
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_ai_shuffle_track(
     current_track_id: String,
     excluded_track_ids: Vec<String>,

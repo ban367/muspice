@@ -15,7 +15,6 @@ use tauri::{AppHandle, Manager};
 /// `queue`は、キューが変わった時だけ渡す（nullなら、保存してあるキューから変えない）。
 /// 再生位置は保存しない。
 #[tauri::command]
-#[specta::specta]
 pub async fn save_playback_state(
     cursor: PlaybackCursor,
     queue: Option<PlaybackQueue>,
@@ -29,7 +28,6 @@ pub async fn save_playback_state(
 ///
 /// ライブラリからなくなった曲・ファイルが見つからない曲は、キューから除いて返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_playback_state(app: AppHandle) -> AppResult<RestoredPlaybackState> {
     run_blocking(move || {
         let store = app.state::<PlaybackStateStore>();
