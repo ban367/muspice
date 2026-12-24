@@ -14,7 +14,7 @@ import { ui } from '#lib/stores/ui.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { queryKeys } from './keys.js';
 import { withErrorToast } from './shared.js';
-import { invalidateTagQueries, invalidateTrackListQueries } from './tracks.js';
+import { invalidateTagQueries, invalidateTrackListQueries } from './invalidation.js';
 
 /**
  * 曲の情報の編集画面を開くミューテーション（曲のIDを渡す。すでに開いていれば、前面に出す）

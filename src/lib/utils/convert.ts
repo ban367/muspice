@@ -13,6 +13,7 @@ import type {
   ConvertStatus
 } from '#lib/types/models.js';
 import { DEFAULT_FILE_ORGANIZE_TEMPLATE } from './fileOrganize.js';
+import { STORAGE_KEYS, readStoredJson, writeStoredJson } from '#lib/utils/storage.js';
 
 /** 非可逆の形式（変換すると、元の音には戻らない） */
 const LOSSY_FORMATS: readonly ConvertFormat[] = ['aac'];
@@ -90,8 +91,6 @@ export const DEFAULT_CONVERT_OPTIONS: ConvertOptions = {
   addToLibrary: false
 };
 
-const OPTIONS_KEY = 'muspice:convertOptions';
-
 /**
  * 前回の指定（なければ、既定の指定）
  *
@@ -101,12 +100,9 @@ const OPTIONS_KEY = 'muspice:convertOptions';
  */
 export function loadConvertOptions(formats: readonly ConvertFormat[]): ConvertOptions {
   let stored: Partial<ConvertOptions> = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? 'null');
-    if (typeof parsed === 'object' && parsed !== null) stored = parsed;
-  } catch {
-    // 読めなければ、既定の指定を使う
-  }
+  // 読めなければ、既定の指定を使う
+  const parsed = readStoredJson(STORAGE_KEYS.convertOptions);
+  if (typeof parsed === 'object' && parsed !== null) stored = parsed;
   const format =
     formats.find((candidate) => candidate === stored.format) ??
     formats.find((candidate) => candidate === DEFAULT_CONVERT_OPTIONS.format) ??
@@ -129,9 +125,5 @@ export function loadConvertOptions(formats: readonly ConvertFormat[]): ConvertOp
 
 /** 使った指定を覚える（保存できなくても動作には影響しない） */
 export function saveConvertOptions(options: ConvertOptions): void {
-  try {
-    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
-  } catch {
-    // 保存できなくても動作には影響しない
-  }
+  writeStoredJson(STORAGE_KEYS.convertOptions, options);
 }

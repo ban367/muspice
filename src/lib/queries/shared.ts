@@ -49,6 +49,32 @@ export const refetchInvalidatedOnMount = (query: { state: { isInvalidated: boole
   query.state.isInvalidated;
 
 /**
+ * 設定ウィンドウ・曲の情報の編集画面の`QueryClient`を作る（どちらも、メインウィンドウとは別のWebViewで、
+ * 自分の`QueryClient`を持つ）
+ *
+ * 失敗した時の繰り返しは、メインウィンドウと同じにする（取得は1回だけ繰り返し、ミューテーションは
+ * 繰り返さない）。指定しないと、取得を3回繰り返し、失敗のトーストが試行ごとに出る。
+ *
+ * @param options.refetchOnWindowFocus - ウィンドウを前面にした時に取り直すか（設定ウィンドウは、ほかの
+ *   ウィンドウでの変更を拾うために取り直す。編集画面は、編集中の内容を保つために取り直さない）
+ */
+export function createSubWindowQueryClient(options: {
+  refetchOnWindowFocus: boolean;
+}): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: 1,
+        refetchOnWindowFocus: options.refetchOnWindowFocus,
+        refetchOnReconnect: false,
+        ...LOCAL_NETWORK_MODE
+      },
+      mutations: { retry: 0, ...LOCAL_NETWORK_MODE }
+    }
+  });
+}
+
+/**
  * メインウィンドウの`QueryClient`を作る（`(app)/+layout.svelte`が1つだけ作る）
  */
 export function createMainQueryClient(): QueryClient {

@@ -13,6 +13,7 @@
   } from '#lib/stores/player.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import MenuItem from './MenuItem.svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     /** キューへ入れる曲（この順に入れ、最初の曲から再生する） */
@@ -32,14 +33,7 @@
 
 <MenuItem onSelect={() => run(playNow)} {disabled}>
   {#snippet icon()}
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="menu-icon"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-    >
-      <path d="M8 5v14l11-7z" />
-    </svg>
+    <Icon name="play" class="menu-icon" />
   {/snippet}
   {m.common.playNow}
 </MenuItem>

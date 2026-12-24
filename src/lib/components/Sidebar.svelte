@@ -13,7 +13,9 @@
   import { useGenresQuery } from '#lib/queries/tracks.js';
   import { useSettingsQuery } from '#lib/queries/settings.js';
   import { useLibraryFoldersQuery } from '#lib/queries/libraryFolders.js';
-  import type { SidebarItem, SyncDevice } from '#lib/types/models.js';
+  import type { SyncDevice } from '#lib/types/models.js';
+  import { LIBRARY_SECTIONS, type LibraryScreenId } from '#lib/utils/libraryNav.js';
+  import { Icon } from '#lib/components/ui/index.js';
   import DeviceContextMenu from './DeviceContextMenu.svelte';
   import SidebarPlaylists from './SidebarPlaylists.svelte';
   import SidebarSmartPlaylists from './SidebarSmartPlaylists.svelte';
@@ -42,20 +44,27 @@
   // サイドバーに表示する項目（設定で隠した項目は出さない。設定を読み込むまでは、すべて出す）
   const settingsQuery = useSettingsQuery();
   const hiddenItems = $derived(setOf(settingsQuery.data?.hiddenSidebarItems ?? []));
-  const isShown = (item: SidebarItem) => !hiddenItems.has(item);
 
   // 見つからない曲の画面は、見つからない曲がある時だけ出す（ADR-117）
   const libraryFoldersQuery = useLibraryFoldersQuery();
   const missingTrackCount = $derived(libraryFoldersQuery.data?.missingTrackCount ?? 0);
+
+  // 現在のパスからアクティブなページを判定
+  const currentPath = $derived(page.url.pathname);
+
+  /** サイドバーに出す画面か */
+  function isVisible(id: LibraryScreenId): boolean {
+    if (id === 'missing') {
+      return missingTrackCount > 0 || currentPath === '/library/missing';
+    }
+    return !hiddenItems.has(id);
+  }
 
   const genresQuery = useGenresQuery();
   const genres = $derived(genresQuery.data ?? []);
 
   // ジャンルが展開されているか
   let isGenreExpanded = $state(false);
-
-  // 現在のパスからアクティブなページを判定
-  const currentPath = $derived(page.url.pathname);
 
   // 転送先デバイス（抜き差しを知らせるため、ほかの画面の間も、ゆっくりした間隔で読み直す）
   const devicesQuery = useSyncDevicesQuery({ poll: 'background' });
@@ -107,7 +116,7 @@
       // 選ばずに閉じた
       if (!device) return;
       showSuccess(m.devices.added(device.name));
-      goto(resolve(`devices/${device.id}`));
+      void goto(resolve(`devices/${device.id}`));
     } catch {
       // 失敗はミューテーション内でトースト通知済み
     }
@@ -128,368 +137,84 @@
       title={m.sidebar.importFolder}
       onclick={handleOpenImportDialog}
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="w-5 h-5"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-        />
-      </svg>
+      <Icon name="export" class="w-5 h-5" />
     </button>
   </div>
 
   <!-- 項目の一覧（高さが足りない時は、全体をスクロールする） -->
   <div class="sidebar-scroll">
-    <!-- ブラウズセクション -->
-    <div class="nav-section">
-      <h2 class="section-title">{m.sidebar.browse}</h2>
-      <ul class="list-none m-0 p-0">
-        {#if isShown('songs')}
-          <li>
-            <a
-              href={resolve('library/songs')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/songs'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="M9 18V5l12-2v13" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
-              </svg>
-              <span>{m.sidebar.songs}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('albums')}
-          <li>
-            <a
-              href={resolve('library/albums')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/albums'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-              <span>{m.sidebar.albums}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('artists')}
-          <li>
-            <a
-              href={resolve('library/artists')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/artists'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-              <span>{m.sidebar.artists}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('genres')}
-          <li>
-            <div class="genre-nav-container">
-              <a
-                href={resolve('library/genres')}
-                class="nav-item-base flex-1"
-                class:active={currentPath === '/library/genres'}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  class="nav-icon"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                </svg>
-                <span class="flex-1 text-left">{m.sidebar.genres}</span>
-              </a>
-              <button
-                class="genre-expand-btn"
-                class:active={isGenreExpanded}
-                onclick={toggleGenreExpand}
-                title={m.sidebar.expandGenres}
-                aria-label={m.sidebar.expandGenres}
-                aria-expanded={isGenreExpanded}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  class="w-4 h-4 transition-transform duration-200"
-                  class:rotate-90={isGenreExpanded}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-            <!-- ジャンルサブリスト -->
-            {#if isGenreExpanded && genres.length > 0}
-              <ul class="genre-sublist">
-                {#each genres as genre (genre.name)}
-                  <li>
+    <!-- ライブラリの画面（ブラウズ・ライブラリ。項目は`libraryNav`の表から作る） -->
+    {#each LIBRARY_SECTIONS as section (section.id)}
+      <div class="nav-section">
+        <h2 class="section-title">{section.title()}</h2>
+        <ul class="list-none m-0 p-0">
+          {#each section.screens as screen (screen.id)}
+            {#if isVisible(screen.id)}
+              <li>
+                {#if screen.id === 'genres'}
+                  <div class="genre-nav-container">
                     <a
-                      href={resolve(`library/genres/${encodeURIComponent(genre.name)}`)}
-                      class="genre-item"
-                      class:active={currentPath ===
-                        `/library/genres/${encodeURIComponent(genre.name)}`}
+                      href={resolve(screen.route)}
+                      class="nav-item-base flex-1"
+                      class:active={currentPath === `/${screen.route}`}
                     >
-                      <span class="genre-name">{genre.name}</span>
-                      <span class="genre-count">{genre.trackCount}</span>
+                      <Icon shape={screen.icon} class="nav-icon" />
+                      <span class="flex-1 text-left">{screen.label()}</span>
                     </a>
-                  </li>
-                {/each}
-              </ul>
+                    <button
+                      class="genre-expand-btn"
+                      class:active={isGenreExpanded}
+                      onclick={toggleGenreExpand}
+                      title={m.sidebar.expandGenres}
+                      aria-label={m.sidebar.expandGenres}
+                      aria-expanded={isGenreExpanded}
+                    >
+                      <Icon
+                        name="chevronRight"
+                        class={[
+                          'w-4 h-4 transition-transform duration-200',
+                          isGenreExpanded && 'rotate-90'
+                        ]}
+                      />
+                    </button>
+                  </div>
+                  <!-- ジャンルサブリスト -->
+                  {#if isGenreExpanded && genres.length > 0}
+                    <ul class="genre-sublist">
+                      {#each genres as genre (genre.name)}
+                        <li>
+                          <a
+                            href={resolve(`library/genres/${encodeURIComponent(genre.name)}`)}
+                            class="genre-item"
+                            class:active={currentPath ===
+                              `/library/genres/${encodeURIComponent(genre.name)}`}
+                          >
+                            <span class="genre-name">{genre.name}</span>
+                            <span class="genre-count">{genre.trackCount}</span>
+                          </a>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {:else}
+                  <a
+                    href={resolve(screen.route)}
+                    class="nav-item-base"
+                    class:active={currentPath === `/${screen.route}`}
+                  >
+                    <Icon shape={screen.icon} class="nav-icon" />
+                    <span>{screen.label()}</span>
+                    {#if screen.id === 'missing'}
+                      <span class="nav-count">{missingTrackCount}</span>
+                    {/if}
+                  </a>
+                {/if}
+              </li>
             {/if}
-          </li>
-        {/if}
-        {#if isShown('folders')}
-          <li>
-            <a
-              href={resolve('library/folders')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/folders'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
-                />
-              </svg>
-              <span>{m.sidebar.folders}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('years')}
-          <li>
-            <a
-              href={resolve('library/years')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/years'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                />
-              </svg>
-              <span>{m.sidebar.years}</span>
-            </a>
-          </li>
-        {/if}
-      </ul>
-    </div>
-
-    <!-- ライブラリセクション -->
-    <div class="nav-section">
-      <h2 class="section-title">{m.sidebar.library}</h2>
-      <ul class="list-none m-0 p-0">
-        {#if isShown('favorites')}
-          <li>
-            <a
-              href={resolve('library/favorites')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/favorites'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-                />
-              </svg>
-              <span>{m.sidebar.favorites}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('recentlyAdded')}
-          <li>
-            <a
-              href={resolve('library/recent')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/recent'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span>{m.sidebar.recentlyAdded}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('playHistory')}
-          <li>
-            <a
-              href={resolve('library/history')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/history'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span>{m.sidebar.playHistory}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('mostPlayed')}
-          <li>
-            <a
-              href={resolve('library/mostplayed')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/mostplayed'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                />
-              </svg>
-              <span>{m.sidebar.mostPlayed}</span>
-            </a>
-          </li>
-        {/if}
-        {#if isShown('duplicates')}
-          <li>
-            <a
-              href={resolve('library/duplicates')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/duplicates'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                />
-              </svg>
-              <span>{m.sidebar.duplicates}</span>
-            </a>
-          </li>
-        {/if}
-        {#if missingTrackCount > 0 || currentPath === '/library/missing'}
-          <li>
-            <a
-              href={resolve('library/missing')}
-              class="nav-item-base"
-              class:active={currentPath === '/library/missing'}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
-                />
-              </svg>
-              <span>{m.sidebar.missing}</span>
-              <span class="nav-count">{missingTrackCount}</span>
-            </a>
-          </li>
-        {/if}
-      </ul>
-    </div>
+          {/each}
+        </ul>
+      </div>
+    {/each}
 
     <!-- オートプレイリスト（プレイリストとは別の枠組み。ADR-127） -->
     <SidebarSmartPlaylists />
@@ -505,20 +230,7 @@
         {m.sidebar.devices}
       </h2>
       <button class="btn-icon w-6 h-6 p-0" title={m.sidebar.addDevice} onclick={handleAddDevice}>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 4v16m8-8H4"
-          />
-        </svg>
+        <Icon name="plus" class="w-4 h-4" />
       </button>
     </div>
 
@@ -536,21 +248,7 @@
               class:active={currentPath === `/devices/${device.id}`}
               oncontextmenu={(e) => openDeviceMenu(e, device)}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z"
-                />
-                <path stroke-linecap="round" d="M9.5 6.5v3M12 6.5v3M14.5 8.5v1" />
-              </svg>
+              <Icon name="device" class="nav-icon" />
               <MarqueeText text={device.name} class="flex-1" />
               <span
                 class="device-status"

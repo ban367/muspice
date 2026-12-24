@@ -6,6 +6,7 @@
   import AlbumInfoPanel from './rightSidebar/AlbumInfoPanel.svelte';
   import TrackInfoPanel from './rightSidebar/TrackInfoPanel.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // パネルを開く/切り替え
   function openPanel(panel: RightSidebarPanel) {
@@ -94,18 +95,7 @@
       title={m.rightSidebar.albumInfoTitle}
       aria-label={m.rightSidebar.openAlbumInfo}
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <circle cx="12" cy="12" r="2.5" />
-      </svg>
+      <Icon name="album" size={20} />
     </button>
 
     <!-- 選択中の曲ボタン（一覧で選んだ曲の情報。音符に「i」を添えた絵） -->

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ui, MIN_CARD_SIZE, MAX_CARD_SIZE } from '#lib/stores/ui.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // サイズを変更
   function handleSizeChange(event: Event) {
@@ -9,19 +10,7 @@
 </script>
 
 <div class="flex items-center gap-2">
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    class="w-3.5 h-3.5 text-text-dimmed shrink-0"
-  >
-    <rect x="3" y="3" width="7" height="7" rx="1" />
-    <rect x="14" y="3" width="7" height="7" rx="1" />
-    <rect x="3" y="14" width="7" height="7" rx="1" />
-    <rect x="14" y="14" width="7" height="7" rx="1" />
-  </svg>
+  <Icon name="grid" class="w-3.5 h-3.5 text-text-dimmed shrink-0" />
   <input
     type="range"
     min={MIN_CARD_SIZE}
@@ -30,19 +19,7 @@
     oninput={handleSizeChange}
     class="size-range"
   />
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    class="w-5 h-5 text-text-dimmed shrink-0"
-  >
-    <rect x="3" y="3" width="7" height="7" rx="1" />
-    <rect x="14" y="3" width="7" height="7" rx="1" />
-    <rect x="3" y="14" width="7" height="7" rx="1" />
-    <rect x="14" y="14" width="7" height="7" rx="1" />
-  </svg>
+  <Icon name="grid" class="w-5 h-5 text-text-dimmed shrink-0" />
 </div>
 
 <style>

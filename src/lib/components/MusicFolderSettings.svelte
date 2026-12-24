@@ -23,6 +23,7 @@
   import type { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
   import type { MusicFolderChange } from '#lib/types/models.js';
   import { musicFolderMessage, type MusicFolderReplacement } from '#lib/utils/musicFolder.js';
+  import { listenWhile } from '#lib/utils/listen.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -76,13 +77,9 @@
   /** 音楽フォルダの変更（読み込みを含む）の間、進み具合を受け取る */
   async function withProgress<T>(run: () => Promise<T>): Promise<T> {
     progress = null;
-    const unlisten = await events.importProgress.listen((event) => {
-      progress = event.payload;
-    });
     try {
-      return await run();
+      return await listenWhile(events.importProgress, (payload) => (progress = payload), run);
     } finally {
-      unlisten();
       progress = null;
     }
   }
@@ -225,14 +222,6 @@
 
   .music-folder {
     @apply mb-6;
-  }
-
-  .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-1 m-0;
-  }
-
-  .setting-description {
-    @apply text-xs text-text-muted m-0;
   }
 
   /* 場所は長いことが多いため、操作は場所の下に並べる */

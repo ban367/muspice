@@ -47,7 +47,7 @@ pub fn move_to_trash(_path: &Path) -> AppResult<Option<PathBuf>> {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     #[test]
     fn test_moves_a_file_to_the_trash_and_reports_where_it_went() {

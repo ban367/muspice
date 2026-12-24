@@ -235,7 +235,7 @@ pub fn smart_playlist_track_ids(
 /// 作ったプレイリストは、その後の条件の変更・曲の評価などの変更に追随しない（曲を自分で入れた
 /// プレイリストと同じ）。条件に合う曲がなくても、空のプレイリストを作る。
 pub fn save_as_playlist(
-    conn: &mut Connection,
+    conn: &Connection,
     smart_playlist_id: &str,
     name: &str,
     context: EvalContext,
@@ -278,12 +278,13 @@ mod tests {
     fn setup() -> Connection {
         let conn = crate::db::open_in_memory();
         for (id, genre) in [("track1", "Jazz"), ("track2", "Rock"), ("track3", "Jazz")] {
-            conn.execute(
-                "INSERT INTO tracks (id, file_path, file_name, title, genre, file_size, format)
-                 VALUES (?1, ?2, ?3, ?1, ?4, 0, 'mp3')",
-                rusqlite::params![id, format!("/test/{id}.mp3"), format!("{id}.mp3"), genre],
-            )
-            .unwrap();
+            let track = crate::models::Track {
+                title: Some(id.to_string()),
+                genre: Some(genre.to_string()),
+                file_size: 0,
+                ..crate::test_support::track(id, format!("/test/{id}.mp3"))
+            };
+            crate::test_support::insert_track(&conn, &track);
         }
         conn
     }
@@ -308,7 +309,7 @@ mod tests {
         assert_eq!(track_ids(&conn, &smart.id), ["track1", "track2", "track3"]);
 
         let all = get_all_smart_playlists(&conn).unwrap();
-        assert_eq!(all, [smart.clone()]);
+        assert_eq!(all, std::slice::from_ref(&smart));
         assert_eq!(
             smart_playlist_track_ids(&conn, &all[0], context()).unwrap(),
             ["track1", "track2", "track3"]
@@ -389,12 +390,12 @@ mod tests {
     /// 今の曲を、並び順のまま通常のプレイリストにする（その後の変更には追随しない）
     #[test]
     fn test_save_as_playlist() {
-        let mut conn = setup();
+        let conn = setup();
         let mut rules = jazz_rules();
         rules.order.descending = true;
         let smart = create_smart_playlist(&conn, "ジャズ", &rules).unwrap();
 
-        let playlist = save_as_playlist(&mut conn, &smart.id, "ジャズ（保存）", context()).unwrap();
+        let playlist = save_as_playlist(&conn, &smart.id, "ジャズ（保存）", context()).unwrap();
         assert_eq!(playlist.name, "ジャズ（保存）");
         assert_eq!(
             crate::playlist::playlist_track_ids(&playlist),
@@ -410,7 +411,7 @@ mod tests {
         );
 
         assert!(matches!(
-            save_as_playlist(&mut conn, "missing", "x", context()),
+            save_as_playlist(&conn, "missing", "x", context()),
             Err(AppError::NotFound(_))
         ));
     }

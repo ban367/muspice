@@ -10,9 +10,14 @@
 -->
 <script lang="ts">
   import type { Track } from '#lib/types/models.js';
-  import { useShowInFolderMutation, useTracksQuery } from '#lib/queries/tracks.js';
+  import { useTracksQuery } from '#lib/queries/tracks.js';
   import { useOpenTrackEditorMutation } from '#lib/queries/trackEditor.js';
   import { ui } from '#lib/stores/ui.svelte.js';
+  import {
+    fileLocationAction,
+    fileLocationLabel,
+    runFileLocationAction
+  } from '#lib/utils/trackActions.js';
   import { trackCellText, trackColumnLabel, type TrackColumnId } from '#lib/utils/trackColumns.js';
   import SidePanel from './SidePanel.svelte';
   import SidePanelButton from './SidePanelButton.svelte';
@@ -68,7 +73,6 @@
       : m.rightSidebar.selectedTrack
   );
 
-  const showInFolderMutation = useShowInFolderMutation();
   const openTrackEditorMutation = useOpenTrackEditorMutation();
 
   /** 項目の値（値がなければ「—」。タイトルは、ファイル名で補わずにタグの値を出す） */
@@ -85,8 +89,9 @@
       hint={m.trackInfo.autoShowHint}
       bind:checked={ui.autoShowSelectedTrack}
     />
+    <!-- CUEシートの曲は編集できない（ADR-123）。無効な理由は、ツールチップに出す -->
     <SidePanelButton
-      label={m.trackInfo.edit}
+      label={track?.cue ? m.trackInfo.editUnavailableForCue : m.trackInfo.edit}
       onclick={() => track && openTrackEditorMutation.mutate({ trackIds: [track.id] })}
       disabled={!track || track.cue !== null || openTrackEditorMutation.isPending}
     >
@@ -133,10 +138,10 @@
                 <button
                   type="button"
                   class="field-action"
-                  onclick={() => showInFolderMutation.mutate(track.id)}
-                  disabled={track.isMissing}
-                  title={m.contextMenu.showInFolder}
-                  aria-label={m.contextMenu.showInFolder}
+                  onclick={() => runFileLocationAction(track)}
+                  disabled={fileLocationAction(track) === 'unavailable'}
+                  title={fileLocationLabel(track)}
+                  aria-label={fileLocationLabel(track)}
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"

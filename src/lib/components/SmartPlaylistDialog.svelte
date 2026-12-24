@@ -44,7 +44,7 @@
     type RuleField
   } from '#lib/utils/smartPlaylist.js';
   import { validatePlaylistName, toSafeString } from '#lib/utils/validation.js';
-  import { Modal } from '#lib/components/ui/index.js';
+  import { Modal, Icon } from '#lib/components/ui/index.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import { RATING_VALUES, formatRatingStars } from '#lib/utils/rating.js';
   import { formatMusicKey } from '#lib/utils/musicKey.js';
@@ -150,7 +150,7 @@
         });
       } else {
         const created = await createMutation.mutateAsync({ name: newName, rules: result.rules });
-        goto(resolve(`smart-playlists/${created.id}`));
+        void goto(resolve(`smart-playlists/${created.id}`));
       }
       onClose();
     } catch (error) {
@@ -165,13 +165,14 @@
   {onClose}
   title={target ? m.smartPlaylist.editTitle : m.smartPlaylist.newTitle}
   dismissible={!isSaving}
+  guardInput
   class="max-w-3xl"
 >
   <form
     id="smart-playlist-form"
     onsubmit={(e) => {
       e.preventDefault();
-      handleSave();
+      void handleSave();
     }}
   >
     <div class="form-group">
@@ -348,20 +349,7 @@
             aria-label={m.smartPlaylist.removeRule}
             disabled={isSaving}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            <Icon name="close" class="w-4 h-4" />
           </button>
         </li>
       {/each}
@@ -528,7 +516,7 @@
   }
 
   .hint {
-    @apply mt-2 mb-0 text-xs text-text-muted;
+    @apply mt-2;
   }
 
   .count {

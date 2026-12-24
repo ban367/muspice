@@ -4,9 +4,9 @@
 //! 再生回数・最終再生日・追加日・スキップ回数・お気に入りと、プレイリストを取り込む（ADR-033）。
 //! 読み込むファイルは、Rust側で開くダイアログで選ぶ（WebViewからパスを受け取らない）。
 
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::events::LibraryChanged;
 use crate::library_xml;
 use crate::m3u::{self, TrackMatcher};
 use crate::models::LibraryXmlImportResult;
@@ -15,7 +15,6 @@ use crate::state::AppState;
 use std::path::Path;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use tauri_specta::Event;
 
 /// ライブラリのXML（iTunes形式）を選んで取り込む
 ///
@@ -51,9 +50,7 @@ pub async fn import_library_xml(
 
         let result = import_file(&app.state::<AppState>(), &path, include_playlists)?;
         // ほかのウィンドウ（メインウィンドウ）の曲の一覧・プレイリストを取り直させる
-        if let Err(e) = LibraryChanged.emit(&app) {
-            log::warn!("Failed to emit library change event: {}", e);
-        }
+        notify_library_changed(&app);
         Ok(Some(result))
     })
     .await
@@ -72,8 +69,7 @@ fn import_file(
     let library = library_xml::parse(path)?;
     if library.tracks.is_empty() {
         return Err(AppError::Validation(
-            "このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）"
-                .to_string(),
+            crate::error::reason::LIBRARY_XML_NO_TRACKS.to_string(),
         ));
     }
     let matcher = TrackMatcher::new(state.with_db(|db| crate::repository::find_track_paths(db))?);
@@ -108,7 +104,7 @@ fn import_file(
                     continue;
                 }
                 let name = m3u::sanitize_playlist_name(&playlist.name);
-                crate::playlist::insert_playlist_with_tracks(tx, &name, &track_ids)?;
+                crate::playlist::create_playlist_with_tracks(tx, &name, &track_ids)?;
                 created += 1;
             }
         }

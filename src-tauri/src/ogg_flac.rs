@@ -583,14 +583,10 @@ mod tests {
     use std::fs::File;
     use std::path::PathBuf;
 
-    fn fixtures() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback")
-    }
-
     /// ffmpegで作ったOgg FLAC（6秒・44.1kHz・2チャンネル・16ビットの無音。タイトルとアーティストあり。
     /// 作り方は`playback/decoder.rs`のテストのコメント）
     fn fixture() -> PathBuf {
-        fixtures().join("ogg_flac.ogg")
+        crate::test_support::playback_fixture("ogg_flac.ogg")
     }
 
     /// テスト用のファイルを、一時フォルダへ写す（フォルダとファイルを返す）
@@ -653,7 +649,10 @@ mod tests {
         let detect = |path: PathBuf| is_ogg_flac(&mut File::open(path).unwrap()).unwrap();
         assert!(detect(fixture()));
         for name in ["vorbis.ogg", "opus.opus", "flac.flac", "lame.mp3"] {
-            assert!(!detect(fixtures().join(name)), "{name}");
+            assert!(
+                !detect(crate::test_support::playback_fixture(name)),
+                "{name}"
+            );
         }
         assert!(!is_ogg_flac(&mut Cursor::new(b"OggS")).unwrap());
     }

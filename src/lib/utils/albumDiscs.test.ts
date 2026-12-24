@@ -1,48 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { groupByDisc } from './albumDiscs.js';
 
 function track(id: string, discNumber: number | null): Track {
-  return {
-    id,
-    filePath: `/music/${id}.mp3`,
-    fileName: `${id}.mp3`,
-    title: id,
-    artist: null,
-    album: 'Album',
-    albumArtist: null,
-    genre: null,
-    year: null,
-    trackNumber: null,
-    discNumber,
-    duration: 60,
-    fileSize: 1,
-    format: 'mp3',
-    bitrate: null,
-    sampleRate: null,
-    isFavorite: false,
-    rating: 0,
-    playCount: 0,
-    skipCount: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-    sortTags: { title: null, artist: null, album: null, albumArtist: null },
-    details: {
-      composer: null,
-      grouping: null,
-      comment: null,
-      bpm: null,
-      bitDepth: null,
-      channels: null,
-      analyzedBpm: null,
-      analyzedKey: null
-    },
-    isMissing: false,
-    cue: null,
-    compilation: false
-  };
+  return makeTrack(id, { album: 'Album', discNumber, duration: 60 });
 }
 
 /** 「ディスク番号: 曲のID」の形にする（比べやすくする） */

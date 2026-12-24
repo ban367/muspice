@@ -185,6 +185,15 @@ pub struct GlobalShortcutState {
     bindings: Mutex<Vec<(GlobalShortcutAction, Shortcut, bool)>>,
 }
 
+impl GlobalShortcutState {
+    /// 登録した割り当てを読み書きする（ロックを持ったままパニックしたスレッドがあっても、続ける。ADR-158）
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(GlobalShortcutAction, Shortcut, bool)>> {
+        self.bindings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 /// 押された組み合わせに割り当てた操作
 fn action_for(
     bindings: &[(GlobalShortcutAction, Shortcut, bool)],
@@ -231,13 +240,9 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            let action = app.try_state::<GlobalShortcutState>().and_then(|state| {
-                state
-                    .bindings
-                    .lock()
-                    .ok()
-                    .and_then(|bindings| action_for(&bindings, shortcut))
-            });
+            let action = app
+                .try_state::<GlobalShortcutState>()
+                .and_then(|state| action_for(&state.lock(), shortcut));
             if let Some(action) = action
                 && let Err(e) = action.control().emit(app)
             {
@@ -252,9 +257,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
 /// 読めない割り当ては飛ばす（保存する時に確かめているため、ほかの版で保存した値など）。
 pub fn apply<R: Runtime>(app: &AppHandle<R>, enabled: bool, keys: &[GlobalShortcutKey]) {
     let state = app.state::<GlobalShortcutState>();
-    let Ok(mut bindings) = state.bindings.lock() else {
-        return;
-    };
+    let mut bindings = state.lock();
     let shortcuts = app.global_shortcut();
 
     for (_, shortcut, registered) in bindings.iter() {
@@ -290,13 +293,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, enabled: bool, keys: &[GlobalShortc
 
 /// 割り当てと、登録の状態
 pub fn status<R: Runtime>(app: &AppHandle<R>) -> Vec<GlobalShortcutInfo> {
-    let bindings = app
-        .state::<GlobalShortcutState>()
-        .bindings
-        .lock()
-        .map(|bindings| bindings.clone())
-        .unwrap_or_default();
-    infos(&bindings)
+    infos(&app.state::<GlobalShortcutState>().lock())
 }
 
 #[cfg(test)]

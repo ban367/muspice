@@ -269,7 +269,8 @@ fn export_playlist(
     let tracks = source.tracks(state)?;
     let base = if relative_paths { path.parent() } else { None };
 
-    std::fs::write(path, m3u::build_m3u8(&tracks, base))
+    // 書きかけのファイルを残さない（「すべて書き出す」と同じく、一時ファイルに書いてから置き換える）
+    crate::atomic_file::write_exported_file(path, m3u::build_m3u8(&tracks, base).as_bytes())
         .map_err(|e| AppError::Io(format!("プレイリストを書き出せません: {}", e)))?;
 
     Ok(M3uExportResult {
@@ -325,14 +326,14 @@ mod tests {
         fn insert_track(&self, id: &str, path: &str, title: &str) {
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, title, artist, duration,
-                                             format, file_size, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, 'Artist', 200, 'mp3', 1000,
-                                 datetime('now'), datetime('now'))",
-                        rusqlite::params![id, path, path.rsplit('/').next().unwrap(), title],
-                    )
-                    .unwrap();
+                    let track = crate::models::Track {
+                        title: Some(title.to_string()),
+                        artist: Some("Artist".to_string()),
+                        duration: Some(200),
+                        file_size: 1000,
+                        ..crate::test_support::track(id, path)
+                    };
+                    crate::test_support::insert_track(db, &track);
                     Ok(())
                 })
                 .unwrap();

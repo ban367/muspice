@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
+import { i18n } from '#lib/i18n/i18n.svelte.js';
+import { en } from '#lib/i18n/messages/en.js';
+import { ja } from '#lib/i18n/messages/ja.js';
 import { handleError, notifications, showSuccess, toErrorMessage } from './error.svelte.js';
 
 beforeEach(() => {
@@ -63,6 +67,31 @@ describe('notifications', () => {
   });
 });
 
+describe('操作の付いた通知', () => {
+  it('操作を実行すると、通知を消してから1回だけ呼ぶ', () => {
+    const run = vi.fn();
+    showSuccess('1曲をプレイリストから削除しました', { label: '元に戻す', run });
+    const { id } = lastNotification();
+
+    notifications.runAction(id);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(notifications.items).toEqual([]);
+
+    // 消えた通知の操作は、もう呼ばない
+    notifications.runAction(id);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('操作の付いた通知は、8秒で消える（押すまでの時間を取る）', () => {
+    showSuccess('1曲をプレイリストから削除しました', { label: '元に戻す', run: vi.fn() });
+
+    vi.advanceTimersByTime(5000);
+    expect(notifications.items).toHaveLength(1);
+    vi.advanceTimersByTime(3000);
+    expect(notifications.items).toEqual([]);
+  });
+});
+
 describe('toErrorMessage', () => {
   it('構造化エラーはオブジェクトのまま文字列化せずメッセージを取り出す', () => {
     const error = { code: 'IO', message: 'Permission denied (os error 13)' };
@@ -73,6 +102,55 @@ describe('toErrorMessage', () => {
     expect(
       toErrorMessage({ code: 'VALIDATION', message: '年は1000から9999の範囲で指定してください' })
     ).toBe('年は1000から9999の範囲で指定してください');
+    // 何が実行中か・デバイスがどうなったかは、Rustが書いた理由をそのまま出す
+    expect(toErrorMessage({ code: 'BUSY', message: '形式の変換を実行中です' })).toBe(
+      '形式の変換を実行中です'
+    );
+    expect(
+      toErrorMessage({
+        code: 'UNAVAILABLE',
+        message: 'デバイスが見つからなくなったため、同期を中止しました'
+      })
+    ).toBe('デバイスが見つからなくなったため、同期を中止しました');
+    // OS・SQLiteのエラーを含みうる技術的な失敗は、汎用の文のまま
+    expect(toErrorMessage({ code: 'DATABASE', message: '曲の取得に失敗しました: disk I/O' })).toBe(
+      'データベースの操作中にエラーが発生しました。もう一度お試しください。'
+    );
+  });
+
+  it('英語では、画面で直せる理由は理由の文にし、ほかはコードごとの汎用の文にする', () => {
+    i18n.language = 'en';
+    try {
+      expect(
+        toErrorMessage({
+          code: 'VALIDATION',
+          message: '同期する対象（全曲またはプレイリスト）を選択してください'
+        })
+      ).toBe('Choose what to sync: all tracks or playlists.');
+      // 文の後ろに値が付いていても、理由で見分ける
+      expect(
+        toErrorMessage({ code: 'VALIDATION', message: '画像が大きすぎます（10MBまで）' })
+      ).toBe('The image is too large.');
+      expect(toErrorMessage({ code: 'BUSY', message: '形式の変換を実行中です' })).toBe(
+        'A format conversion is running.'
+      );
+      // 一覧にない文は、コードごとの汎用の文
+      expect(toErrorMessage({ code: 'VALIDATION', message: '不正な位置です' })).toBe(
+        'The input is invalid. Please check the values and try again.'
+      );
+      // 技術的な失敗は、今までどおり汎用の文
+      expect(toErrorMessage({ code: 'IO', message: 'Permission denied (os error 13)' })).toBe(
+        'A file error occurred. Please check the file.'
+      );
+    } finally {
+      i18n.language = 'ja';
+    }
+  });
+
+  it('英語の理由の文は、バックエンドの一覧のすべてにある', () => {
+    expect(Object.keys(en.errors.byReason).sort()).toEqual(Object.keys(TRANSLATABLE_ERRORS).sort());
+    // 日本語は、バックエンドのメッセージをそのまま出す
+    expect(ja.errors.byReason).toEqual({});
   });
 
   it('文字列・Error・不明な値も変換する', () => {

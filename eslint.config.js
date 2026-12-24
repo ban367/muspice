@@ -21,6 +21,34 @@ const NO_FILE_DIALOG = {
     'ファイル・フォルダを選ぶダイアログは、Rust側のコマンドで開いてください（WebViewからパスを渡さない）。'
 };
 
+// window.confirmはdialogプラグインにより非同期関数へ置き換えられており、
+// 同期的に呼ぶと戻り値のPromiseが常にtrue扱いになる
+const NO_BLOCKING_DIALOGS = [
+  {
+    name: 'confirm',
+    message: '#lib/utils/dialog.svelte.js の confirmDestructive を await して使用してください。'
+  },
+  {
+    // macOSのWebView（wry）はwindow.promptを実装しておらず、常にnullを返す
+    name: 'prompt',
+    message: '#lib/utils/dialog.svelte.js の promptText を await して使用してください。'
+  },
+  {
+    // 結果の通知は、ほかの操作と同じくトーストで出す（alertは操作を止めるダイアログになる）
+    name: 'alert',
+    message:
+      '#lib/stores/error.svelte.js の showSuccess / showWarning（トースト）を使用してください。'
+  }
+];
+
+// localStorageは、#lib/utils/storage の関数で読み書きする（キーを1か所に置き、使えない時の
+// 例外を外へ出さない。ADR-162）
+const NO_DIRECT_LOCAL_STORAGE = {
+  name: 'localStorage',
+  message:
+    '#lib/utils/storage.js の readStoredText / readStoredJson / writeStoredText / writeStoredJson を使用してください（キーは STORAGE_KEYS に足す）。'
+};
+
 export default defineConfig(
   {
     ignores: [
@@ -54,26 +82,17 @@ export default defineConfig(
       '@typescript-eslint/no-explicit-any': 'warn',
       // window.confirmはdialogプラグインにより非同期関数へ置き換えられており、
       // 同期的に呼ぶと戻り値のPromiseが常にtrue扱いになる
-      'no-restricted-globals': [
-        'error',
-        {
-          name: 'confirm',
-          message:
-            '#lib/utils/dialog.svelte.js の confirmDestructive を await して使用してください。'
-        },
-        {
-          // macOSのWebView（wry）はwindow.promptを実装しておらず、常にnullを返す
-          name: 'prompt',
-          message: '#lib/utils/dialog.svelte.js の promptText を await して使用してください。'
-        },
-        {
-          // 結果の通知は、ほかの操作と同じくトーストで出す（alertは操作を止めるダイアログになる）
-          name: 'alert',
-          message:
-            '#lib/stores/error.svelte.js の showSuccess / showWarning（トースト）を使用してください。'
-        }
-      ],
+      'no-restricted-globals': ['error', ...NO_BLOCKING_DIALOGS],
       'no-restricted-imports': ['error', { paths: [NO_SVELTE_STORE, NO_FILE_DIALOG] }]
+    }
+  },
+  {
+    // アプリのコードは、localStorageを直に使わない（読み書きの関数・テスト・ブラウザ確認用のモックは除く）
+    files: ['src/**/*.ts', 'src/**/*.svelte'],
+    ignores: ['src/lib/utils/storage.ts', 'src/**/*.test.ts', 'src/lib/mocks/**'],
+    rules: {
+      // ルールの設定は上書きされるため、全体の制限もここに含める
+      'no-restricted-globals': ['error', ...NO_BLOCKING_DIALOGS, NO_DIRECT_LOCAL_STORAGE]
     }
   },
   {
@@ -105,6 +124,23 @@ export default defineConfig(
           ]
         }
       ]
+    }
+  },
+  {
+    // 型を使うルール（アプリのコードだけ。型の情報を読むため、lintが少し遅くなる）
+    files: ['src/**/*.ts', 'src/**/*.svelte'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname
+      }
+    },
+    rules: {
+      // 待たないPromiseは、失敗が黙って消える（未処理の拒否になる）。待つか、結果を使わないことを
+      // `void`で書く（失敗を自分でトーストにする関数・ミューテーションに限る）
+      '@typescript-eslint/no-floating-promises': 'error',
+      // Promiseを返す関数を、戻り値を見ない所（イベントの属性など）に、そのまま渡さない
+      '@typescript-eslint/no-misused-promises': 'error'
     }
   },
   {

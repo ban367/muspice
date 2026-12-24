@@ -5,6 +5,7 @@
  * 返った計画の集計・前回の書式の記憶だけを扱う。
  */
 import type { OrganizeEntry, OrganizeStatus } from '#lib/types/models.js';
+import { STORAGE_KEYS, readStoredText, writeStoredText } from '#lib/utils/storage.js';
 
 /** 書式の候補（画面の選択肢に出す。先頭が既定） */
 export const FILE_ORGANIZE_PRESETS = [
@@ -50,23 +51,13 @@ export function summarizeOrganizePlan(entries: readonly OrganizeEntry[]): Organi
   };
 }
 
-const TEMPLATE_KEY = 'muspice:fileOrganizeTemplate';
-
 /** 前回使った書式（なければ、既定の書式） */
 export function loadOrganizeTemplate(): string {
-  try {
-    const stored = localStorage.getItem(TEMPLATE_KEY);
-    return stored !== null && stored.trim() !== '' ? stored : DEFAULT_FILE_ORGANIZE_TEMPLATE;
-  } catch {
-    return DEFAULT_FILE_ORGANIZE_TEMPLATE;
-  }
+  const stored = readStoredText(STORAGE_KEYS.fileOrganizeTemplate);
+  return stored !== null && stored.trim() !== '' ? stored : DEFAULT_FILE_ORGANIZE_TEMPLATE;
 }
 
 /** 使った書式を覚える（保存できなくても動作には影響しない） */
 export function saveOrganizeTemplate(template: string): void {
-  try {
-    localStorage.setItem(TEMPLATE_KEY, template);
-  } catch {
-    // 保存できなくても動作には影響しない
-  }
+  writeStoredText(STORAGE_KEYS.fileOrganizeTemplate, template);
 }

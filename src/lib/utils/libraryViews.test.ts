@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NO_SORT_TAGS, makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import {
   UNKNOWN_YEAR_KEY,
@@ -14,50 +15,8 @@ import {
   type TreeNode
 } from './libraryViews.js';
 
-const noSortTags = { title: null, artist: null, album: null, albumArtist: null };
-
 function track(id: string, overrides: Partial<Track> = {}): Track {
-  return {
-    id,
-    filePath: `/music/${id}.mp3`,
-    fileName: `${id}.mp3`,
-    title: id,
-    artist: null,
-    album: null,
-    albumArtist: null,
-    genre: null,
-    year: null,
-    trackNumber: null,
-    discNumber: null,
-    duration: 60,
-    fileSize: 1,
-    format: 'mp3',
-    bitrate: null,
-    sampleRate: null,
-    isFavorite: false,
-    rating: 0,
-    playCount: 0,
-    skipCount: 0,
-    lastPlayedAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-    sortTags: noSortTags,
-    isMissing: false,
-    cue: null,
-    compilation: false,
-    details: {
-      composer: null,
-      grouping: null,
-      comment: null,
-      bpm: null,
-      bitDepth: null,
-      channels: null,
-      analyzedBpm: null,
-      analyzedKey: null
-    },
-    ...overrides
-  };
+  return makeTrack(id, { duration: 60, ...overrides });
 }
 
 const ids = (tracks: readonly Track[]) => tracks.map((t) => t.id);
@@ -293,26 +252,26 @@ describe('sortTracksForBrowsing', () => {
       track('n1', {
         artist: '中島みゆき',
         album: '歌集',
-        sortTags: { ...noSortTags, artist: 'なかじまみゆき' }
+        sortTags: { ...NO_SORT_TAGS, artist: 'なかじまみゆき' }
       }),
       track('s2', {
         artist: '椎名林檎',
         album: '無罪モラトリアム',
         trackNumber: 2,
-        sortTags: { ...noSortTags, artist: 'しいなりんご' }
+        sortTags: { ...NO_SORT_TAGS, artist: 'しいなりんご' }
       }),
       track('s1', {
         artist: '椎名林檎',
         album: '無罪モラトリアム',
         trackNumber: 1,
-        sortTags: { ...noSortTags, artist: 'しいなりんご' }
+        sortTags: { ...NO_SORT_TAGS, artist: 'しいなりんご' }
       }),
       track('s3', {
         artist: '椎名林檎',
         album: '無罪モラトリアム',
         discNumber: 2,
         trackNumber: 1,
-        sortTags: { ...noSortTags, artist: 'しいなりんご' }
+        sortTags: { ...NO_SORT_TAGS, artist: 'しいなりんご' }
       })
     ];
 

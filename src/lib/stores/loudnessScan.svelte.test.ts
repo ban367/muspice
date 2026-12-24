@@ -13,6 +13,8 @@ const progressListeners = new Set<Listener<LoudnessScanProgress>>();
 const finishedListeners = new Set<Listener<LoudnessScanResult>>();
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     getLoudnessScanStatus: vi.fn(),
     startLoudnessScan: vi.fn(),
@@ -121,7 +123,7 @@ describe('loudnessScan', () => {
   it('始められなかった場合は、今の状態に合わせる', async () => {
     // ほかのウィンドウで実行中
     vi.mocked(commands.startLoudnessScan).mockRejectedValue({
-      code: 'LOCK',
+      code: 'BUSY',
       message: '音量の解析を実行中です'
     });
     vi.mocked(commands.getLoudnessScanStatus).mockResolvedValue(

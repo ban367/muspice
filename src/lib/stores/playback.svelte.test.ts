@@ -1,5 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { PlaybackEvent, Track } from '#lib/types/models.js';
 import type { QueryClient } from '@tanstack/svelte-query';
 import type { RestoredPlaybackState } from '#lib/bindings.js';
@@ -24,6 +25,8 @@ import { notifications } from './error.svelte.js';
 const listeners = vi.hoisted(() => new Set<(event: { payload: unknown }) => void>());
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     playbackPlay: vi.fn(async () => ({ duration: 200 })),
     playbackSetNext: vi.fn(async () => null),
@@ -62,7 +65,7 @@ vi.mock('#lib/queries/tracks.js', () => ({
 }));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, duration: 180 } as Track;
+  return makeSharedTrack(id, { duration: 180 });
 }
 
 const tracks = ['t1', 't2', 't3'].map(makeTrack);
@@ -186,7 +189,7 @@ describe('トラックの再生', () => {
 
     expect(player.isPlaying).toBe(false);
     expect(notifications.items).toHaveLength(1);
-    expect(notifications.items[0].message).toContain('トラックの再生に失敗しました');
+    expect(notifications.items[0].message).toContain('曲の再生に失敗しました');
 
     // 再生ボタンで、頭から再生し直す
     await controller.togglePlayPause();

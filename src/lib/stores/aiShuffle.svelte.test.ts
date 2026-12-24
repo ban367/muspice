@@ -1,5 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { commands } from '#lib/bindings.js';
 import type { QueueEntry } from '#lib/utils/playQueue.js';
@@ -21,7 +22,7 @@ vi.mock('#lib/bindings.js', () => ({
 }));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, isMissing: false } as Track;
+  return makeSharedTrack(id);
 }
 
 const library = ['a', 'b', 'c', 'd', 'e', 'f'].map(makeTrack);

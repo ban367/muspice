@@ -4,21 +4,34 @@
  * 英語（`en.ts`）は同じ形（`Messages`型）にする。引数のある文言は関数にする。
  * 画面からは`#lib/i18n`の`m`を通して使う（例: `m.common.cancel`、`m.common.trackCount(3)`）。
  */
+import type { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
 import type { AppError } from '#lib/types/models.js';
+
+/** 英語の表示でも理由を出すエラーのキー（バックエンドの`error::reason`の文。ADR-151） */
+export type ErrorReason = keyof typeof TRANSLATABLE_ERRORS;
 
 export const ja = {
   common: {
     /** 範囲の区切り（「1990 〜 1999」） */
     rangeSeparator: '〜',
+    /** CUEシートの曲の形式（形式の列・曲の情報。「FLAC（CUE）」） */
+    cueFormat: (format: string) => `${format}（CUE）`,
     ok: 'OK',
     cancel: 'キャンセル',
     close: '閉じる',
+    undo: '元に戻す',
+    /** 入力した内容を破棄して閉じるかの確認（`DiscardConfirm`） */
+    discardConfirm: '入力した内容を破棄して、閉じますか？',
+    keepEditing: '編集に戻る',
+    discardAndClose: '破棄して閉じる',
     delete: '削除',
     deleting: '削除中...',
     save: '保存',
     saving: '保存中...',
     apply: '適用',
     loading: '読み込み中...',
+    /** 取得に失敗した時の見出し（下に、理由を出す） */
+    loadFailed: '読み込めませんでした',
     errorOccurred: 'エラーが発生しました',
     unknownError: '不明なエラー',
     unknownArtist: '不明なアーティスト',
@@ -33,7 +46,6 @@ export const ja = {
     addToQueue: 'キューの末尾に追加',
     replaceQueue: 'キューを置き換えて再生',
     albumArt: 'アルバムアート',
-    off: 'オフ',
     trackCount: (count: number) => `${count}曲`,
     addToFavorites: 'お気に入りに追加',
     removeFromFavorites: 'お気に入りから外す',
@@ -94,11 +106,10 @@ export const ja = {
     /**
      * エラーコードごとの汎用メッセージ
      *
-     * NOT_FOUND / VALIDATION はバックエンドのメッセージ（日本語）がユーザー向けの文言のため、
-     * 日本語では含めずにそのまま表示する。
+     * NOT_FOUND / VALIDATION / BUSY / UNAVAILABLE はバックエンドのメッセージ（日本語）がユーザー向けの
+     * 文言のため、日本語では含めずにそのまま表示する。
      */
     byCode: {
-      LOCK: '処理が競合しています。しばらく待ってからもう一度お試しください。',
       DATABASE: 'データベースの操作中にエラーが発生しました。もう一度お試しください。',
       IO: 'ファイル操作中にエラーが発生しました。ファイルの状態を確認してください。',
       METADATA:
@@ -106,10 +117,18 @@ export const ja = {
       PLAYBACK:
         'ファイルを再生できません。対応していない形式か、ファイルが破損している、または出力デバイスを使用できない可能性があります。'
     } as Partial<Record<AppError['code'], string>>,
+    /**
+     * 理由ごとのメッセージ（バックエンドの`TRANSLATABLE_ERRORS`のキー。ADR-151）
+     *
+     * 日本語では、バックエンドのメッセージをそのまま表示するため、含めない。英語では、利用者が
+     * 画面で直せる理由のすべてに、英語の文を用意する（`toErrorMessage`が、コードごとの汎用メッセージより
+     * 先に使う）。
+     */
+    byReason: {} as Partial<Record<ErrorReason, string>>,
     unknown: 'エラーが発生しました',
-    /** エラーの通知（例: トラックの削除: ファイルが見つかりません） */
+    /** エラーの通知（例: 曲の削除: ファイルが見つかりません） */
     withContext: (context: string, message: string) => `${context}: ${message}`,
-    playbackFailed: 'トラックの再生に失敗しました',
+    playbackFailed: '曲の再生に失敗しました',
     /** 画面を表示できなかった時の画面（ADR-089） */
     screen: {
       title: '画面を表示できませんでした',
@@ -123,18 +142,18 @@ export const ja = {
 
   /** 操作の名前（エラーの通知で「操作名: 理由」の形で使う） */
   operations: {
-    fetchTracks: 'トラック一覧の取得',
-    searchTracks: 'トラック検索',
+    fetchTracks: '曲の一覧の取得',
+    searchTracks: '曲の検索',
     fetchFavorites: 'お気に入り一覧の取得',
-    fetchMostPlayed: 'よく再生するトラック一覧の取得',
+    fetchMostPlayed: 'よく再生する曲の一覧の取得',
     fetchPlayHistory: '再生履歴の取得',
     fetchAlbums: 'アルバム一覧の取得',
     fetchArtists: 'アーティスト一覧の取得',
     fetchGenres: 'ジャンル一覧の取得',
     setFavorite: 'お気に入りの変更',
     setRating: 'レーティングの設定',
-    deleteTracks: 'トラックの削除',
-    deleteTracksAndFiles: 'トラックとファイルの削除',
+    deleteTracks: '曲の削除',
+    deleteTracksAndFiles: '曲とファイルの削除',
     reloadLibrary: 'ライブラリの再読み込み',
     loudnessScan: '音量の解析',
     musicAnalysis: '曲の解析',
@@ -149,15 +168,16 @@ export const ja = {
     saveSmartPlaylistAsPlaylist: 'プレイリストとしての保存',
     countSmartPlaylistTracks: '条件に合う曲数の取得',
     reshuffleSmartPlaylists: '曲の選び直し',
-    addTrackToPlaylist: 'トラックの追加',
-    removeTrackFromPlaylist: 'トラックの削除',
+    addTrackToPlaylist: 'プレイリストへの曲の追加',
+    removeTrackFromPlaylist: 'プレイリストからの曲の削除',
+    restorePlaylistTracks: 'プレイリストへ曲を戻す操作',
     updatePlaylistInfo: 'プレイリストの情報の変更',
     movePlaylist: 'プレイリストの移動',
     fetchPlaylistFolders: 'フォルダの取得',
     createPlaylistFolder: 'フォルダの作成',
     renamePlaylistFolder: 'フォルダ名の変更',
     deletePlaylistFolder: 'フォルダの削除',
-    reorderPlaylistTracks: 'トラックの並び替え',
+    reorderPlaylistTracks: '曲の並び替え',
     deletePlaylist: 'プレイリストの削除',
     importM3u: 'プレイリストの読み込み',
     importLibraryXml: 'ライブラリのXMLの取り込み',
@@ -191,7 +211,6 @@ export const ja = {
     fetchMusicFolder: '音楽フォルダの取得',
     setMusicFolder: '音楽フォルダの設定',
     pickMusicFolder: '音楽フォルダの選択',
-    previewMusicFolderTemplate: '書式の例の取得',
     fetchDevices: 'デバイスの取得',
     registerDevice: 'デバイスの追加',
     updateDevice: 'デバイスの設定の変更',
@@ -208,13 +227,18 @@ export const ja = {
     smartPlaylistCreated: 'オートプレイリストを作成しました',
     smartPlaylistUpdated: 'オートプレイリストを変更しました',
     smartPlaylistDeleted: 'オートプレイリストを削除しました',
-    tracksAddedToPlaylist: (count: number) => `${count}曲をプレイリストに追加しました`,
-    tracksAlreadyInPlaylist: 'すでにプレイリストに入っています',
+    /** 追加先のプレイリストの名前を入れる（サイドバーへのドラッグで、隣のプレイリストに落とした時に気づける） */
+    tracksAddedToPlaylist: (count: number, name: string) => `${count}曲を「${name}」に追加しました`,
+    /** 選んだ曲から、ファイルを書き換える操作に対応していないCUEシートの曲を除いた */
+    cueTracksSkipped: (count: number) =>
+      `CUEシートの曲（${count}曲）は、対応していないため除きました`,
+    tracksAlreadyInPlaylist: (name: string) => `すでに「${name}」に入っています`,
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
+    tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
     playlistCreatedWithTracks: (name: string, count: number) =>
       `プレイリスト「${name}」を作成しました（${count}曲）`,
     playlistInfoUpdated: 'プレイリストの情報を変更しました',
-    tracksReordered: 'トラックを並び替えました',
+    tracksReordered: '曲を並び替えました',
     playlistDeleted: 'プレイリストを削除しました',
     m3uImported: (name: string, count: number) =>
       `プレイリスト「${name}」を読み込みました（${count}曲）`,
@@ -225,18 +249,16 @@ export const ja = {
       `${count}件のプレイリストを「${folder}」に書き出しました`,
     noPlaylistsToExport: '書き出すプレイリストがありません（オートプレイリストは書き出しません）',
     tracksRemovedFromLibrary: (count: number) =>
-      count === 1
-        ? 'トラックをライブラリから削除しました'
-        : `${count}曲をライブラリから削除しました`,
+      count === 1 ? '曲をライブラリから削除しました' : `${count}曲をライブラリから削除しました`,
     tracksAndFilesDeleted: (count: number) =>
-      count === 1 ? 'トラックとファイルを削除しました' : `${count}曲とファイルを削除しました`,
+      count === 1 ? '曲とファイルを削除しました' : `${count}曲とファイルを削除しました`,
     tracksDeletedAndFilesTrashed: (count: number) =>
       count === 1
-        ? 'トラックを削除し、ファイルをゴミ箱へ移しました'
+        ? '曲を削除し、ファイルをゴミ箱へ移しました'
         : `${count}曲を削除し、ファイルをゴミ箱へ移しました`,
     tracksPartiallyDeleted: (deleted: number, failed: number) =>
       `${deleted}曲を削除しました（${failed}曲は削除に失敗）`,
-    allTracksDeleteFailed: 'すべてのトラックの削除に失敗しました'
+    allTracksDeleteFailed: 'すべての曲の削除に失敗しました'
   },
 
   validation: {
@@ -275,20 +297,20 @@ export const ja = {
   },
 
   player: {
-    noTrack: 'トラックを選択して再生',
+    noTrack: '曲を選択して再生',
     revealCurrentTrack: '再生中の曲を一覧で表示 (⌘L)',
     shuffleTitle: 'シャッフル (S)',
     shuffle: 'シャッフル',
     aiShuffleTitle: 'AIシャッフル（曲が始まるたびに、今の曲に合う曲を選んで次に足します）',
     aiShuffle: 'AIシャッフル',
     previousTitle: '前へ (⌘←)',
-    previous: '前のトラック',
+    previous: '前の曲',
     playTitle: '再生 (Space)',
     pauseTitle: '一時停止 (Space)',
     play: '再生',
     pause: '一時停止',
     nextTitle: '次へ (⌘→)',
-    next: '次のトラック',
+    next: '次の曲',
     repeatTitle: (mode: string) => `リピート (R): ${mode}`,
     /** 読み上げの名前（3つのモードを巡るため、押下状態でなく名前でモードを伝える。ADR-126） */
     repeat: (mode: string) => `リピート: ${mode}`,
@@ -418,7 +440,9 @@ export const ja = {
     file: 'ファイル',
     history: '再生の記録',
     /** 曲の情報の編集画面を開くボタン */
-    edit: '曲の情報を編集'
+    edit: '曲の情報を編集',
+    /** 編集のボタンが無効な理由（ツールチップ） */
+    editUnavailableForCue: 'CUEシートの曲は、曲の情報を編集できません'
   },
 
   /** ミニプレーヤー（メインウィンドウの小さな表示） */
@@ -543,6 +567,8 @@ export const ja = {
     nextTrack: '次の曲（⌘]）',
     position: (current: number, count: number) => `${current} / ${count}`,
     moveFailed: '前後の曲への移動',
+    /** 「<」「>」を押したが、その先に編集できる曲がなかった */
+    cannotMove: 'その先には、移れる曲がありません（残りは、編集できない曲です）',
     loadingTracks: '曲を読み込み中...',
     noTracks: '編集する曲が見つかりません。ライブラリから外された可能性があります',
     bulkHint:
@@ -650,13 +676,13 @@ export const ja = {
     startReplace: '変換して置き換える',
     converting: '変換しています...',
     progress: (current: number, total: number) => `${current} / ${total}曲`,
-    cancel: '中断',
-    cancelling: '中断しています...',
+    cancel: '中止',
+    cancelling: '中止しています...',
     continueInBackground: '閉じる（変換は続けます）',
     result: (converted: number, skipped: number, failed: number) =>
       `形式の変換が終わりました（変換: ${converted}曲、変換しない: ${skipped}曲、失敗: ${failed}曲）`,
     cancelledResult: (converted: number, skipped: number, failed: number) =>
-      `形式の変換を中断しました（変換: ${converted}曲、変換しない: ${skipped}曲、失敗: ${failed}曲）`
+      `形式の変換を中止しました（変換: ${converted}曲、変換しない: ${skipped}曲、失敗: ${failed}曲）`
   },
 
   /** 曲の解析（テンポ・キー。設定の「AI機能」） */
@@ -669,9 +695,9 @@ export const ja = {
     analyzedCount: (analyzed: number, total: number) => `${analyzed} / ${total}曲を解析済み`,
     failedCount: (count: number) => `解析できなかった曲: ${count}曲`,
     running: '解析しています。アプリを使いながら待てます',
-    stopping: '解析中の曲が終わったら止めます...',
+    stopping: '解析中の曲が終わったら中止します...',
     start: '解析を始める',
-    stop: '解析を止める',
+    stop: '解析を中止',
     delete: '解析データを削除',
     deleteConfirm:
       '曲の解析のデータを削除しますか？AIシャッフルの「似た曲」は、タグだけで選ぶようになります。'
@@ -686,6 +712,8 @@ export const ja = {
     startMissing: 'タグのない曲を解析',
     confirmMissing: (count: number) =>
       `${count}曲の音量を解析して、音楽ファイルのタグへ書き込みます。ファイルが書き換わります。続けますか？`,
+    /** 上の確認の、実行するボタン */
+    confirmMissingOk: '解析する',
     /** 選んだ曲の解析の画面 */
     dialogTitle: (count: number) => `音量を解析（${count}曲）`,
     dialogDescription:
@@ -696,12 +724,12 @@ export const ja = {
     /** 進み具合 */
     preparing: '解析を始めています...',
     progress: (current: number, total: number) => `${current} / ${total}曲`,
-    cancel: '中断',
-    cancelling: '中断しています...',
+    cancel: '中止',
+    cancelling: '中止しています...',
     result: (written: number, unchanged: number, errors: number) =>
       `音量の解析が終わりました（書き込み: ${written}曲、変更なし: ${unchanged}曲、エラー: ${errors}曲）`,
     cancelledResult: (written: number, unchanged: number, errors: number) =>
-      `音量の解析を中断しました（書き込み: ${written}曲、変更なし: ${unchanged}曲、エラー: ${errors}曲）`
+      `音量の解析を中止しました（書き込み: ${written}曲、変更なし: ${unchanged}曲、エラー: ${errors}曲）`
   },
 
   fileOrganize: {
@@ -844,7 +872,6 @@ export const ja = {
     writesToFile: '画像（JPEG・PNG、10MBまで）は、縮小せずにそのまま音楽ファイルへ埋め込まれます。',
     missingExcluded: (count: number) => `ファイルが見つからない${count}曲は、対象になりません`,
     allMissing: 'ファイルが見つからないため、変更できません',
-    nothingToRemove: '埋め込みの画像がある曲はありませんでした',
     partiallyFailed: (failed: number) =>
       `アルバムアートは、${failed}曲のファイルに書き込めませんでした`,
     allFailed: (reason: string) => `アルバムアートを書き込めませんでした: ${reason}`
@@ -901,6 +928,8 @@ export const ja = {
 
   contextMenu: {
     selectedCount: (count: number) => `${count}曲を選択中`,
+    /** 無効にした項目（編集・整理・変換・音量の解析）の理由（選んだ曲が、すべてCUEシートの曲） */
+    cueTracksUnsupported: 'CUEシートの曲では使えません',
     editMetadata: '曲の情報を編集...',
     tagTools: 'タグの一括ツール...',
     fileOrganize: 'ファイルを整理...',
@@ -908,6 +937,9 @@ export const ja = {
     convert: '形式を変換...',
     showInFolder: 'ファイルの場所を開く',
     locateFile: 'ファイルの場所を指定...',
+    /** 見つからないCUEシートの曲は、1つのファイルに結び付けられない */
+    locateUnavailableForCue:
+      'CUEシートの曲は、ファイルの場所を指定できません。「見つからない曲」の「フォルダから探す...」で結び付け直してください',
     goToAlbum: 'アルバムへ移動',
     goToArtist: 'アーティストへ移動',
     deleteEllipsis: '削除...',
@@ -915,10 +947,8 @@ export const ja = {
     noPlaylists: 'プレイリストがありません',
     rename: '名前を変更',
     renameConfirm: '変更',
-    confirmDeletePlaylist: (name: string) => `プレイリスト「${name}」を削除しますか？`,
     moveToFolder: 'フォルダへ移動',
-    noFolder: 'フォルダの外',
-    noFolders: 'フォルダがありません'
+    noFolder: 'フォルダの外'
   },
 
   /** ライブラリから削除した曲（設定の「ライブラリ」） */
@@ -945,7 +975,7 @@ export const ja = {
   },
 
   deleteDialog: {
-    title: 'トラックの削除',
+    title: '曲の削除',
     /** ファイルを消せなかった曲がある結果の画面 */
     resultTitle: '削除の結果',
     /** 確認文（太字にする曲名・曲数の前後） */
@@ -1052,7 +1082,10 @@ export const ja = {
           : '復元できるバックアップは見つかりませんでした。音楽フォルダを設定し直すと、曲を読み込み直せます（再生回数・プレイリストなど、このアプリにだけあった情報は戻りません）。'
       }`,
     restoreFailed: (detail: string) =>
-      `バックアップからの復元に失敗しました。ライブラリは、復元する前のままです。\n次の起動で、もう一度復元を試します。\n\n詳細: ${detail}`
+      `バックアップからの復元に失敗しました。ライブラリは、復元する前のままです。\n次の起動で、もう一度復元を試します。\n\n詳細: ${detail}`,
+    /** 起動時に、グローバルホットキーを登録できなかった時の知らせ（操作の名前を「・」でつなぐ） */
+    globalShortcutsUnavailable: (actions: string) =>
+      `グローバルホットキーを登録できませんでした（${actions}）。ほかのアプリが使っています。設定の「一般」で、別のキーに変えられます`
   },
 
   about: {
@@ -1092,9 +1125,7 @@ export const ja = {
     searchSongs: '曲を検索...',
     /** ビュー（最近追加した曲・フォルダ別・年代別） */
     recentlyAdded: '最近追加した曲',
-    folders: 'フォルダ',
     selectFolder: 'フォルダを選んでください',
-    years: '年代',
     selectYear: '年代か年を選んでください',
     decade: (decade: number) => `${decade}年代`,
     unknownYear: '年不明',
@@ -1145,7 +1176,6 @@ export const ja = {
     genreList: 'ジャンル一覧',
     noTracksInGenre: 'このジャンルに曲がありません',
     noTracksInGenreHint: '他のジャンルを選択してください',
-    mostPlayed: 'よく再生する曲',
     noMostPlayed: 'よく再生する曲がありません',
     noMostPlayedHint: '曲の半分か4分を聴くと、1回と数えます',
     duplicates: '重複した曲',
@@ -1173,7 +1203,6 @@ export const ja = {
         : `${relinked}曲を結び付けました`,
     notFoundInFolder: 'このフォルダには、見つからない曲のファイルがありませんでした',
     locatedFile: 'ファイルの場所を変えました',
-    favorites: 'お気に入り',
     noFavorites: 'お気に入りの曲がありません',
     noFavoritesHint: '曲のハートを押すと、ここに表示されます',
     playHistory: '再生履歴',
@@ -1196,8 +1225,8 @@ export const ja = {
     notFoundHint: '選択されたプレイリストは存在しないか、削除された可能性があります',
     backToList: 'プレイリスト一覧に戻る',
     deletePlaylist: 'プレイリストを削除',
-    noTracks: 'このプレイリストにはまだトラックがありません',
-    noTracksHint: 'ライブラリからトラックをドラッグ&ドロップして追加できます',
+    noTracks: 'このプレイリストにはまだ曲がありません',
+    noTracksHint: 'ライブラリから曲をドラッグ&ドロップして追加できます',
     removeFromPlaylist: 'プレイリストから削除',
     editInfo: '名前と説明を編集',
     editInfoEllipsis: '名前と説明を編集...',
@@ -1462,6 +1491,12 @@ export const ja = {
     globalShortcutNeedsModifier: 'Control・Option・Commandのどれかと一緒に押してください',
     globalShortcutUnsupported: 'このキーは割り当てられません',
     globalShortcutInUse: (action: string) => `「${action}」に割り当てています`,
+    /** 修飾キーが1つだけの割り当ての行に出す */
+    globalShortcutRisky: 'ほかのアプリの操作と重なりやすい組み合わせです',
+    globalShortcutRiskyHint:
+      'Control・Option・Commandのうち1つだけとの組み合わせは、ほかのアプリのショートカット（⌘C・⌘Wなど）や文字の入力と重なります。割り当てると、ほかのアプリでその操作ができなくなります。2つ以上との組み合わせ（⌃⌥Pなど）をおすすめします',
+    /** 「適用」で設定を保存した時の知らせ */
+    applied: '設定を適用しました',
     /** 再生の設定の見出しの下（音の設定は、右サイドバーのパネルにある） */
     soundPanelNote:
       'リプレイゲイン・ギャップレス再生・クロスフェード・イコライザ・クロスフィードは、右サイドバーの「サウンド」で変えます',
@@ -1658,7 +1693,6 @@ export const ja = {
     pendingHint:
       '「適用」を押すと、音楽フォルダを変え、ライブラリをこのフォルダの中身に置き換えます（外す曲がある時は、置き換える前に確かめます）。',
     badge: '音楽フォルダ',
-    setting: '音楽フォルダを設定しています...',
     set: (path: string) => `音楽フォルダを「${path}」にしました`,
     setWithTracks: (path: string, count: number) =>
       `音楽フォルダを「${path}」にし、${count}曲を読み込みました`,
@@ -1754,6 +1788,9 @@ export const ja = {
       '書式を変えると、次の同期で、コピー済みの曲の名前を変えます（コピーし直しはしません）',
     applyLayout: '書式を適用',
     layoutApplied: '配置の書式を変えました。次の同期で、デバイス上の曲の名前を変えます',
+    /** 書式を書き換えたまま、「書式を適用」を押さずに同期しようとした */
+    layoutNotApplied:
+      '入力した書式は、まだ適用されていません。「書式を適用」を押すか、元の書式に戻してから、同期してください',
     /** 同期する内容の選択肢（どちらか一方。ADR-135） */
     syncAll: 'ライブラリの全曲',
     syncAllHint: 'すべてのプレイリスト・オートプレイリストも書き出します',

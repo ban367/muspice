@@ -19,7 +19,7 @@
 //! 音楽フォルダにし（`ensure_music_folder`）、音楽フォルダのライブラリフォルダは削除できない（ADR-139）。
 
 use super::import::{FolderRegistration, ScannedImportFolder, import_scanned_folder};
-use super::library_folders::notify_library_changed;
+use super::notify_library_changed;
 use super::{pick_folder, run_blocking};
 use crate::backup::{BackupKind, BackupMeta, backups_dir, create_backup_in, settings_json};
 use crate::error::{AppError, AppResult};
@@ -38,7 +38,6 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
@@ -48,6 +47,25 @@ const TEMPLATE_EXAMPLE_COUNT: u32 = 5;
 
 /// 既定の音楽フォルダの名前（OSの音楽フォルダの中に作る。ADR-083）
 const DEFAULT_MUSIC_FOLDER_NAME: &str = "Muspice";
+
+/// 開発のビルドの、既定の音楽フォルダの名前（ADR-166）
+const DEV_MUSIC_FOLDER_NAME: &str = "Muspice Dev";
+
+/// 開発のビルドの`identifier`の終わり（`tauri.dev.conf.json`が、普段使いの`identifier`に足す）
+const DEV_IDENTIFIER_SUFFIX: &str = ".dev";
+
+/// 既定の音楽フォルダの名前を、アプリの`identifier`から決める
+///
+/// 開発のビルド（`npm run tauri dev`）は、別の`identifier`で起動して、アプリのデータを普段使いと
+/// 分ける。既定の音楽フォルダも分けないと、開発のビルドが、最初の起動で普段使いの音楽フォルダを
+/// 音楽フォルダにして、そのファイルを読み書きする。
+fn default_music_folder_name(identifier: &str) -> &'static str {
+    if identifier.ends_with(DEV_IDENTIFIER_SUFFIX) {
+        DEV_MUSIC_FOLDER_NAME
+    } else {
+        DEFAULT_MUSIC_FOLDER_NAME
+    }
+}
 
 /// 音楽フォルダ（印を付けたライブラリフォルダ）
 #[derive(Debug, Clone, Serialize, Type)]
@@ -124,36 +142,20 @@ pub enum MusicFolderChange {
     },
 }
 
-/// 置き換えを確かめる間、預かっている音楽フォルダ（Tauriの管理状態。多くても1つ）
-#[derive(Default)]
-pub struct PendingMusicFolder(Mutex<Option<PendingChange>>);
+crate::held::held_state! {
+    /// 置き換えを確かめる間、預かっている音楽フォルダ（Tauriの管理状態。多くても1つ）
+    pub struct PendingMusicFolder(PendingChange);
+}
 
-/// 設定ウィンドウの「フォルダを変更...」で選んで、「適用」を待っているフォルダ（Tauriの管理状態）
-///
-/// 置き換えの確認でやめた後も、もう一度「適用」できるよう、音楽フォルダにするか、選び直すまで持つ。
-#[derive(Default)]
-pub struct PickedMusicFolder(Mutex<Option<PathBuf>>);
-
-impl PickedMusicFolder {
-    fn hold(&self, folder: PathBuf) {
-        if let Ok(mut picked) = self.0.lock() {
-            *picked = Some(folder);
-        }
-    }
-
-    fn get(&self) -> Option<PathBuf> {
-        self.0.lock().ok().and_then(|picked| picked.clone())
-    }
-
-    fn clear(&self) {
-        if let Ok(mut picked) = self.0.lock() {
-            *picked = None;
-        }
-    }
+crate::held::held_state! {
+    /// 設定ウィンドウの「フォルダを変更...」で選んで、「適用」を待っているフォルダ（Tauriの管理状態）
+    ///
+    /// 置き換えの確認でやめた後も、もう一度「適用」できるよう、音楽フォルダにするか、選び直すまで持つ。
+    pub struct PickedMusicFolder(PathBuf);
 }
 
 /// 預かっている音楽フォルダ
-struct PendingChange {
+pub struct PendingChange {
     folder: PathBuf,
     /// 置き換える時に、フォルダを作るか（預かった時になかった、既定の音楽フォルダ）。預かった時に
     /// あったフォルダは、置き換える時になくなっていたら、作り直さずにやめる
@@ -168,18 +170,6 @@ impl PendingChange {
             folder,
             create_if_missing,
         }
-    }
-}
-
-impl PendingMusicFolder {
-    fn hold(&self, change: PendingChange) {
-        if let Ok(mut pending) = self.0.lock() {
-            *pending = Some(change);
-        }
-    }
-
-    fn take(&self) -> Option<PendingChange> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
     }
 }
 
@@ -563,9 +553,11 @@ fn system_music_folder(app: &AppHandle) -> Option<PathBuf> {
     app.path().audio_dir().ok().filter(|path| path.is_dir())
 }
 
-/// 既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。OSの音楽フォルダが見つからなければNone）
+/// 既定の音楽フォルダ（OSの音楽フォルダの中の`Muspice`。開発のビルドでは`Muspice Dev`。OSの音楽
+/// フォルダが見つからなければNone）
 fn default_music_folder(app: &AppHandle) -> Option<PathBuf> {
-    system_music_folder(app).map(|folder| folder.join(DEFAULT_MUSIC_FOLDER_NAME))
+    let name = default_music_folder_name(&app.config().identifier);
+    system_music_folder(app).map(|folder| folder.join(name))
 }
 
 /// 既定の音楽フォルダを作る
@@ -775,9 +767,9 @@ fn template_examples(template: &Template, tracks: &[Track]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::library_folder::{find_all_folders, find_exclusions, register_folder};
     use crate::metadata::test_images::write_wav;
+    use crate::test_support::TempDir;
     use std::fs;
 
     fn test_state() -> AppState {
@@ -874,6 +866,24 @@ mod tests {
     }
 
     /// 既定の音楽フォルダは、なければ作って音楽フォルダにする（すでにあれば、そのまま使う）
+    /// 開発のビルドは、普段使いとは別の、既定の音楽フォルダを使う
+    #[test]
+    fn test_default_music_folder_name_differs_for_the_dev_identifier() {
+        assert_eq!(default_music_folder_name("com.ban367.muspice"), "Muspice");
+        assert_eq!(
+            default_music_folder_name("com.ban367.muspice.dev"),
+            "Muspice Dev"
+        );
+        // `tauri.dev.conf.json`の`identifier`と、ここでの見分け方が食い違わない
+        let dev_config: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tauri.dev.conf.json"
+        )))
+        .unwrap();
+        let identifier = dev_config["identifier"].as_str().unwrap();
+        assert_eq!(default_music_folder_name(identifier), DEV_MUSIC_FOLDER_NAME);
+    }
+
     #[test]
     fn test_default_folder_is_created_and_set() {
         let dir = TempDir::new();
@@ -1044,7 +1054,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("置き換えていない: {:?}", result);
+            panic!("not replaced: {:?}", result);
         };
         assert_eq!(imported.imported_count, 1);
         assert_eq!(replaced.removed_track_count, 1);
@@ -1242,7 +1252,7 @@ mod tests {
 
         // アプリの経路でも、既知のアプリのフォルダを読み込まないフォルダとして記録する
         let MusicFolderChange::Set { imported, .. } = change(&state, &new) else {
-            panic!("音楽フォルダにしていない");
+            panic!("not set as the music folder");
         };
         assert_eq!(imported.unwrap().imported_count, 1);
         let exclusions = state
@@ -1308,7 +1318,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("確かめずに音楽フォルダにしていない: {:?}", result);
+            panic!("not set as the music folder without asking: {:?}", result);
         };
         assert_eq!(tracks(&state), [("a.wav".to_string(), 0)]);
         assert_eq!(folder_paths(&state), [path_str(dir.path())]);
@@ -1365,7 +1375,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("音楽フォルダにしていない: {:?}", result);
+            panic!("not set as the music folder: {:?}", result);
         };
         assert_eq!(imported.imported_count, 1);
         assert_eq!(*progress.borrow(), ["01.wav"]);
@@ -1507,35 +1517,15 @@ mod tests {
     #[test]
     fn test_template_examples_are_relative_paths() {
         let track = |file_path: &str, album_artist: Option<&str>, disc: Option<i32>| Track {
-            cue: None,
-            id: "a1000000-0000-4000-8000-000000000001".to_string(),
-            file_path: file_path.to_string(),
-            file_name: file_path.rsplit('/').next().unwrap().to_string(),
             title: Some("Song".to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
             album_artist: album_artist.map(str::to_string),
-            genre: None,
-            year: None,
             track_number: Some(3),
             disc_number: disc,
             duration: Some(200),
             file_size: 4,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: crate::models::ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track("a1000000-0000-4000-8000-000000000001", file_path)
         };
         let template = Template::parse(crate::settings::DEFAULT_MUSIC_FOLDER_TEMPLATE).unwrap();
 

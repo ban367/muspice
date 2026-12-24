@@ -18,9 +18,10 @@
     Theme,
     GlobalShortcutAction
   } from '#lib/types/models.js';
-  import { recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
-  import { applyAccentColor, applyTheme } from '#lib/utils/theme.js';
-  import { applyLanguage, m } from '#lib/i18n/i18n.svelte.js';
+  import { isRiskyShortcut, recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
+  import { SIDEBAR_ITEMS, libraryScreen } from '#lib/utils/libraryNav.js';
+  import { showSuccess } from '#lib/stores/error.svelte.js';
+  import { m } from '#lib/i18n/i18n.svelte.js';
   // 設定の値の範囲はRust側（settings.rs）の定数をtauri-spectaで共有する
   import { AUTO_BACKUP_KEEP, DEFAULT_ACCENT_COLOR, LIBRARY_SCAN_INTERVALS } from '#lib/bindings.js';
   import LibraryFolderSettings from '#lib/components/LibraryFolderSettings.svelte';
@@ -31,6 +32,7 @@
   import LibraryBackupSettings from '#lib/components/LibraryBackupSettings.svelte';
   import MusicAnalysisSettings from '#lib/components/MusicAnalysisSettings.svelte';
   import { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
+  import { DiscardConfirm, Icon } from '#lib/components/ui/index.js';
 
   type SettingsSection = 'general' | 'playback' | 'library' | 'ai' | 'appearance';
 
@@ -39,20 +41,8 @@
   // AIシャッフルの選び方
   const aiShuffleModes: AiShuffleMode[] = ['similar', 'frequentlyPlayed', 'rarelyPlayed'];
   const startupPages: StartupPage[] = ['lastOpened', 'songs'];
-  // サイドバーの項目（サイドバーに並ぶ順）
-  const sidebarItems: SidebarItem[] = [
-    'songs',
-    'albums',
-    'artists',
-    'genres',
-    'folders',
-    'years',
-    'favorites',
-    'recentlyAdded',
-    'playHistory',
-    'mostPlayed',
-    'duplicates'
-  ];
+  // サイドバーの項目（サイドバーに並ぶ順。ライブラリの画面の表から作る）
+  const sidebarItems = SIDEBAR_ITEMS;
   const themes: Theme[] = ['dark', 'light', 'system'];
 
   // 言語の名前は、その言語で表示する（どの言語を表示中でも選べるように）
@@ -132,6 +122,11 @@
     pending.globalShortcutKeys = shortcut === null ? others : [...others, { action, shortcut }];
   }
 
+  /** 修飾キーが1つだけの割り当てがあるか（理由の説明を、一覧の下に出す） */
+  const hasRiskyShortcut = $derived(
+    pending?.globalShortcutKeys.some((key) => isRiskyShortcut(key.shortcut)) ?? false
+  );
+
   function startRecording(action: GlobalShortcutAction) {
     recordingAction = action;
     shortcutError = null;
@@ -198,6 +193,8 @@
   const hasChanges = $derived(hasSettingsChanges || musicFolderDraft.choice !== null);
   // 音楽フォルダを変えている間（置き換えの確認・曲の読み込みを含む）
   let isApplyingMusicFolder = $state(false);
+  /** 設定の保存・音楽フォルダの置き換えを実行中か（その間は、ウィンドウを閉じさせない） */
+  const isApplying = $derived(saveMutation.isPending || isApplyingMusicFolder);
 
   /** サイドバーの項目の、表示・非表示を切り替える（隠す項目の一覧を、作り直して入れる） */
   function setSidebarItemShown(item: SidebarItem, shown: boolean) {
@@ -208,22 +205,7 @@
     pending.hiddenSidebarItems = sidebarItems.filter((candidate) => hidden.includes(candidate));
   }
 
-  // 設定ウィンドウにも保存済みの言語・テーマ・アクセントカラーを反映する
-  $effect(() => {
-    const language = settingsQuery.data?.language;
-    if (language) applyLanguage(language);
-  });
-
-  $effect(() => {
-    if (settingsQuery.data) {
-      applyAccentColor(settingsQuery.data.accentColor);
-    }
-  });
-
-  $effect(() => {
-    const theme = settingsQuery.data?.theme;
-    if (theme) return applyTheme(theme);
-  });
+  // 保存済みの言語・テーマ・アクセントカラーは、レイアウトの`SettingsSync`が反映する
 
   /**
    * 変えた設定を保存し、選んだ音楽フォルダに変える
@@ -236,6 +218,8 @@
     if (hasSettingsChanges) {
       try {
         await saveMutation.mutateAsync({ ...pending });
+        // 「適用」のボタンが押せなくなるだけでは、保存できたかが分かりにくいため、知らせる
+        showSuccess(m.settings.applied);
         // 保存でグローバルホットキーを登録し直すため、登録できたかを読み直す
         void globalShortcutsQuery.refetch();
       } catch {
@@ -252,8 +236,26 @@
     }
   }
 
-  async function cancel() {
+  /** 未適用の変更を破棄して閉じるかを、確かめているか */
+  let isConfirmingDiscard = $state(false);
+
+  async function closeWindow() {
     await getCurrentWebviewWindow().close();
+  }
+
+  /**
+   * 設定ウィンドウを閉じる（「キャンセル」「閉じる」）
+   *
+   * 音楽フォルダの置き換え・保存の間は閉じない（閉じると、結果の知らせを出すウィンドウがなくなる）。
+   * 未適用の変更がある時は、破棄するかを確かめてから閉じる。
+   */
+  function cancel() {
+    if (isApplying) return;
+    if (hasChanges) {
+      isConfirmingDiscard = true;
+      return;
+    }
+    void closeWindow();
   }
 </script>
 
@@ -325,16 +327,7 @@
               </svg>
             {:else if section === 'ai'}
               <!-- AIシャッフルのボタンと同じ、きらめきの形 -->
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                class="nav-icon"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path
-                  d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9L10 3zm8 10l.95 2.05L21 16l-2.05.95L18 19l-.95-2.05L15 16l2.05-.95L18 13zM18 2l.7 1.3L20 4l-1.3.7L18 6l-.7-1.3L16 4l1.3-.7L18 2z"
-                />
-              </svg>
+              <Icon name="sparkles" class="nav-icon" />
             {:else}
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -489,7 +482,7 @@
                     checked={!pending.hiddenSidebarItems.includes(item)}
                     onchange={(e) => setSidebarItemShown(item, e.currentTarget.checked)}
                   />
-                  {m.sidebar[item]}
+                  {libraryScreen(item).label()}
                 </label>
               {/each}
             </div>
@@ -568,6 +561,12 @@
                       {m.settings.globalShortcutClear}
                     </button>
                   {/if}
+                  <!-- 修飾キーが1つだけの組み合わせ（ほかのアプリの操作を奪う。断らずに、知らせる） -->
+                  {#if shortcut !== null && isRiskyShortcut(shortcut) && recordingAction !== info.action}
+                    <span class="shortcut-warning" role="status">
+                      {m.settings.globalShortcutRisky}
+                    </span>
+                  {/if}
                   <!-- 保存した設定がオンなのに登録されていない組み合わせ（ほかのアプリが使っている） -->
                   {#if isGlobalShortcutsSaved && pending.globalShortcuts && shortcut !== null && shortcut === savedShortcut(info.action) && !info.registered}
                     <span class="shortcut-warning" role="status">
@@ -579,6 +578,9 @@
             </ul>
             {#if shortcutError}
               <p class="shortcut-warning mt-2" role="alert">{shortcutError}</p>
+            {/if}
+            {#if hasRiskyShortcut}
+              <p class="setting-description">{m.settings.globalShortcutRiskyHint}</p>
             {/if}
           </div>
         </section>
@@ -663,7 +665,7 @@
 
     <!-- フッター -->
     <footer class="settings-footer">
-      <button class="btn-secondary" onclick={cancel}>
+      <button class="btn-secondary" onclick={cancel} disabled={isApplying}>
         {hasChanges ? m.common.cancel : m.common.close}
       </button>
       <button
@@ -676,6 +678,10 @@
     </footer>
   </div>
 </div>
+
+{#if isConfirmingDiscard}
+  <DiscardConfirm fullscreen onDiscard={closeWindow} onKeep={() => (isConfirmingDiscard = false)} />
+{/if}
 
 <style>
   @reference "../../app.css";
@@ -776,11 +782,11 @@
   }
 
   .setting-label {
-    @apply block text-sm font-medium text-text-primary mb-2;
+    @apply mb-2;
   }
 
   .setting-description {
-    @apply text-xs text-text-muted mt-1 m-0;
+    @apply mt-1;
   }
 
   /* 見出しの下の、まとまり全体についての説明 */

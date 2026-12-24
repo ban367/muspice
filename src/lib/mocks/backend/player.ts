@@ -1,0 +1,88 @@
+/**
+ * ブラウザモック用のバックエンド: 再生状態の保存
+ *
+ * Rustの`commands/player.rs`のコマンドと、その中で使う関数。
+ */
+import type { Track } from '#lib/types/models.js';
+import { validateTrackId } from './shared.js';
+import type { MockState } from './state.js';
+import type { MockCommandHandlers } from './types.js';
+
+/** 再生状態を保存するキー（`storage`を渡した場合） */
+export const PLAYBACK_STATE_KEY = 'muspice-mock:playback-state';
+
+/** 保存してある再生キューを空にする（Rustの`PlaybackStateStore::clear_queue`。音量などは残す） */
+export function clearSavedQueue(s: MockState): void {
+  s.playbackState = {
+    ...s.playbackState,
+    currentIndex: null,
+    trackIds: [],
+    originalTrackIds: null
+  };
+  s.options.storage?.setItem(PLAYBACK_STATE_KEY, JSON.stringify(s.playbackState));
+}
+
+/** `commands/player.rs`のコマンド */
+export function playerHandlers(
+  s: MockState
+): Pick<MockCommandHandlers, 'savePlaybackState' | 'getPlaybackState'> {
+  return {
+    savePlaybackState: (cursor, queue) => {
+      if (queue) {
+        [...queue.trackIds, ...(queue.originalTrackIds ?? [])].forEach(validateTrackId);
+      }
+      const trackIds = queue?.trackIds ?? s.playbackState.trackIds;
+      const volume = cursor.volume;
+      s.playbackState = {
+        volume: volume !== null && Number.isFinite(volume) ? Math.max(0, Math.min(volume, 1)) : 1,
+        shuffle: cursor.shuffle,
+        aiShuffle: cursor.aiShuffle,
+        repeat: cursor.repeat,
+        // キューの外を指す位置は「何も再生していない」にする
+        currentIndex:
+          cursor.currentIndex !== null && cursor.currentIndex < trackIds.length
+            ? cursor.currentIndex
+            : null,
+        trackIds,
+        originalTrackIds: queue ? queue.originalTrackIds : s.playbackState.originalTrackIds
+      };
+      s.options.storage?.setItem(PLAYBACK_STATE_KEY, JSON.stringify(s.playbackState));
+      return null;
+    },
+    getPlaybackState: () => {
+      // 再生できる曲（ライブラリにあり、ファイルが見つかる曲）だけを残す
+      const playable = new Map(
+        s.tracks.filter((track) => !track.isMissing).map((track) => [track.id, track])
+      );
+      const queue: Track[] = [];
+      let currentIndex: number | null = null;
+      s.playbackState.trackIds.forEach((id, index) => {
+        const track = playable.get(id);
+        if (!track) return;
+        // 再生していた曲（なくなっていれば、その次に残っている曲）の、除いた後の位置
+        if (
+          currentIndex === null &&
+          s.playbackState.currentIndex !== null &&
+          index >= s.playbackState.currentIndex
+        ) {
+          currentIndex = queue.length;
+        }
+        queue.push(track);
+      });
+      // 再生していた曲と、その後ろの曲がすべてなくなっていた: 前に残っている最後の曲を指す
+      if (currentIndex === null && s.playbackState.currentIndex !== null && queue.length > 0) {
+        currentIndex = queue.length - 1;
+      }
+      return {
+        volume: s.playbackState.volume,
+        shuffle: s.playbackState.shuffle,
+        aiShuffle: s.playbackState.aiShuffle ?? false,
+        repeat: s.playbackState.repeat,
+        queue,
+        originalTrackIds:
+          s.playbackState.originalTrackIds?.filter((id) => playable.has(id)) ?? null,
+        currentIndex
+      };
+    }
+  };
+}

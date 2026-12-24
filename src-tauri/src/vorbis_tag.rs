@@ -127,7 +127,7 @@ mod tests {
 
     /// FLAC・Ogg Vorbis・Opus・Oggの中のFLACのファイル（再生エンジンのテスト用のファイルの写し）
     fn test_files(dir: &Path) -> Vec<(PathBuf, FileType)> {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+        let fixtures = crate::test_support::playback_fixtures_dir();
         [
             ("flac.flac", FileType::Flac),
             ("vorbis.ogg", FileType::Vorbis),

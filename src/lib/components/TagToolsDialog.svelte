@@ -154,6 +154,7 @@
   {onClose}
   title={m.tagTools.title(targets.length)}
   dismissible={!isApplying}
+  guardInput
   class="max-w-3xl"
 >
   <Tabs bind:value={activeTool} tabs={toolItems} disabled={isApplying}>
@@ -398,10 +399,6 @@
 
   .check {
     @apply flex items-center gap-2 text-sm text-text-secondary cursor-pointer whitespace-nowrap;
-  }
-
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
   }
 
   .preview {

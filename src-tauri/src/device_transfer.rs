@@ -12,7 +12,11 @@
 //! - 変換してコピーする曲（ADR-118）は、デバイスの同じフォルダの一時的な名前に変換してから置き換える
 //!   （`transcode::convert_file`。タグ・アルバムアートも写す）
 //! - ファイル単位の失敗は記録して続ける。デバイスが外れた場合は中止する
-//! - 管理ファイルは途中でも保存する（中止・取り外しの後、次の同期で続きから差分になる）
+//! - 管理ファイルは途中でも保存する（中止・取り外しの後、次の同期で続きから差分になる）。変換した曲は
+//!   1曲ごとに保存する（記録のない変換済みの曲は、次の同期で引き継げず、別の名前でもう一度変換する）
+//! - コピーしたファイルは、置き換える前にディスクへ書き出す（取り出さずに外した時に、記録だけがあって
+//!   中身の欠けた曲を残さない。ADR-149）
+//! - 前の同期が異常終了して残った、変換の途中のファイルは、次の同期の始めに消す
 
 use crate::device_manifest::{
     Manifest, ManifestExtra, ManifestFile, ManifestPlaylist, create_temp_file,
@@ -34,8 +38,19 @@ const TEMP_SUFFIX: &str = ".part";
 /// コピーの読み書きの単位
 const COPY_BUFFER_SIZE: usize = 1024 * 1024;
 
-/// 管理ファイルを保存する間隔（コピーしたファイル数）
+/// 管理ファイルを保存する間隔（コピーしたファイル数。変換した曲は、1曲ごとに保存する）
 const MANIFEST_SAVE_INTERVAL: u32 = 50;
+
+/// 変換の途中のファイルの名前（`.{UUID}.converting.m4a`）の、UUIDの後ろ
+const CONVERTING_SUFFIX: &str = ".converting.";
+
+/// Macの一時フォルダに置く、デコードした音声のフォルダ
+const DECODE_TEMP_DIR: &str = "muspice-device-sync";
+
+/// Macの一時フォルダに残った、デコードした音声を消すまでの時間（最後に書かれてから）
+///
+/// 1曲の変換は、これより短い。ほかで実行中の変換（別のMuspice・並行するテスト）のファイルを消さない。
+const STALE_DECODE_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// 1つのファイルのコピー中に、進捗を通知する間隔
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
@@ -139,20 +154,19 @@ impl Device<'_> {
         if self.root.is_dir() {
             Ok(())
         } else {
-            Err(AppError::Io(
-                "デバイスが見つからなくなったため、同期を中止しました".to_string(),
+            Err(AppError::Unavailable(
+                crate::error::reason::DEVICE_LOST_DURING_SYNC.to_string(),
             ))
         }
     }
 
     /// 空になったフォルダを、デバイスのフォルダの手前まで削除する
+    ///
+    /// OSが作る表示用のファイル（`.DS_Store`など）だけが残るフォルダも、空として消す（ファイルの
+    /// 整理と同じ決まり。Finderで開いたことのあるフォルダが、曲をすべて消した後も残らない）。
     fn remove_empty_parents(&self, file: &Path) {
-        let mut dir = file.parent();
-        while let Some(current) = dir {
-            if current == self.root || fs::remove_dir(current).is_err() {
-                break;
-            }
-            dir = current.parent();
+        if let Some(dir) = file.parent() {
+            crate::file_organize::remove_empty_folders(dir, self.root);
         }
     }
 }
@@ -170,6 +184,10 @@ fn temp_path(path: &Path) -> PathBuf {
 /// （`create_temp_file`）。置き換え（`rename`）も、置き換え先がリンクならリンク自体を
 /// 置き換える。`write`がfalseを返した（中止された）場合と失敗した場合は、一時ファイルを
 /// 消す。置き換えたらtrueを返す。
+///
+/// 置き換える前に、ディスクへ書き出す（`sync_all`）。管理ファイルはディスクへ書き出してから置き換える
+/// ため、曲を書き出さないと、取り出さずに外した時に、記録はあるのに中身の欠けた曲が残りうる
+/// （大きさが同じだと、次の同期でも気づけない）。
 fn write_atomically(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<bool>,
@@ -179,6 +197,7 @@ fn write_atomically(
         let completed = write(&mut file)?;
         if completed {
             file.flush()?;
+            file.sync_all()?;
         }
         Ok(completed)
     });
@@ -279,6 +298,12 @@ pub fn execute_plan(
 
     let mut outcome = TransferOutcome::default();
     let is_cancelled = || cancel.load(Ordering::SeqCst);
+
+    // 前の同期が異常終了して残った、変換の途中のファイルを消す
+    if plan.to_copy.iter().any(|op| op.transcode.is_some()) {
+        remove_stale_conversions(&device, plan);
+        remove_stale_decodes(&decode_temp_dir(), STALE_DECODE_AGE);
+    }
 
     // 1. 削除
     for entry in &plan.to_delete {
@@ -448,7 +473,10 @@ fn copy_files(
         }
         bytes_done += op.device_size;
 
-        if unsaved >= MANIFEST_SAVE_INTERVAL {
+        // 変換した曲は、1曲ごとに保存する。変換しない曲は、記録がなくても、次の同期で「同じ場所に
+        // 同じサイズのファイルがある」ことから引き継げるが、変換した曲は引き継げない（変換後の
+        // サイズが分からない）。記録の前に止まると、別の名前でもう一度変換し、前のファイルが残る
+        if unsaved >= MANIFEST_SAVE_INTERVAL || (unsaved > 0 && op.transcode.is_some()) {
             unsaved = 0;
             if let Err(e) = device.save() {
                 device.ensure_connected()?;
@@ -597,6 +625,75 @@ fn copy_track(
     }))
 }
 
+/// デコードした音声を置く、Macの一時フォルダ
+fn decode_temp_dir() -> PathBuf {
+    std::env::temp_dir().join(DECODE_TEMP_DIR)
+}
+
+/// ファイル名が、変換の途中のファイルの名前（`.{UUID}.converting.m4a`）か
+fn is_conversion_temp(name: &str) -> bool {
+    let extension = format!("{}{}", CONVERTING_SUFFIX, Transcode::EXTENSION);
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(extension.as_str()))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+/// 前の同期が異常終了して残った、変換の途中のファイルを、デバイスから消す
+///
+/// 見るのは、この同期で変換した曲を置くフォルダだけ（止まった曲は、次の同期で同じフォルダへ
+/// もう一度変換する）。名前の形（`.{UUID}.converting.m4a`）が合うファイルだけを消す。
+fn remove_stale_conversions(device: &Device, plan: &SyncPlan) {
+    let dirs: std::collections::BTreeSet<PathBuf> = plan
+        .to_copy
+        .iter()
+        .filter(|op| op.transcode.is_some())
+        .filter_map(|op| device.resolve(&op.dest, false).ok())
+        .filter_map(|dest| dest.parent().map(Path::to_path_buf))
+        .collect();
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let is_stale = entry.file_name().to_str().is_some_and(is_conversion_temp)
+                && entry.file_type().is_ok_and(|kind| kind.is_file());
+            if is_stale && fs::remove_file(entry.path()).is_ok() {
+                log::info!(
+                    "Removed a leftover conversion file from the device: {}",
+                    entry.path().display()
+                );
+            }
+        }
+    }
+}
+
+/// 異常終了で残った、デコードした音声（`{UUID}.caf`。大きい）を、Macの一時フォルダから消す
+///
+/// 最後に書かれてから`min_age`より新しいファイルは、実行中の変換のものかもしれないため、消さない。
+fn remove_stale_decodes(temp_dir: &Path, min_age: Duration) {
+    let Ok(entries) = fs::read_dir(temp_dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let is_decode = path.extension().is_some_and(|extension| extension == "caf")
+            && path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| uuid::Uuid::parse_str(stem).is_ok());
+        let is_old = entry
+            .metadata()
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= min_age);
+        if is_decode && is_old && fs::remove_file(&path).is_ok() {
+            log::info!("Removed a leftover decoded file: {}", path.display());
+        }
+    }
+}
+
 /// 曲をAACに変換して、デバイスに書く（ADR-118）
 ///
 /// デバイスの同じフォルダの一時的な名前（`.`で始まり、拡張子は`.m4a`。タグを書くために拡張子を
@@ -610,11 +707,12 @@ fn transcode_file(
 ) -> io::Result<Option<i64>> {
     let parent = dest.parent().unwrap_or(dest);
     let partial = parent.join(format!(
-        ".{}.converting.{}",
+        ".{}{}{}",
         uuid::Uuid::new_v4(),
+        CONVERTING_SUFFIX,
         Transcode::EXTENSION
     ));
-    let temp_dir = std::env::temp_dir().join("muspice-device-sync");
+    let temp_dir = decode_temp_dir();
     let converted = crate::transcode::convert_file(
         source,
         &partial,
@@ -625,7 +723,11 @@ fn transcode_file(
     );
     match converted {
         Ok(true) => {
-            if let Err(e) = fs::rename(&partial, dest) {
+            // 置き換える前に、ディスクへ書き出す（`write_atomically`と同じ）
+            let replaced = fs::File::open(&partial)
+                .and_then(|file| file.sync_all())
+                .and_then(|()| fs::rename(&partial, dest));
+            if let Err(e) = replaced {
                 fs::remove_file(&partial).ok();
                 return Err(e);
             }
@@ -638,7 +740,7 @@ fn transcode_file(
         // 普通のコピーと同じく、コピーを打ち切る
         Err(_) if is_nearly_full(parent) => Err(io::Error::new(
             io::ErrorKind::StorageFull,
-            "デバイスの空き容量が足りません",
+            crate::error::reason::DEVICE_STORAGE_FULL,
         )),
         Err(e) => Err(io::Error::other(format!("変換できませんでした（{}）", e))),
     }
@@ -719,9 +821,9 @@ fn write_playlists(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::device_manifest::{MANIFEST_DIR, read_manifest};
     use crate::device_sync::{PlaylistEntry, PlaylistOp, RenameOp};
+    use crate::test_support::TempDir;
 
     /// 元のファイルを置くフォルダと、デバイスのフォルダ
     struct Fixture {
@@ -1388,11 +1490,7 @@ mod tests {
         }
         let fixture = Fixture::new();
         let source = fixture.library.join("t1.flac");
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback/flac.flac"),
-            &source,
-        )
-        .unwrap();
+        fs::copy(crate::test_support::playback_fixture("flac.flac"), &source).unwrap();
         let source_size = fs::metadata(&source).unwrap().len() as i64;
         let transcode = Transcode { bitrate_kbps: 128 };
         let plan = SyncPlan {
@@ -1439,5 +1537,164 @@ mod tests {
             Some(fs::metadata(&dest).unwrap().len() as i64)
         );
         assert_eq!(entry.transcode.as_deref(), Some("aac-128"));
+    }
+
+    /// OSが作る表示用のファイルだけが残るフォルダは、空のフォルダとして消す（Finderで開いたことの
+    /// あるフォルダ）。利用者のファイルが残るフォルダは消さない
+    #[test]
+    fn test_folders_left_with_only_os_files_are_removed() {
+        let fixture = Fixture::new();
+        let gone = fixture.device_file("t1", "Artist/Album/01 Gone.mp3", "gone");
+        let other = fixture.device_file("t2", "Other/Album/01 Removed.mp3", "removed");
+        fs::write(fixture.root.join("Artist/Album/.DS_Store"), "finder").unwrap();
+        fs::write(fixture.root.join("Artist/.DS_Store"), "finder").unwrap();
+        fs::write(fixture.root.join("Other/Album/.DS_Store"), "finder").unwrap();
+        fs::write(fixture.root.join("Other/Album/notes.txt"), "mine").unwrap();
+        fs::write(fixture.root.join(".DS_Store"), "finder").unwrap();
+        let plan = SyncPlan {
+            to_delete: vec![gone.clone(), other.clone()],
+            ..SyncPlan::default()
+        };
+
+        let outcome = fixture.execute(fixture.manifest(vec![gone, other]), &plan);
+
+        assert_eq!(outcome.deleted_count, 2);
+        assert!(!fixture.root.join("Artist").exists());
+        assert_eq!(
+            fixture.read("Other/Album/notes.txt").as_deref(),
+            Some("mine")
+        );
+        assert!(fixture.root.join("Other/Album/.DS_Store").exists());
+        // デバイスのフォルダ自体は、消さない（中のファイルも触らない）
+        assert!(fixture.root.join(".DS_Store").exists());
+    }
+
+    #[test]
+    fn test_is_conversion_temp_matches_only_our_names() {
+        let id = uuid::Uuid::new_v4();
+        assert!(is_conversion_temp(&format!(".{id}.converting.m4a")));
+        assert!(!is_conversion_temp(&format!("{id}.converting.m4a")));
+        assert!(!is_conversion_temp(&format!(".{id}.converting.mp3")));
+        assert!(!is_conversion_temp(".song.converting.m4a"));
+        assert!(!is_conversion_temp("01 One.m4a"));
+    }
+
+    /// 前の同期が異常終了して残った変換の途中のファイルは、変換した曲を置くフォルダから消す
+    #[test]
+    fn test_removes_leftover_conversion_files_from_the_folders_it_converts_into() {
+        let fixture = Fixture::new();
+        let leftover = format!(".{}.converting.m4a", uuid::Uuid::new_v4());
+        let album = fixture.root.join("Artist/Album");
+        let untouched = fixture.root.join("Other/Album");
+        for dir in [&album, &untouched] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(&leftover), "half").unwrap();
+        }
+        // 利用者のファイル（名前の形が違う）と、同じ名前のフォルダ
+        fs::write(album.join(".mine.converting.m4a"), "mine").unwrap();
+        let folder = format!(".{}.converting.m4a", uuid::Uuid::new_v4());
+        fs::create_dir_all(album.join(&folder)).unwrap();
+        let transcoded = |dest: &str| CopyOp {
+            transcode: Some(Transcode { bitrate_kbps: 128 }),
+            ..fixture.copy_op("t1", dest, "source")
+        };
+        let plan = SyncPlan {
+            // まだないフォルダへ変換する曲があっても、失敗しない
+            to_copy: vec![
+                transcoded("Artist/Album/01 One.m4a"),
+                transcoded("New/Album/01 Two.m4a"),
+            ],
+            ..SyncPlan::default()
+        };
+        let device = Device {
+            root: &fixture.root,
+            canonical_root: fixture.root.canonicalize().unwrap(),
+            device_id: "device-1".to_string(),
+            version: 1,
+            files: BTreeMap::new(),
+            playlists: BTreeMap::new(),
+            extras: BTreeMap::new(),
+        };
+
+        remove_stale_conversions(&device, &plan);
+
+        assert!(!album.join(&leftover).exists());
+        assert!(album.join(".mine.converting.m4a").exists());
+        assert!(album.join(&folder).is_dir());
+        // 変換した曲を置かないフォルダは、見ない
+        assert!(untouched.join(&leftover).exists());
+    }
+
+    /// Macの一時フォルダに残ったデコード済みの音声は、古いものだけを消す
+    #[test]
+    fn test_removes_only_old_decoded_files() {
+        let dir = TempDir::new();
+        let decoded = dir.path().join(format!("{}.caf", uuid::Uuid::new_v4()));
+        let other = dir.path().join("notes.caf");
+        fs::write(&decoded, "pcm").unwrap();
+        fs::write(&other, "mine").unwrap();
+
+        // 書かれたばかりのファイルは、実行中の変換のものかもしれない
+        remove_stale_decodes(dir.path(), Duration::from_secs(3600));
+        assert!(decoded.exists());
+
+        remove_stale_decodes(dir.path(), Duration::ZERO);
+        assert!(!decoded.exists());
+        assert!(other.exists());
+        // フォルダがなくても、失敗しない
+        remove_stale_decodes(&dir.path().join("missing"), Duration::ZERO);
+    }
+
+    /// 変換した曲は、1曲ごとに管理ファイルへ記録する（次の曲の途中で止まっても、記録が残る。
+    /// 記録のない変換済みの曲は、次の同期で引き継げず、別の名前でもう一度変換する）
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn test_transcoded_tracks_are_recorded_one_by_one() {
+        if !crate::transcode::is_available() {
+            return;
+        }
+        let fixture = Fixture::new();
+        let transcoded = |track_id: &str, dest: &str| {
+            let source = fixture.library.join(format!("{track_id}.flac"));
+            fs::copy(crate::test_support::playback_fixture("flac.flac"), &source).unwrap();
+            CopyOp {
+                track_id: track_id.to_string(),
+                source: source.to_str().unwrap().to_string(),
+                dest: dest.to_string(),
+                size: fs::metadata(&source).unwrap().len() as i64,
+                modified_at: None,
+                transcode: Some(Transcode { bitrate_kbps: 128 }),
+                device_size: 1000,
+                replaces: None,
+            }
+        };
+        let plan = SyncPlan {
+            to_copy: vec![
+                transcoded("t1", "Artist/Album/01 One.m4a"),
+                transcoded("t2", "Artist/Album/02 Two.m4a"),
+            ],
+            ..SyncPlan::default()
+        };
+        // 2曲目を始める時点で、デバイスに保存されている記録
+        let mut recorded_before_second: Option<Vec<String>> = None;
+
+        let outcome = execute_plan(
+            &fixture.root,
+            fixture.manifest(vec![]),
+            &plan,
+            &AtomicBool::new(false),
+            &mut |progress| {
+                if progress.current == 1 && recorded_before_second.is_none() {
+                    recorded_before_second = Some(fixture.saved_paths());
+                }
+            },
+        )
+        .unwrap();
+
+        assert_eq!(outcome.copied_count, 2, "{:?}", outcome.errors);
+        assert_eq!(
+            recorded_before_second.as_deref(),
+            Some(&["Artist/Album/01 One.m4a".to_string()][..])
+        );
     }
 }

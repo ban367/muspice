@@ -15,17 +15,21 @@
     MenuSeparator,
     MenuSub,
     PlaylistSubmenu,
-    QueueMenuItems
+    QueueMenuItems,
+    Icon
   } from '#lib/components/ui/index.js';
   import { albumOf, artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
-  import { useSetFavoriteMutation, useShowInFolderMutation } from '#lib/queries/tracks.js';
-  import { useLocateTrackFileMutation } from '#lib/queries/libraryFolders.js';
-  import { useOpenTrackEditorMutation } from '#lib/queries/trackEditor.js';
-  import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
-  import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
-  import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
-  import { convertDialog } from '#lib/stores/convert.svelte.js';
+  import { useSetFavoriteMutation } from '#lib/queries/tracks.js';
+  import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
+  import {
+    canRewrite,
+    editTracks,
+    fileLocationAction,
+    fileLocationLabel,
+    openRewriteDialog,
+    runFileLocationAction
+  } from '#lib/utils/trackActions.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // Props
@@ -36,7 +40,8 @@
     tracks?: Track[];
     selectedTrackIds?: ReadonlySet<string>;
     onClose: () => void;
-    onDelete?: () => void;
+    /** 削除の画面を閉じた時（削除した時も、やめた時も）に呼ぶ（一覧が、選択を解除するのに使う） */
+    onDeleteClose?: () => void;
     /** 選択した曲を、この一覧（プレイリスト）から外す操作（指定した一覧だけに項目を出す） */
     onRemoveFromList?: () => void;
     /** 一覧から外す項目の表示名 */
@@ -50,18 +55,15 @@
     tracks = [],
     selectedTrackIds = EMPTY_ID_SET,
     onClose,
-    onDelete,
+    onDeleteClose,
     onRemoveFromList,
     removeFromListLabel
   }: Props = $props();
 
-  const showInFolderMutation = useShowInFolderMutation();
-  const locateTrackFileMutation = useLocateTrackFileMutation();
   // 形式の変換は、変換できる環境（macOS）でだけ項目を出す
   const convertFormatsQuery = useConvertFormatsQuery();
   const canConvert = $derived((convertFormatsQuery.data?.length ?? 0) > 0);
   const setFavoriteMutation = useSetFavoriteMutation();
-  const openTrackEditorMutation = useOpenTrackEditorMutation();
 
   // 選択されたトラックの数
   const selectedCount = $derived(selectedTrackIds.size > 0 ? selectedTrackIds.size : 1);
@@ -74,8 +76,11 @@
     return [track];
   });
 
-  // CUEシートの曲（アルバム1ファイルの中の曲）を含む時は、ファイルを書き換える操作を出さない（ADR-123）
-  const hasCueTrack = $derived(selectedTracks.some((selected) => selected.cue !== null));
+  // CUEシートの曲（アルバム1ファイルの中の曲）は、ファイルを書き換える操作に対応していない（ADR-123）。
+  // 混ざった選択では、CUEシートの曲を除いて実行し、除いた数を知らせる。すべてがCUEシートの曲の時だけ、
+  // 項目を無効にして、理由を出す
+  // （操作の中身は、メニューバー・パネルと同じ`#lib/utils/trackActions`）
+  const noRewritable = $derived(!canRewrite(selectedTracks));
 
   // 選択した曲がすべてお気に入りなら「外す」、そうでなければ「追加」（まだの曲をまとめて追加する）
   const allFavorite = $derived(selectedTracks.every((selected) => selected.isFavorite));
@@ -96,10 +101,7 @@
    */
   function handleEditMetadata() {
     // 1曲の編集では、一覧の並びも渡す（編集画面から前後の曲へ移れる。ADR-119）
-    openTrackEditorMutation.mutate({
-      trackIds: selectedTracks.map((selected) => selected.id),
-      sequence: tracks.map((listed) => listed.id)
-    });
+    void editTracks(selectedTracks, tracks);
     onClose();
   }
 
@@ -107,7 +109,7 @@
    * 選択した曲（一覧の順）の、タグの一括ツールを開く
    */
   function handleTagTools() {
-    tagToolsDialog.open(selectedTracks);
+    openRewriteDialog('tagTools', selectedTracks);
     onClose();
   }
 
@@ -115,7 +117,7 @@
    * 選択した曲（一覧の順）の、ファイルの整理の画面を開く
    */
   function handleFileOrganize() {
-    fileOrganizeDialog.open(selectedTracks);
+    openRewriteDialog('fileOrganize', selectedTracks);
     onClose();
   }
 
@@ -123,7 +125,7 @@
    * 選択した曲（一覧の順）の、形式の変換の画面を開く
    */
   function handleConvert() {
-    convertDialog.open(selectedTracks);
+    openRewriteDialog('convert', selectedTracks);
     onClose();
   }
 
@@ -131,7 +133,7 @@
    * 選択した曲の、音量の解析の画面を開く
    */
   function handleLoudnessScan() {
-    loudnessScanDialog.open(selectedTracks);
+    openRewriteDialog('loudnessScan', selectedTracks);
     onClose();
   }
 
@@ -152,28 +154,19 @@
   }
 
   /**
-   * ファイルの場所を開く（失敗はミューテーション内でトースト通知する）
+   * ファイルの場所を開く。見つからない曲は、ファイルを選ぶダイアログで場所を指定する（ADR-117。
+   * 失敗はトースト通知する）
    */
-  function handleShowInFolder() {
-    showInFolderMutation.mutate(track.id);
+  function handleFileLocation() {
+    void runFileLocationAction(track);
     onClose();
   }
 
   /**
-   * 見つからない曲のファイルの場所を、ファイルを選ぶダイアログで指定する（ADR-117。失敗はトースト通知する）
-   */
-  function handleLocateFile() {
-    locateTrackFileMutation.mutate(track.id);
-    onClose();
-  }
-
-  /**
-   * トラックを削除
+   * 選択した曲の、削除の画面を開く（`(app)/+layout.svelte`が表示する。どの一覧のメニューからも開ける）
    */
   function handleDelete() {
-    if (onDelete) {
-      onDelete();
-    }
+    deleteTrackDialog.open(selectedTracks, onDeleteClose);
     onClose();
   }
 </script>
@@ -207,20 +200,7 @@
 
   <MenuItem onSelect={handleToggleFavorite}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill={allFavorite ? 'currentColor' : 'none'}
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-        />
-      </svg>
+      <Icon name="heart" class="menu-icon" filled={allFavorite} />
     {/snippet}
     {allFavorite ? m.common.removeFromFavorites : m.common.addToFavorites}
   </MenuItem>
@@ -232,17 +212,7 @@
   {#if hasAlbum}
     <MenuItem onSelect={handleGoToAlbum}>
       {#snippet icon()}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          stroke-width="2"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="2.5" />
-        </svg>
+        <Icon name="album" class="menu-icon" />
       {/snippet}
       {m.contextMenu.goToAlbum}
     </MenuItem>
@@ -263,27 +233,17 @@
 
   <MenuSeparator />
 
-  <MenuItem onSelect={handleEditMetadata} disabled={hasCueTrack}>
+  {#if noRewritable}
+    <div class="menu-note">{m.contextMenu.cueTracksUnsupported}</div>
+  {/if}
+  <MenuItem onSelect={handleEditMetadata} disabled={noRewritable}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-        />
-      </svg>
+      <Icon name="edit" class="menu-icon" />
     {/snippet}
     {m.contextMenu.editMetadata}
   </MenuItem>
 
-  <MenuItem onSelect={handleTagTools} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleTagTools} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -303,7 +263,7 @@
     {m.contextMenu.tagTools}
   </MenuItem>
 
-  <MenuItem onSelect={handleFileOrganize} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleFileOrganize} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -324,7 +284,7 @@
   </MenuItem>
 
   {#if canConvert}
-    <MenuItem onSelect={handleConvert} disabled={hasCueTrack}>
+    <MenuItem onSelect={handleConvert} disabled={noRewritable}>
       {#snippet icon()}
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -345,7 +305,7 @@
     </MenuItem>
   {/if}
 
-  <MenuItem onSelect={handleLoudnessScan} disabled={hasCueTrack}>
+  <MenuItem onSelect={handleLoudnessScan} disabled={noRewritable}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -367,32 +327,14 @@
 
   <!-- 見つからない曲は、ファイルの場所を開く代わりに、場所を指定する（ADR-117） -->
   <!-- 見つからないCUEシートの曲は、1つのファイルに結び付けられない（フォルダから探す。ADR-123） -->
-  <MenuItem
-    onSelect={track.isMissing ? handleLocateFile : handleShowInFolder}
-    disabled={track.isMissing && track.cue !== null}
-  >
+  <MenuItem onSelect={handleFileLocation} disabled={fileLocationAction(track) === 'unavailable'}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
-        />
-      </svg>
+      <Icon name="folder" class="menu-icon" />
     {/snippet}
-    {track.isMissing ? m.contextMenu.locateFile : m.contextMenu.showInFolder}
+    {fileLocationLabel(track)}
   </MenuItem>
 
-  {#if onRemoveFromList || onDelete}
-    <MenuSeparator />
-  {/if}
+  <MenuSeparator />
 
   {#if onRemoveFromList}
     <MenuItem
@@ -402,44 +344,16 @@
       }}
     >
       {#snippet icon()}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M6 18L18 6M6 6l12 12"
-          />
-        </svg>
+        <Icon name="close" class="menu-icon" />
       {/snippet}
       {removeFromListLabel}
     </MenuItem>
   {/if}
 
-  {#if onDelete}
-    <MenuItem onSelect={handleDelete} danger>
-      {#snippet icon()}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-icon"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-          />
-        </svg>
-      {/snippet}
-      {m.contextMenu.deleteEllipsis}
-    </MenuItem>
-  {/if}
+  <MenuItem onSelect={handleDelete} danger>
+    {#snippet icon()}
+      <Icon name="trash" class="menu-icon" />
+    {/snippet}
+    {m.contextMenu.deleteEllipsis}
+  </MenuItem>
 </BaseContextMenu>

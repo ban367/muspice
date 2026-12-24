@@ -16,7 +16,6 @@
     useSaveSmartPlaylistAsPlaylistMutation,
     useSmartPlaylistsQuery
   } from '#lib/queries/smartPlaylists.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     PLAYLIST_SORTS,
     isPlaylistSort,
@@ -30,10 +29,10 @@
     BaseContextMenu,
     MenuHeading,
     MenuRadioGroup,
-    MenuRadioItem
+    MenuRadioItem,
+    Icon
   } from '#lib/components/ui/index.js';
   import SmartPlaylistContextMenu from './SmartPlaylistContextMenu.svelte';
-  import PlaylistExportDialog from './PlaylistExportDialog.svelte';
   import PlaylistIcon from './PlaylistIcon.svelte';
   import MarqueeText from './MarqueeText.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -56,7 +55,6 @@
   let itemMenu = $state<{ x: number; y: number; smartPlaylist: SmartPlaylist } | null>(null);
   let sectionMenu = $state<{ x: number; y: number } | null>(null);
   // M3U8へ書き出すオートプレイリスト（書き方を選ぶダイアログを表示する）
-  let exporting = $state.raw<PlaylistExportTarget | null>(null);
 
   function openItemMenu(event: MouseEvent, smartPlaylist: SmartPlaylist) {
     event.preventDefault();
@@ -121,20 +119,7 @@
         aria-label={m.sidebar.newSmartPlaylistTitle}
         onclick={() => smartPlaylistDialog.openNew()}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 4v16m8-8H4"
-          />
-        </svg>
+        <Icon name="plus" class="w-4 h-4" />
       </button>
       <button
         class="btn-icon w-6 h-6 p-0"
@@ -143,20 +128,7 @@
         aria-haspopup="menu"
         onclick={openSectionMenu}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"
-          />
-        </svg>
+        <Icon name="moreHorizontal" class="w-4 h-4" />
       </button>
     </div>
   </div>
@@ -201,7 +173,6 @@
     y={itemMenu.y}
     smartPlaylist={itemMenu.smartPlaylist}
     onClose={() => (itemMenu = null)}
-    onExport={(target) => (exporting = target)}
     onSaveAsPlaylist={(smartPlaylistId, name) =>
       saveAsPlaylistMutation.mutate({ smartPlaylistId, name })}
   />
@@ -223,8 +194,6 @@
     </MenuRadioGroup>
   </BaseContextMenu>
 {/if}
-
-<PlaylistExportDialog playlist={exporting} onClose={() => (exporting = null)} />
 
 <style>
   @reference "../../app.css";

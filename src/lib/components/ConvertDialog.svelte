@@ -11,6 +11,8 @@
   「変換する」を押すまで、ファイルは作らない。変換はバックグラウンドで進み、閉じても続く。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
+  import { progressPercent } from '#lib/utils/progress.js';
   import { onDestroy } from 'svelte';
   import { AAC_BITRATES_KBPS } from '#lib/bindings.js';
   import type {
@@ -142,8 +144,8 @@
   }
 
   const percent = $derived(
-    conversion.progress && conversion.progress.total > 0
-      ? Math.round((conversion.progress.current / conversion.progress.total) * 100)
+    conversion.progress
+      ? progressPercent(conversion.progress.current, conversion.progress.total)
       : 0
   );
 </script>
@@ -323,16 +325,7 @@
 
   {#if isRunning}
     <div class="progress" role="status">
-      <div
-        class="bar"
-        role="progressbar"
-        aria-label={m.convert.converting}
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent}
-      >
-        <div class="bar-fill" style="width: {percent}%"></div>
-      </div>
+      <ProgressBar {percent} label={m.convert.converting} />
       <p class="hint mt-2">
         {#if conversion.isCancelling}
           {m.convert.cancelling}
@@ -396,10 +389,6 @@
     @apply flex items-center gap-2 text-sm text-text-secondary cursor-pointer;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .warning {
     @apply mt-3 mb-0 text-sm text-warning;
   }
@@ -454,14 +443,6 @@
 
   .progress {
     @apply mt-4;
-  }
-
-  .bar {
-    @apply h-1.5 rounded-full bg-surface-active overflow-hidden;
-  }
-
-  .bar-fill {
-    @apply h-full bg-primary transition-all duration-200;
   }
 
   .error-list {

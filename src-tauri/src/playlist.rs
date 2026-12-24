@@ -98,49 +98,38 @@ pub fn get_playlist_name(conn: &Connection, playlist_id: &str) -> AppResult<Stri
 /// 曲を入れた状態で、プレイリストを作る（M3Uの読み込み用）
 ///
 /// 同じ名前のプレイリストがある場合は、番号を付けた名前にする（`m3u::unique_playlist_name`）。
-/// 1つのトランザクションで行い、見つからない曲がある場合（`NotFound`）・途中で失敗した場合は
-/// 何も作らない。`track_ids`には、同じトラックを2回含めない。
-pub fn create_playlist_with_tracks(
-    conn: &mut Connection,
-    name: &str,
-    track_ids: &[String],
-) -> AppResult<Playlist> {
-    let database = db_error("プレイリストの作成");
-    let tx = conn.transaction().map_err(database)?;
-    let playlist = insert_playlist_with_tracks(&tx, name, track_ids)?;
-    tx.commit().map_err(database)?;
-    Ok(playlist)
-}
-
-/// `create_playlist_with_tracks`の本体（呼び出し側のトランザクションの中で行う）
+/// ひとまとまりで行い（`db::atomically`）、見つからない曲がある場合（`NotFound`）・途中で失敗した
+/// 場合は何も作らない。`track_ids`には、同じトラックを2回含めない。
 ///
-/// ライブラリのXMLの取り込みは、曲の値と、すべてのプレイリストを1つのトランザクションで書く
-/// （途中で失敗した場合に、作ったプレイリストだけが残らないようにする）。
-pub fn insert_playlist_with_tracks(
+/// トランザクションの中からも呼べる（ライブラリのXMLの取り込みは、曲の値と、すべてのプレイリストを
+/// 1つのトランザクションで書く。途中で失敗した場合に、作ったプレイリストだけが残らないようにする）。
+pub fn create_playlist_with_tracks(
     conn: &Connection,
     name: &str,
     track_ids: &[String],
 ) -> AppResult<Playlist> {
     let database = db_error("プレイリストの作成");
-    ensure_tracks_exist(conn, track_ids)?;
+    crate::db::atomically(conn, database, |conn| {
+        ensure_tracks_exist(conn, track_ids)?;
 
-    let existing: Vec<String> = conn
-        .prepare("SELECT name FROM playlists")
-        .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
-        .map_err(database)?;
-    let name = crate::m3u::unique_playlist_name(name, &existing);
+        let existing: Vec<String> = conn
+            .prepare("SELECT name FROM playlists")
+            .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+            .map_err(database)?;
+        let name = crate::m3u::unique_playlist_name(name, &existing);
 
-    let mut playlist = create_playlist(conn, &name)?;
-    insert_playlist_tracks(conn, &mut playlist, track_ids).map_err(database)?;
-    Ok(playlist)
+        let mut playlist = create_playlist(conn, &name)?;
+        insert_playlist_tracks(conn, &mut playlist, track_ids).map_err(database)?;
+        Ok(playlist)
+    })
 }
 
 /// 渡した曲を入れた状態で、プレイリストを作る（再生キューの保存用）
 ///
 /// 名前はそのまま使う。同じ曲は、最初の1回だけを入れる（プレイリストには、同じ曲を2回入れない）。
-/// 1つのトランザクションで行い、見つからない曲がある場合は何も作らない（`NotFound`）。
+/// ひとまとまりで行い、見つからない曲がある場合は何も作らない（`NotFound`）。
 pub fn create_playlist_from_tracks(
-    conn: &mut Connection,
+    conn: &Connection,
     name: &str,
     track_ids: &[String],
 ) -> AppResult<Playlist> {
@@ -153,12 +142,12 @@ pub fn create_playlist_from_tracks(
 
     let database = db_error("プレイリストの作成");
     ensure_tracks_exist(conn, &unique)?;
-    let tx = conn.transaction().map_err(database)?;
-    let mut playlist = create_playlist(&tx, name)?;
-    insert_playlist_tracks(&tx, &mut playlist, &unique).map_err(database)?;
+    crate::db::atomically(conn, database, |tx| {
+        let mut playlist = create_playlist(tx, name)?;
+        insert_playlist_tracks(tx, &mut playlist, &unique).map_err(database)?;
 
-    tx.commit().map_err(database)?;
-    Ok(playlist)
+        Ok(playlist)
+    })
 }
 
 /// 作ったばかりのプレイリストに、曲を渡した順に入れる（`track_ids`には、同じトラックを2回含めない）
@@ -290,48 +279,49 @@ pub fn add_tracks_to_playlist(
     track_ids: &[String],
 ) -> AppResult<usize> {
     let database = db_error("トラックの追加");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
 
-    let mut next_position: i32 = tx
+        let mut next_position: i32 = tx
         .query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?1",
             [playlist_id],
             |row| row.get(0),
         )
         .map_err(database)?;
-    let now = crate::datetime::now_rfc3339();
+        let now = crate::datetime::now_rfc3339();
 
-    let mut added = 0;
-    {
-        // すでに入っている曲は、主キー（プレイリストと曲）が同じため入らない
-        let mut insert = tx
+        let mut added = 0;
+        {
+            // すでに入っている曲は、主キー（プレイリストと曲）が同じため入らない
+            let mut insert = tx
             .prepare(
                 "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at)
                  VALUES (?1, ?2, ?3, ?4)",
             )
             .map_err(database)?;
-        for track_id in track_ids {
-            ensure_exists(&tx, "tracks", track_id, TRACK_NOT_FOUND)?;
-            let inserted = insert
-                .execute(rusqlite::params![playlist_id, track_id, next_position, now])
-                .map_err(database)?;
-            if inserted > 0 {
-                next_position += 1;
-                added += 1;
+            for track_id in track_ids {
+                ensure_exists(tx, "tracks", track_id, TRACK_NOT_FOUND)?;
+                let inserted = insert
+                    .execute(rusqlite::params![playlist_id, track_id, next_position, now])
+                    .map_err(database)?;
+                if inserted > 0 {
+                    next_position += 1;
+                    added += 1;
+                }
             }
         }
-    }
 
-    if added > 0 {
-        tx.execute(
-            "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
-            rusqlite::params![now, playlist_id],
-        )
-        .map_err(database)?;
-    }
-    tx.commit().map_err(database)?;
-    Ok(added)
+        if added > 0 {
+            tx.execute(
+                "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
+                rusqlite::params![now, playlist_id],
+            )
+            .map_err(database)?;
+        }
+
+        Ok(added)
+    })
 }
 
 /// プレイリストから複数のトラックを外す
@@ -344,33 +334,110 @@ pub fn remove_tracks_from_playlist(
     track_ids: &[String],
 ) -> AppResult<usize> {
     let database = db_error("トラックの削除");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
 
-    let mut removed = 0;
-    {
-        let mut delete = tx
-            .prepare("DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2")
-            .map_err(database)?;
-        for track_id in track_ids {
-            removed += delete
-                .execute(rusqlite::params![playlist_id, track_id])
+        let mut removed = 0;
+        {
+            let mut delete = tx
+                .prepare("DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2")
                 .map_err(database)?;
+            for track_id in track_ids {
+                removed += delete
+                    .execute(rusqlite::params![playlist_id, track_id])
+                    .map_err(database)?;
+            }
         }
-    }
 
-    if removed > 0 {
-        // position値を再計算して連番にする
-        renumber_positions(&tx, playlist_id).map_err(database)?;
-        tx.execute(
-            "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
-            rusqlite::params![crate::datetime::now_rfc3339(), playlist_id],
-        )
-        .map_err(database)?;
-    }
+        if removed > 0 {
+            // position値を再計算して連番にする
+            renumber_positions(tx, playlist_id).map_err(database)?;
+            tx.execute(
+                "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
+                rusqlite::params![crate::datetime::now_rfc3339(), playlist_id],
+            )
+            .map_err(database)?;
+        }
 
-    tx.commit().map_err(database)?;
-    Ok(removed)
+        Ok(removed)
+    })
+}
+
+/// 外した曲を、プレイリストの元の位置へ戻す（「元に戻す」。ADR-145）
+///
+/// `entries`は、外す前の位置と追加日時。位置の小さい順に、その位置へ入れる（後ろの曲は1つずつ
+/// ずれ、プレイリストの長さより後ろの位置は末尾になる）。外した後にプレイリストが変わって
+/// いなければ、元の並びに戻る。変わっていた時は、今の並びの、元の位置に近い所へ入る。
+///
+/// すでに入っている曲（同じ曲を2回渡した場合の2回目を含む）と、ライブラリにもうない曲は飛ばす。
+/// 1つのトランザクションで行い、戻した曲数を返す。プレイリストがなければ`NotFound`。
+pub fn restore_playlist_tracks(
+    conn: &Connection,
+    playlist_id: &str,
+    entries: &[PlaylistTrack],
+) -> AppResult<usize> {
+    let database = db_error("トラックの復元");
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+
+        let mut order = playlist_track_order(tx, playlist_id).map_err(database)?;
+        let mut present: HashSet<String> = order.iter().cloned().collect();
+        let mut sorted: Vec<&PlaylistTrack> = entries.iter().collect();
+        sorted.sort_by_key(|entry| entry.position);
+
+        let mut restored = 0;
+        {
+            let mut track_exists = tx
+                .prepare("SELECT 1 FROM tracks WHERE id = ?1")
+                .map_err(database)?;
+            // 位置は、後でまとめて振り直す（ここでは、入れる場所の位置を仮に入れる）
+            let mut insert = tx
+                .prepare(
+                    "INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                )
+                .map_err(database)?;
+            for entry in sorted {
+                if present.contains(&entry.track_id)
+                    || !track_exists.exists([&entry.track_id]).map_err(database)?
+                {
+                    continue;
+                }
+                let index = usize::try_from(entry.position)
+                    .unwrap_or(0)
+                    .min(order.len());
+                insert
+                    .execute(rusqlite::params![
+                        playlist_id,
+                        entry.track_id,
+                        index as i32,
+                        entry.added_at
+                    ])
+                    .map_err(database)?;
+                order.insert(index, entry.track_id.clone());
+                present.insert(entry.track_id.clone());
+                restored += 1;
+            }
+        }
+
+        if restored > 0 {
+            write_positions(tx, playlist_id, &order).map_err(database)?;
+            tx.execute(
+                "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
+                rusqlite::params![crate::datetime::now_rfc3339(), playlist_id],
+            )
+            .map_err(database)?;
+        }
+
+        Ok(restored)
+    })
+}
+
+/// プレイリストの曲のIDを、並び順で返す
+fn playlist_track_order(conn: &Connection, playlist_id: &str) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position")?
+        .query_map([playlist_id], |row| row.get(0))?
+        .collect()
 }
 
 /// プレイリストの曲の位置を、今の順のまま0からの連番に振り直す（曲を外した後。1つの文で行う）
@@ -466,18 +533,19 @@ pub fn rename_playlist_folder(conn: &Connection, folder_id: &str, name: &str) ->
 /// プレイリストのフォルダを削除（中のプレイリストは消さず、フォルダの外へ出す）
 pub fn delete_playlist_folder(conn: &Connection, folder_id: &str) -> AppResult<()> {
     let database = db_error("フォルダの削除");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlist_folders", folder_id, FOLDER_NOT_FOUND)?;
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlist_folders", folder_id, FOLDER_NOT_FOUND)?;
 
-    tx.execute(
-        "UPDATE playlists SET folder_id = NULL WHERE folder_id = ?1",
-        [folder_id],
-    )
-    .map_err(database)?;
-    tx.execute("DELETE FROM playlist_folders WHERE id = ?1", [folder_id])
+        tx.execute(
+            "UPDATE playlists SET folder_id = NULL WHERE folder_id = ?1",
+            [folder_id],
+        )
         .map_err(database)?;
+        tx.execute("DELETE FROM playlist_folders WHERE id = ?1", [folder_id])
+            .map_err(database)?;
 
-    tx.commit().map_err(database)
+        Ok(())
+    })
 }
 
 /// プレイリストを、フォルダへ移す（`folder_id`が値なしなら、フォルダの外へ出す）
@@ -489,20 +557,21 @@ pub fn move_playlist(
     folder_id: Option<&str>,
 ) -> AppResult<()> {
     let database = db_error("プレイリストの移動");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
-    if let Some(folder_id) = folder_id {
-        ensure_exists(&tx, "playlist_folders", folder_id, FOLDER_NOT_FOUND)?;
-    }
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+        if let Some(folder_id) = folder_id {
+            ensure_exists(tx, "playlist_folders", folder_id, FOLDER_NOT_FOUND)?;
+        }
 
-    let position = next_position(&tx, "playlists").map_err(database)?;
-    tx.execute(
-        "UPDATE playlists SET folder_id = ?1, position = ?2 WHERE id = ?3",
-        rusqlite::params![folder_id, position, playlist_id],
-    )
-    .map_err(database)?;
+        let position = next_position(tx, "playlists").map_err(database)?;
+        tx.execute(
+            "UPDATE playlists SET folder_id = ?1, position = ?2 WHERE id = ?3",
+            rusqlite::params![folder_id, position, playlist_id],
+        )
+        .map_err(database)?;
 
-    tx.commit().map_err(database)
+        Ok(())
+    })
 }
 
 /// プレイリストの手動の並び順を変更（渡した順に、位置を振り直す）
@@ -524,32 +593,35 @@ pub(crate) fn set_positions(
     table: &str,
     ids: &[String],
 ) -> rusqlite::Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    {
-        let mut update = tx.prepare(&format!("UPDATE {table} SET position = ?1 WHERE id = ?2"))?;
-        for (position, id) in ids.iter().enumerate() {
-            update.execute(rusqlite::params![position as i32, id])?;
+    crate::db::atomically(conn, std::convert::identity, |tx| {
+        {
+            let mut update =
+                tx.prepare(&format!("UPDATE {table} SET position = ?1 WHERE id = ?2"))?;
+            for (position, id) in ids.iter().enumerate() {
+                update.execute(rusqlite::params![position as i32, id])?;
+            }
         }
-    }
-    tx.commit()
+        Ok(())
+    })
 }
 
 /// プレイリストを削除
 pub fn delete_playlist(conn: &Connection, playlist_id: &str) -> AppResult<()> {
     let database = db_error("プレイリストの削除");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
 
-    // まずプレイリスト内のトラックを削除してから、プレイリスト自体を削除する
-    tx.execute(
-        "DELETE FROM playlist_tracks WHERE playlist_id = ?1",
-        [playlist_id],
-    )
-    .map_err(database)?;
-    tx.execute("DELETE FROM playlists WHERE id = ?1", [playlist_id])
+        // まずプレイリスト内のトラックを削除してから、プレイリスト自体を削除する
+        tx.execute(
+            "DELETE FROM playlist_tracks WHERE playlist_id = ?1",
+            [playlist_id],
+        )
         .map_err(database)?;
+        tx.execute("DELETE FROM playlists WHERE id = ?1", [playlist_id])
+            .map_err(database)?;
 
-    tx.commit().map_err(database)
+        Ok(())
+    })
 }
 
 /// プレイリストの数
@@ -565,13 +637,16 @@ pub fn count_playlists(conn: &Connection) -> AppResult<u32> {
 /// 残す（別の表のため、ここでは触らない）。削除したプレイリストの数を返す。
 pub fn delete_all_playlists(conn: &Connection) -> AppResult<u32> {
     let database = db_error("プレイリストの削除");
-    // 曲の行・転送先デバイスの選択は、外部キーのCASCADEで消える
-    let removed = conn
-        .execute("DELETE FROM playlists", [])
-        .map_err(database)?;
-    conn.execute("DELETE FROM playlist_folders", [])
-        .map_err(database)?;
-    u32::try_from(removed).map_err(|_| AppError::Database("プレイリストの数が多すぎます".into()))
+    crate::db::atomically(conn, database, |conn| {
+        // 曲の行・転送先デバイスの選択は、外部キーのCASCADEで消える
+        let removed = conn
+            .execute("DELETE FROM playlists", [])
+            .map_err(database)?;
+        conn.execute("DELETE FROM playlist_folders", [])
+            .map_err(database)?;
+        u32::try_from(removed)
+            .map_err(|_| AppError::Database("プレイリストの数が多すぎます".into()))
+    })
 }
 
 /// プレイリスト内のトラックを並び替え（渡した順に、位置を振り直す）
@@ -581,30 +656,35 @@ pub fn reorder_playlist_tracks(
     track_ids: &[String],
 ) -> AppResult<()> {
     let database = db_error("トラックの並び替え");
-    let tx = conn.unchecked_transaction().map_err(database)?;
-    ensure_exists(&tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
+    crate::db::atomically(conn, database, |tx| {
+        ensure_exists(tx, "playlists", playlist_id, PLAYLIST_NOT_FOUND)?;
 
-    {
-        let mut update = tx
-            .prepare(
-                "UPDATE playlist_tracks SET position = ?1
-                 WHERE playlist_id = ?2 AND track_id = ?3",
-            )
-            .map_err(database)?;
-        for (index, track_id) in track_ids.iter().enumerate() {
-            update
-                .execute(rusqlite::params![index as i32, playlist_id, track_id])
-                .map_err(database)?;
-        }
+        write_positions(tx, playlist_id, track_ids).map_err(database)?;
+
+        tx.execute(
+            "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
+            rusqlite::params![crate::datetime::now_rfc3339(), playlist_id],
+        )
+        .map_err(database)?;
+
+        Ok(())
+    })
+}
+
+/// 渡した順に、曲の位置を0から振る（プレイリストに入っていない曲は、何も変えない）
+fn write_positions(
+    conn: &Connection,
+    playlist_id: &str,
+    track_ids: &[String],
+) -> rusqlite::Result<()> {
+    let mut update = conn.prepare(
+        "UPDATE playlist_tracks SET position = ?1
+         WHERE playlist_id = ?2 AND track_id = ?3",
+    )?;
+    for (index, track_id) in track_ids.iter().enumerate() {
+        update.execute(rusqlite::params![index as i32, playlist_id, track_id])?;
     }
-
-    tx.execute(
-        "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
-        rusqlite::params![crate::datetime::now_rfc3339(), playlist_id],
-    )
-    .map_err(database)?;
-
-    tx.commit().map_err(database)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -617,13 +697,12 @@ mod tests {
     }
 
     fn insert_test_track(conn: &Connection, id: &str) {
-        let now = crate::datetime::now_rfc3339();
-        conn.execute(
-            "INSERT INTO tracks (id, file_path, file_name, title, created_at, updated_at, file_size, format)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'mp3')",
-            rusqlite::params![id, format!("/test/{id}.mp3"), "test.mp3", "Test Track", now, now],
-        )
-        .unwrap();
+        let track = crate::models::Track {
+            title: Some("Test Track".to_string()),
+            file_size: 0,
+            ..crate::test_support::track(id, format!("/test/{id}.mp3"))
+        };
+        crate::test_support::insert_track(conn, &track);
     }
 
     /// プレイリストに1曲を追加する（追加したらtrue）
@@ -657,14 +736,14 @@ mod tests {
     /// 読み込み用のプレイリストの作成: 同じ名前には番号を付け、見つからない曲があれば作らない
     #[test]
     fn test_create_playlist_with_tracks() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         for id in ["track1", "track2"] {
             insert_test_track(&conn, id);
         }
         create_playlist(&conn, "読み込み").unwrap();
 
         let ids = ["track2", "track1"].map(String::from);
-        let playlist = create_playlist_with_tracks(&mut conn, "読み込み", &ids).unwrap();
+        let playlist = create_playlist_with_tracks(&conn, "読み込み", &ids).unwrap();
         assert_ne!(playlist.name, "読み込み");
         let order: Vec<&str> = playlist
             .tracks
@@ -676,7 +755,7 @@ mod tests {
         // 見つからない曲は、外部キーの違反（DATABASE）ではなく`NotFound`
         let with_missing = ["track1", "missing"].map(String::from);
         assert!(matches!(
-            create_playlist_with_tracks(&mut conn, "だめ", &with_missing),
+            create_playlist_with_tracks(&conn, "だめ", &with_missing),
             Err(AppError::NotFound(_))
         ));
         assert_eq!(get_all_playlists(&conn).unwrap().len(), 2);
@@ -776,7 +855,7 @@ mod tests {
             playlists
                 .iter()
                 .find(|p| p.id == id)
-                .expect("プレイリストが見つかりません")
+                .expect("the playlist should exist")
         };
 
         // それぞれ自分のトラックだけを持ち、position順に並ぶ
@@ -913,17 +992,124 @@ mod tests {
         ));
     }
 
+    /// プレイリストの曲の並び（IDと位置）
+    fn positions(conn: &Connection, playlist_id: &str) -> Vec<(String, i32)> {
+        get_all_playlists(conn)
+            .unwrap()
+            .into_iter()
+            .find(|playlist| playlist.id == playlist_id)
+            .unwrap()
+            .tracks
+            .into_iter()
+            .map(|entry| (entry.track_id, entry.position))
+            .collect()
+    }
+
+    /// 外した曲を戻すと、並びと追加日時が、外す前と同じになる
+    #[test]
+    fn test_restore_playlist_tracks_puts_them_back_in_place() {
+        let conn = setup_test_db();
+        let playlist = create_playlist(&conn, "Test Playlist").unwrap();
+        let ids = ["track1", "track2", "track3", "track4", "track5"];
+        for id in ids {
+            insert_test_track(&conn, id);
+            add_track_to_playlist(&conn, &playlist.id, id).unwrap();
+        }
+        conn.execute(
+            "UPDATE playlist_tracks SET added_at = '2020-01-02T03:04:05+00:00'
+             WHERE track_id = 'track4'",
+            [],
+        )
+        .unwrap();
+        let before = get_all_playlists(&conn).unwrap().remove(0).tracks;
+
+        // 離れた位置の曲（先頭・途中・末尾）を外して、順を変えて渡す
+        let removed_ids = ["track5", "track1", "track4"].map(String::from);
+        let entries: Vec<PlaylistTrack> = removed_ids
+            .iter()
+            .map(|id| before.iter().find(|entry| &entry.track_id == id).unwrap())
+            .cloned()
+            .collect();
+        remove_tracks_from_playlist(&conn, &playlist.id, &removed_ids).unwrap();
+
+        assert_eq!(
+            restore_playlist_tracks(&conn, &playlist.id, &entries).unwrap(),
+            3
+        );
+        let after = get_all_playlists(&conn).unwrap().remove(0).tracks;
+        let key = |tracks: &[PlaylistTrack]| -> Vec<(String, i32, String)> {
+            tracks
+                .iter()
+                .map(|entry| {
+                    (
+                        entry.track_id.clone(),
+                        entry.position,
+                        entry.added_at.clone(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(key(&after), key(&before));
+
+        // もう一度戻しても、何も変わらない（すでに入っている曲は飛ばす）
+        assert_eq!(
+            restore_playlist_tracks(&conn, &playlist.id, &entries).unwrap(),
+            0
+        );
+        assert_eq!(positions(&conn, &playlist.id).len(), 5);
+    }
+
+    /// 外した後にプレイリストが変わっていても、位置は連番のままで、なくなった曲は飛ばす
+    #[test]
+    fn test_restore_playlist_tracks_after_the_playlist_changed() {
+        let conn = setup_test_db();
+        let playlist = create_playlist(&conn, "Test Playlist").unwrap();
+        for id in ["track1", "track2", "track3", "gone"] {
+            insert_test_track(&conn, id);
+            add_track_to_playlist(&conn, &playlist.id, id).unwrap();
+        }
+        let before = get_all_playlists(&conn).unwrap().remove(0).tracks;
+        let entries: Vec<PlaylistTrack> = before
+            .iter()
+            .filter(|entry| entry.track_id != "track1")
+            .cloned()
+            .collect();
+        let removed_ids = ["track2", "track3", "gone"].map(String::from);
+        remove_tracks_from_playlist(&conn, &playlist.id, &removed_ids).unwrap();
+
+        // 外した後に、1曲はライブラリから消え、1曲は入れ直され、プレイリストは短くなった
+        conn.execute("DELETE FROM tracks WHERE id = 'gone'", [])
+            .unwrap();
+        add_track_to_playlist(&conn, &playlist.id, "track3").unwrap();
+        remove_tracks_from_playlist(&conn, &playlist.id, &["track1".to_string()]).unwrap();
+
+        assert_eq!(
+            restore_playlist_tracks(&conn, &playlist.id, &entries).unwrap(),
+            1
+        );
+        // track2は、元の位置（1）へ。プレイリストが短い分は末尾になる
+        assert_eq!(
+            positions(&conn, &playlist.id),
+            [("track3".to_string(), 0), ("track2".to_string(), 1)]
+        );
+
+        assert!(matches!(
+            restore_playlist_tracks(&conn, "missing", &entries),
+            Err(AppError::NotFound(_))
+        ));
+    }
+
     /// 渡した曲でプレイリストを作る（同じ曲は最初の1回だけ。見つからない曲があれば作らない）
     #[test]
     fn test_create_playlist_from_tracks() {
-        let mut conn = setup_test_db();
+        let conn = setup_test_db();
         for id in ["track1", "track2", "track3"] {
             insert_test_track(&conn, id);
         }
         create_playlist(&conn, "キュー").unwrap();
 
         let ids = ["track2", "track1", "track2", "track3"].map(String::from);
-        let playlist = create_playlist_from_tracks(&mut conn, "キュー", &ids).unwrap();
+        let playlist = create_playlist_from_tracks(&conn, "キュー", &ids).unwrap();
 
         // 同じ名前があっても、番号は付けない
         assert_eq!(playlist.name, "キュー");
@@ -934,7 +1120,7 @@ mod tests {
 
         let with_missing = ["track1", "missing"].map(String::from);
         assert!(matches!(
-            create_playlist_from_tracks(&mut conn, "だめ", &with_missing),
+            create_playlist_from_tracks(&conn, "だめ", &with_missing),
             Err(AppError::NotFound(_))
         ));
         assert_eq!(get_all_playlists(&conn).unwrap().len(), 2);

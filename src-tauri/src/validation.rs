@@ -8,14 +8,14 @@ pub fn validate_playlist_name(name: &str) -> AppResult<()> {
     // 空の名前をチェック
     if name.trim().is_empty() {
         return Err(AppError::Validation(
-            "プレイリスト名を入力してください".to_string(),
+            crate::error::reason::PLAYLIST_NAME_EMPTY.to_string(),
         ));
     }
 
     // 長さをチェック（バイト数ではなく、文字数で数える）
     if name.chars().count() > MAX_PLAYLIST_NAME_LENGTH {
         return Err(AppError::Validation(
-            "プレイリスト名は100文字以内で入力してください".to_string(),
+            crate::error::reason::PLAYLIST_NAME_TOO_LONG.to_string(),
         ));
     }
 
@@ -23,7 +23,7 @@ pub fn validate_playlist_name(name: &str) -> AppResult<()> {
     let dangerous_chars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     if name.chars().any(|c| dangerous_chars.contains(&c)) {
         return Err(AppError::Validation(
-            "プレイリスト名に使用できない文字が含まれています".to_string(),
+            crate::error::reason::PLAYLIST_NAME_INVALID_CHARS.to_string(),
         ));
     }
 
@@ -41,12 +41,12 @@ pub fn validate_playlist_name(name: &str) -> AppResult<()> {
 pub fn validate_playlist_folder_name(name: &str) -> AppResult<()> {
     if name.trim().is_empty() {
         return Err(AppError::Validation(
-            "フォルダ名を入力してください".to_string(),
+            crate::error::reason::FOLDER_NAME_EMPTY.to_string(),
         ));
     }
     if name.chars().count() > 100 {
         return Err(AppError::Validation(
-            "フォルダ名は100文字以内で入力してください".to_string(),
+            crate::error::reason::FOLDER_NAME_TOO_LONG.to_string(),
         ));
     }
     if name.contains('\0') {
@@ -64,7 +64,7 @@ pub const MAX_PLAYLIST_DESCRIPTION_LENGTH: usize = 1000;
 pub fn validate_playlist_description(description: &str) -> AppResult<()> {
     if description.chars().count() > MAX_PLAYLIST_DESCRIPTION_LENGTH {
         return Err(AppError::Validation(
-            "説明は1000文字以内で入力してください".to_string(),
+            crate::error::reason::DESCRIPTION_TOO_LONG.to_string(),
         ));
     }
     if description.contains('\0') {

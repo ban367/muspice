@@ -3,12 +3,16 @@ use std::path::PathBuf;
 
 /// DBの表の作りの版（`app_meta`の`schema_version`に記録する。ADR-088）
 ///
-/// 前の版のアプリが、このDBを正しく扱えなくなる変更をした時に上げる（列・表を足すだけで、前の版が
-/// そのまま読み書きできる変更では上げない）。記録が新しい版のDBは開かない（`DbOpenError::NewerSchema`）。
-/// 全文検索の表の版（`FTS_SCHEMA_VERSION`。`PRAGMA user_version`）とは別に持つ。
+/// **リリースの前は、表・索引の定義（`schema_sql`）を変えたら、どんな変更でも上げる**（列・表を足す
+/// だけでも上げる）。移行を持たず、表を最終の形のまま書き直すため、前の版が作ったDBには、足した列・表が
+/// ない（ADR-129）。上げ忘れると、テストは新しいDBで通るのに、手元のDBでは実行時に「no such column」に
+/// なる。上げ忘れは、テスト（`test_schema_change_requires_a_version_bump`）が落として知らせる。
 ///
-/// リリースの前は移行を持たず、表の作りを変えたら、表を最終の形のまま書き直して版を上げる（ADR-129）。
-/// 記録が古い版のDB（リリースの前の版のアプリが作ったDB）も開かない（`DbOpenError::OlderSchema`）。
+/// 記録が新しい版のDBは開かない（`DbOpenError::NewerSchema`）。記録が古い版のDB（リリースの前の版の
+/// アプリが作ったDB）も開かない（`DbOpenError::OlderSchema`）。全文検索の表の版（`FTS_SCHEMA_VERSION`。
+/// `PRAGMA user_version`）とは別に持つ。
+///
+/// リリースの後は、前の版のアプリがこのDBを正しく扱えなくなる変更をした時に上げ、移行を書く。
 ///
 /// - 3: リリースの前の移行をやめ、表を最終の形で作り直した（ADR-129）
 /// - 4: 転送先デバイスに、プレイリストの形式（`sync_devices.playlist_format`）を足した（ADR-138）
@@ -115,11 +119,52 @@ pub fn setup_connection(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// `atomically`が使うセーブポイントの名前（入れ子にしても、同じ名前でよい）
+const ATOMIC_SAVEPOINT: &str = "muspice_atomic";
+
+/// 複数の書き込みを、ひとまとまりで行う（クロージャが失敗・パニックしたら、何も書き換えない）
+///
+/// SQLの層（`repository`・`playlist`など）の関数が、自分の書き込みをまとめる時に使う。
+/// セーブポイントを使うため、**トランザクションの中からも呼べる**（`AppState::with_transaction`の
+/// 中・ほかの`atomically`の中）。その場合、確定するのは外側が終わる時で、ここは、失敗した時に
+/// 自分の分だけを取り消す。トランザクションの外で呼んだ時は、終わった時に確定する。
+///
+/// `on_db_error`は、セーブポイントの開始・確定の失敗を、呼び出し側のエラーにする関数
+/// （`db_error("操作の名前")`。`rusqlite::Result`を返す関数では`std::convert::identity`）。
+pub fn atomically<T, E>(
+    conn: &Connection,
+    on_db_error: impl Fn(rusqlite::Error) -> E,
+    f: impl FnOnce(&Connection) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    /// 確定せずに抜けた時（失敗・パニック）に、セーブポイントまで取り消す
+    struct Rollback<'a>(&'a Connection);
+
+    impl Drop for Rollback<'_> {
+        fn drop(&mut self) {
+            // 取り消した後、セーブポイントを片付ける（外側のトランザクションは、そのまま続く）
+            if let Err(e) = self.0.execute_batch(&format!(
+                "ROLLBACK TO {ATOMIC_SAVEPOINT}; RELEASE {ATOMIC_SAVEPOINT}"
+            )) {
+                log::error!("Failed to roll back a savepoint: {}", e);
+            }
+        }
+    }
+
+    conn.execute_batch(&format!("SAVEPOINT {ATOMIC_SAVEPOINT}"))
+        .map_err(&on_db_error)?;
+    let rollback = Rollback(conn);
+    let value = f(conn)?;
+    conn.execute_batch(&format!("RELEASE {ATOMIC_SAVEPOINT}"))
+        .map_err(&on_db_error)?;
+    std::mem::forget(rollback);
+    Ok(value)
+}
+
 /// テスト用の、メモリ上のDBを開く（アプリと同じ設定・スキーマにする）
 #[cfg(test)]
 pub fn open_in_memory() -> Connection {
-    let conn = Connection::open_in_memory().expect("インメモリDB作成に失敗");
-    setup_connection(&conn).expect("スキーマの作成に失敗");
+    let conn = Connection::open_in_memory().expect("failed to open an in-memory database");
+    setup_connection(&conn).expect("failed to create the schema");
     conn
 }
 
@@ -418,6 +463,148 @@ mod tests {
         conn.query_row(sql, [], |row| row.get(0)).unwrap()
     }
 
+    /// `atomically`のテスト用の表を作る
+    fn atomic_items() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY)")
+            .unwrap();
+        conn
+    }
+
+    fn insert_item(conn: &Connection, id: i64) -> Result<()> {
+        conn.execute("INSERT INTO items (id) VALUES (?1)", [id])
+            .map(|_| ())
+    }
+
+    /// 成功したら確定し、失敗したら何も書き換えない（トランザクションも残さない）
+    #[test]
+    fn test_atomically_commits_on_success_and_rolls_back_on_error() {
+        let conn = atomic_items();
+
+        let value = atomically(&conn, std::convert::identity, |conn| {
+            insert_item(conn, 1)?;
+            insert_item(conn, 2)?;
+            Ok(7)
+        });
+        assert_eq!(value.unwrap(), 7);
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 2);
+
+        // 2つ目の書き込みが失敗する（主キーが重なる）と、1つ目も残らない
+        let failed = atomically(&conn, std::convert::identity, |conn| {
+            insert_item(conn, 3)?;
+            insert_item(conn, 1)
+        });
+        assert!(failed.is_err());
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 2);
+    }
+
+    /// トランザクションの中・ほかの`atomically`の中からも呼べて、失敗した分だけを取り消す
+    #[test]
+    fn test_atomically_nests_inside_a_transaction() {
+        let mut conn = atomic_items();
+
+        // 外側のトランザクションを確定すると、中で成功した分が残る
+        let tx = conn.transaction().unwrap();
+        insert_item(&tx, 1).unwrap();
+        atomically(&tx, std::convert::identity, |conn| {
+            insert_item(conn, 2)?;
+            atomically(conn, std::convert::identity, |conn| insert_item(conn, 3))
+        })
+        .unwrap();
+        let failed = atomically(&tx, std::convert::identity, |conn| {
+            insert_item(conn, 4)?;
+            insert_item(conn, 1)
+        });
+        assert!(failed.is_err());
+        // 失敗した後も、外側のトランザクションは続いている
+        assert!(!tx.is_autocommit());
+        insert_item(&tx, 5).unwrap();
+        tx.commit().unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM items ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(ids, vec![1, 2, 3, 5]);
+
+        // 外側のトランザクションを取り消すと、中で成功した分も残らない
+        let tx = conn.transaction().unwrap();
+        atomically(&tx, std::convert::identity, |conn| insert_item(conn, 6)).unwrap();
+        drop(tx);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items WHERE id = 6"), 0);
+    }
+
+    /// クロージャがパニックしても、書きかけを残さず、トランザクションも残さない
+    #[test]
+    fn test_atomically_rolls_back_on_panic() {
+        let conn = atomic_items();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            atomically(&conn, std::convert::identity, |conn| {
+                insert_item(conn, 1)?;
+                panic!("panic inside atomically");
+                #[allow(unreachable_code)]
+                Ok(())
+            })
+        }));
+        assert!(result.is_err());
+        assert!(conn.is_autocommit());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM items"), 0);
+    }
+
+    /// 表の定義（`schema_sql`）の指紋（FNV-1a 64ビット。空白とコメントの違いは無視する）
+    ///
+    /// 表・索引の作りが変わらない書き換え（字下げ・`--`のコメント）では、版を上げさせない。
+    /// 定義の中に、`--`を含む文字列の値は置かない（コメントとして除いてしまう）。
+    ///
+    /// Rustの版で値の変わらないハッシュにするため、自分で計算する（`DefaultHasher`の値は、
+    /// 版をまたいで同じとは決まっていない）。
+    fn schema_fingerprint() -> u64 {
+        let sql = schema_sql();
+        let normalized = sql
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or(""))
+            .flat_map(str::split_whitespace)
+            .collect::<Vec<_>>()
+            .join(" ");
+        normalized
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+    }
+
+    /// 表の定義の指紋を記録した時の、版と指紋
+    ///
+    /// `schema_sql`を変えたら、`DB_SCHEMA_VERSION`を上げてから、ここを新しい組に書き換える。
+    const RECORDED_SCHEMA: (i64, u64) = (4, 0xfcc4_6eea_a8d6_169b);
+
+    /// 表の定義を変えて、版を上げ忘れると落ちる（ADR-129）
+    ///
+    /// 上げ忘れると、テストは新しいDBで通るのに、前からあるDBでは、実行時に列・表が見つからない。
+    #[test]
+    fn test_schema_change_requires_a_version_bump() {
+        let (recorded_version, recorded_fingerprint) = RECORDED_SCHEMA;
+        let fingerprint = schema_fingerprint();
+        if fingerprint == recorded_fingerprint {
+            assert_eq!(
+                DB_SCHEMA_VERSION, recorded_version,
+                "DB_SCHEMA_VERSION changed without a schema change; update RECORDED_SCHEMA to ({DB_SCHEMA_VERSION}, {fingerprint:#018x})"
+            );
+            return;
+        }
+        assert_ne!(
+            DB_SCHEMA_VERSION, recorded_version,
+            "schema_sql() changed; bump DB_SCHEMA_VERSION (existing databases do not have the new schema), then update RECORDED_SCHEMA"
+        );
+        panic!(
+            "schema_sql() and DB_SCHEMA_VERSION changed; update RECORDED_SCHEMA to ({DB_SCHEMA_VERSION}, {fingerprint:#018x})"
+        );
+    }
+
     /// 接続の設定で外部キーが有効になり、曲・プレイリストを削除すると関連する行も消えること
     #[test]
     fn test_setup_connection_enables_foreign_keys() {
@@ -527,7 +714,7 @@ mod tests {
              VALUES ('t1', '/test/t1.mp3', 't1.mp3', '夜に駆ける', 'YOASOBI', 'THE BOOK', 'JPOP', 2020, 'mp3', 1000, datetime('now'), datetime('now'))",
             [],
         )
-        .expect("トラック挿入に失敗");
+        .expect("failed to insert a track");
 
         let count_match = |query: &str| -> i64 {
             conn.query_row(
@@ -535,7 +722,7 @@ mod tests {
                 [query],
                 |row| row.get(0),
             )
-            .expect("FTS検索に失敗")
+            .expect("the full-text search failed")
         };
 
         // INSERT後に検索でヒットする
@@ -546,13 +733,13 @@ mod tests {
             "UPDATE tracks SET title = 'アイドル', artist = 'NEWARTIST' WHERE id = 't1'",
             [],
         )
-        .expect("トラック更新に失敗");
+        .expect("failed to update the track");
         assert_eq!(count_match("\"NEWARTIST\""), 1);
         assert_eq!(count_match("\"YOASOBI\""), 0);
 
         // DELETE後はヒットしない
         conn.execute("DELETE FROM tracks WHERE id = 't1'", [])
-            .expect("トラック削除に失敗");
+            .expect("failed to delete the track");
         assert_eq!(count_match("\"NEWARTIST\""), 0);
 
         // FTS5インデックスと実データの整合性チェック
@@ -560,7 +747,7 @@ mod tests {
             "INSERT INTO tracks_fts(tracks_fts) VALUES('integrity-check')",
             [],
         )
-        .expect("FTS5インデックスが破損しています");
+        .expect("the FTS5 index is corrupted");
     }
 
     /// 全文検索の表を作り直している途中で落ちたDB（表を消した後・作った直後）も、次の起動で作り直す
@@ -572,7 +759,7 @@ mod tests {
                 [query],
                 |row| row.get(0),
             )
-            .expect("FTS検索に失敗")
+            .expect("the full-text search failed")
         };
         let interrupted = [
             // 表を消した後（トリガーは、消した表を指したまま残る）
@@ -595,14 +782,14 @@ mod tests {
             ))
             .unwrap();
 
-            setup_connection(&conn).expect("作り直しの続きに失敗");
+            setup_connection(&conn).expect("failed to finish rebuilding the index");
 
             assert_eq!(count_match(&conn, "\"夜明け\""), 1, "{state}");
             conn.execute(
                 "INSERT INTO tracks_fts(tracks_fts) VALUES('integrity-check')",
                 [],
             )
-            .expect("FTS5インデックスが破損しています");
+            .expect("the FTS5 index is corrupted");
             let version: i32 = conn
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .unwrap();
@@ -613,7 +800,7 @@ mod tests {
     /// 表の作りの版を記録し、新しい版のアプリが作ったDBは、何も書き換えずに断る
     #[test]
     fn test_newer_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
 
         // 初めて開いたDBには、今の版を記録する
@@ -652,7 +839,7 @@ mod tests {
     /// リリースの前の版のアプリが作ったDB（版の記録がない・古い版）は、何も書き換えずに断る
     #[test]
     fn test_older_schema_is_refused_without_changes() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let path = dir.path().join("muspice.db");
         let conn = init_db(path.clone()).unwrap();
         conn.execute_batch(
@@ -729,10 +916,10 @@ mod tests {
     /// 作ったDBは、次の起動でもそのまま開ける
     #[test]
     fn test_init_db() {
-        let dir = crate::device_manifest::test_support::TempDir::new();
+        let dir = crate::test_support::TempDir::new();
         let test_db_path = dir.path().join("test_music.db");
 
-        let conn = init_db(test_db_path.clone()).expect("DBを作れること");
+        let conn = init_db(test_db_path.clone()).expect("the database should be created");
         assert!(test_db_path.exists());
 
         let tables: Vec<String> = conn
@@ -771,7 +958,7 @@ mod tests {
         )
         .unwrap();
         drop(conn);
-        let conn = init_db(test_db_path).expect("作ったDBを開き直せること");
+        let conn = init_db(test_db_path).expect("the created database should open again");
         let found: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM tracks_fts WHERE tracks_fts MATCH '\"朝の歌\"'",

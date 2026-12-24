@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueryClient } from '@tanstack/svelte-query';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { commands } from '#lib/bindings.js';
 import { AUTO_DJ_BATCH_SIZE } from '#lib/utils/autoDj.js';
@@ -25,7 +26,7 @@ vi.mock('#lib/bindings.js', () => ({
 }));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, isMissing: false } as Track;
+  return makeSharedTrack(id);
 }
 
 const library = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(makeTrack);

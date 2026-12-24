@@ -1,7 +1,7 @@
 /**
  * 英語のメッセージ（形は日本語（`ja.ts`）の`Messages`型に合わせる）
  */
-import type { Messages } from './ja.js';
+import type { ErrorReason, Messages } from './ja.js';
 
 /** 数に合わせて単数形・複数形を選ぶ */
 function plural(count: number, one: string, other: string): string {
@@ -11,15 +11,21 @@ function plural(count: number, one: string, other: string): string {
 export const en: Messages = {
   common: {
     rangeSeparator: '–',
+    cueFormat: (format) => `${format} (CUE)`,
     ok: 'OK',
     cancel: 'Cancel',
     close: 'Close',
+    undo: 'Undo',
+    discardConfirm: 'Discard what you entered and close?',
+    keepEditing: 'Keep Editing',
+    discardAndClose: 'Discard and Close',
     delete: 'Delete',
     deleting: 'Deleting...',
     save: 'Save',
     saving: 'Saving...',
     apply: 'Apply',
     loading: 'Loading...',
+    loadFailed: 'Could not load',
     errorOccurred: 'An error occurred',
     unknownError: 'Unknown error',
     unknownArtist: 'Unknown Artist',
@@ -34,7 +40,6 @@ export const en: Messages = {
     addToQueue: 'Add to End of Queue',
     replaceQueue: 'Replace Queue and Play',
     albumArt: 'Album art',
-    off: 'Off',
     trackCount: (count) => plural(count, 'track', 'tracks'),
     addToFavorites: 'Add to Favorites',
     removeFromFavorites: 'Remove from Favorites',
@@ -91,13 +96,92 @@ export const en: Messages = {
     byCode: {
       NOT_FOUND: 'The item could not be found. It may have been moved or deleted.',
       VALIDATION: 'The input is invalid. Please check the values and try again.',
-      LOCK: 'Another operation is in progress. Please wait a moment and try again.',
+      BUSY: 'Another task is running. Wait for it to finish, or stop it, and try again.',
+      UNAVAILABLE:
+        'The device is not available. It may have been disconnected, or another app may be using it.',
       DATABASE: 'A database error occurred. Please try again.',
       IO: 'A file error occurred. Please check the file.',
       METADATA: 'Failed to process the metadata. The file may be corrupted.',
       PLAYBACK:
         'This file could not be played. The format may be unsupported, the file may be corrupted, or the output device may be unavailable.'
     },
+    // 利用者が画面で直せる理由（バックエンドの`error::reason`の文）は、英語でも理由を出す
+    byReason: {
+      conversionRunning: 'A format conversion is running.',
+      loudnessScanRunning: 'A loudness scan is running.',
+      organizeRunning: 'Files are being organized.',
+      otherSyncRunning: 'Another device is being synced.',
+      ejectDuringSync: "The device can't be ejected while a sync is running.",
+      analysisRunning: 'Track analysis is running. Stop it before deleting the results.',
+      deviceLostDuringSync: 'The sync was stopped because the device is no longer available.',
+      ejectFailed: 'The device could not be ejected. Another app may have files on it open.',
+      deviceNotRegisteredHere:
+        'The device was not found. It may have been removed, or another drive with the same name is connected.',
+      deviceAlreadyEjected: 'The device was not found. It may already have been ejected.',
+      syncNothingSelected: 'Choose what to sync: all tracks or playlists.',
+      deviceStorageFull: 'There is not enough free space on the device.',
+      deviceFolderInUse: 'This folder is already the destination of another device.',
+      deviceFolderOverlapsLibrary:
+        "A folder that overlaps a library folder can't be used as a destination.",
+      deviceTemplateUnreadable:
+        "The device's path template can't be read. Fix the template on the device page.",
+      deviceNameEmpty: 'Enter a device name.',
+      deviceManifestNewer:
+        "This device was synced with a newer version of Muspice, so this version can't sync it.",
+      templateEmpty: 'Enter a template.',
+      templateTooLong: 'The template is too long.',
+      templateNoFileName: 'Add a file name template after the last "/".',
+      templateNoField:
+        'Include a field such as %title% in the file name (the part after the last "/").',
+      templateUnclosedPercent: 'A "%" is not closed.',
+      templateUnknownField: 'The template uses a field that is not available.',
+      templateNestedBracket: 'A "[" can\'t be written inside another "[".',
+      templateUnmatchedBracket: 'A "]" has no matching "[".',
+      templateUnclosedBracket: 'A "[" is not closed.',
+      rulesTooMany: 'There are too many rules (up to 50).',
+      ruleLimitOutOfRange: 'The track limit must be between 1 and 100000.',
+      ruleValueEmpty: 'Enter a value for the rule.',
+      ruleValueTooLong: 'The rule value is too long (up to 255 characters).',
+      ruleNumberOutOfRange: 'A number in a rule is out of range.',
+      ruleRangeOrder:
+        'For a range rule, enter the smaller value first and the larger value second.',
+      ruleDaysOutOfRange: 'The number of days must be between 1 and 36500.',
+      rulePlaylistMissing: 'A playlist used in a rule was not found.',
+      ruleRefersToItself: "An auto playlist can't be used in its own rules.",
+      ruleSmartPlaylistMissing: 'An auto playlist used in a rule was not found.',
+      ruleCircular:
+        "The auto playlist used in a rule already uses this auto playlist in its rules. Two auto playlists can't refer to each other.",
+      playlistNameEmpty: 'Enter a playlist name.',
+      playlistNameTooLong: 'The playlist name must be 100 characters or fewer.',
+      playlistNameInvalidChars: "The playlist name contains characters that can't be used.",
+      folderNameEmpty: 'Enter a folder name.',
+      folderNameTooLong: 'The folder name must be 100 characters or fewer.',
+      descriptionTooLong: 'The description must be 1000 characters or fewer.',
+      imageNotJpegOrPng: 'Choose a JPEG or PNG image.',
+      imageTooLarge: 'The image is too large.',
+      yearOutOfRange: 'The year must be between 1000 and 9999.',
+      bpmOutOfRange: 'BPM must be between 1 and 999.',
+      ratingInvalid: 'The rating must be between 0 and 5 stars, in steps of 0.5.',
+      musicFolderNotRemovable:
+        "The music folder can't be removed. To use another folder, change the music folder.",
+      exclusionOutsideLibrary: 'Choose a folder inside a library folder.',
+      exclusionIsLibraryFolder: "A library folder itself can't be excluded.",
+      exclusionAlreadyExcluded: 'This folder is already excluded, or is inside an excluded folder.',
+      musicFolderNotSet: 'The music folder is not set.',
+      musicFolderDriveFull: "There is not enough free space on the music folder's drive.",
+      importNoMusicFiles: 'There are no music files that can be imported.',
+      importChoicePending:
+        'A folder is waiting for you to choose how to import it (reference or copy). Choose or cancel first, then import.',
+      libraryXmlNoTracks:
+        'This file has no tracks that can be imported. Choose a library XML file in the iTunes format.',
+      locateFileInLibrary: 'The chosen file is already in the library as another track.',
+      locateFileUnsupported: 'The chosen file is not a supported music file.',
+      locateFileAlreadyFound: "This track's file has already been found.",
+      cueTrackReadOnly:
+        "Tracks from a CUE sheet don't support operations that rewrite the file (editing tags or album art, organizing files, converting formats, loudness scans).",
+      cueTrackNotLocatable:
+        'A file location can\'t be set for a track from a CUE sheet. Use "Search in Folder...", or rescan the folder that contains the CUE sheet.'
+    } satisfies Record<ErrorReason, string>,
     unknown: 'An error occurred',
     withContext: (context, message) => `${context}: ${message}`,
     playbackFailed: 'Failed to play the track',
@@ -138,8 +222,9 @@ export const en: Messages = {
     countSmartPlaylistTracks: 'Counting matching tracks',
     reshuffleSmartPlaylists: 'Reshuffling tracks',
     createPlaylist: 'Creating the playlist',
-    addTrackToPlaylist: 'Adding the track',
-    removeTrackFromPlaylist: 'Removing the track',
+    addTrackToPlaylist: 'Adding the track to the playlist',
+    removeTrackFromPlaylist: 'Removing the track from the playlist',
+    restorePlaylistTracks: 'Putting the tracks back in the playlist',
     updatePlaylistInfo: 'Updating the playlist',
     movePlaylist: 'Moving the playlist',
     fetchPlaylistFolders: 'Loading folders',
@@ -180,7 +265,6 @@ export const en: Messages = {
     fetchMusicFolder: 'Loading the music folder',
     setMusicFolder: 'Setting the music folder',
     pickMusicFolder: 'Choosing the music folder',
-    previewMusicFolderTemplate: 'Loading the format examples',
     fetchDevices: 'Loading devices',
     registerDevice: 'Adding the device',
     updateDevice: 'Changing the device settings',
@@ -196,10 +280,15 @@ export const en: Messages = {
     smartPlaylistCreated: 'Auto playlist created',
     smartPlaylistUpdated: 'Auto playlist updated',
     smartPlaylistDeleted: 'Auto playlist deleted',
-    tracksAddedToPlaylist: (count) => `Added ${plural(count, 'track', 'tracks')} to the playlist`,
-    tracksAlreadyInPlaylist: 'Already in the playlist',
+    tracksAddedToPlaylist: (count, name) =>
+      `Added ${plural(count, 'track', 'tracks')} to "${name}"`,
+    cueTracksSkipped: (count) =>
+      `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
+    tracksAlreadyInPlaylist: (name) => `Already in "${name}"`,
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
+    tracksRestoredToPlaylist: (count) =>
+      `Put ${plural(count, 'track', 'tracks')} back in the playlist`,
     playlistCreatedWithTracks: (name, count) =>
       `Created the playlist "${name}" (${plural(count, 'track', 'tracks')})`,
     playlistInfoUpdated: 'Playlist updated',
@@ -389,7 +478,8 @@ export const en: Messages = {
     tags: 'Tags',
     file: 'File',
     history: 'Play History',
-    edit: 'Edit Song Info'
+    edit: 'Edit Song Info',
+    editUnavailableForCue: "Song info can't be edited for cue sheet tracks"
   },
 
   miniPlayer: {
@@ -502,6 +592,7 @@ export const en: Messages = {
     nextTrack: 'Next Song (⌘])',
     position: (current, count) => `${current} / ${count}`,
     moveFailed: 'Moving to another song',
+    cannotMove: 'There is no song to move to in that direction (the rest cannot be edited)',
     loadingTracks: 'Loading songs...',
     noTracks: 'The songs to edit were not found. They may have been removed from the library',
     bulkHint:
@@ -641,6 +732,7 @@ export const en: Messages = {
     startMissing: 'Analyze tracks without tags',
     confirmMissing: (count) =>
       `The loudness of ${plural(count, 'track', 'tracks')} will be analyzed and written to the tags in the music files. The files will be modified. Continue?`,
+    confirmMissingOk: 'Analyze',
     dialogTitle: (count) => `Analyze Loudness (${plural(count, 'track', 'tracks')})`,
     dialogDescription:
       'Analyzes the selected tracks again and writes the result to the tags in the files (ReplayGain). Album loudness is calculated from all tracks of the album in the library and written to all of them (the other tracks of the album are read too).',
@@ -789,7 +881,6 @@ export const en: Messages = {
     missingExcluded: (count) =>
       `${plural(count, 'track', 'tracks')} with a missing file will be left out`,
     allMissing: 'The file is missing, so the art cannot be changed',
-    nothingToRemove: 'None of the tracks had an embedded image',
     partiallyFailed: (failed) =>
       `The album art could not be written to ${plural(failed, 'file', 'files')}`,
     allFailed: (reason) => `Could not write the album art: ${reason}`
@@ -844,6 +935,7 @@ export const en: Messages = {
 
   contextMenu: {
     selectedCount: (count) => `${plural(count, 'track', 'tracks')} selected`,
+    cueTracksUnsupported: 'Not available for cue sheet tracks',
     editMetadata: 'Edit Song Info...',
     tagTools: 'Tag Tools...',
     fileOrganize: 'Organize Files...',
@@ -851,6 +943,8 @@ export const en: Messages = {
     convert: 'Convert Format...',
     showInFolder: 'Show in Folder',
     locateFile: 'Locate File...',
+    locateUnavailableForCue:
+      'A file location can\'t be set for a cue sheet track. Relink it with "Search in Folder..." on the Missing Songs page.',
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
     deleteEllipsis: 'Delete...',
@@ -858,10 +952,8 @@ export const en: Messages = {
     noPlaylists: 'No playlists',
     rename: 'Rename',
     renameConfirm: 'Rename',
-    confirmDeletePlaylist: (name) => `Delete the playlist "${name}"?`,
     moveToFolder: 'Move to Folder',
-    noFolder: 'Outside folders',
-    noFolders: 'No folders'
+    noFolder: 'Outside folders'
   },
 
   removedTracks: {
@@ -982,7 +1074,9 @@ export const en: Messages = {
           : 'No backup to restore was found. Set the music folder again to load your tracks again (information only this app had, such as play counts and playlists, will not come back).'
       }`,
     restoreFailed: (detail) =>
-      `Restoring from the backup failed. The library is as it was before the restore.\nMuspice will try the restore again the next time it starts.\n\nDetails: ${detail}`
+      `Restoring from the backup failed. The library is as it was before the restore.\nMuspice will try the restore again the next time it starts.\n\nDetails: ${detail}`,
+    globalShortcutsUnavailable: (actions) =>
+      `Could not register the global shortcuts (${actions}). Another app is using them. You can assign different keys under General in Settings`
   },
 
   about: {
@@ -1019,9 +1113,7 @@ export const en: Messages = {
     genreSummary: (count) => plural(count, 'genre', 'genres'),
     searchSongs: 'Search songs...',
     recentlyAdded: 'Recently Added',
-    folders: 'Folders',
     selectFolder: 'Select a folder',
-    years: 'Years',
     selectYear: 'Select a decade or a year',
     decade: (decade) => `${decade}s`,
     unknownYear: 'Unknown year',
@@ -1070,7 +1162,6 @@ export const en: Messages = {
     genreList: 'Genres',
     noTracksInGenre: 'No songs in this genre',
     noTracksInGenreHint: 'Select another genre',
-    mostPlayed: 'Most Played',
     noMostPlayed: 'No most played songs yet',
     noMostPlayedHint: 'A play is counted once you listen to half of a song or 4 minutes',
     duplicates: 'Duplicates',
@@ -1098,7 +1189,6 @@ export const en: Messages = {
         : `Relinked ${relinked} ${relinked === 1 ? 'song' : 'songs'}`,
     notFoundInFolder: 'No files of the missing songs were found in this folder',
     locatedFile: 'Changed the file location',
-    favorites: 'Favorites',
     noFavorites: 'No favorite songs yet',
     noFavoritesHint: 'Click the heart on a song to add it here',
     playHistory: 'Play History',
@@ -1379,6 +1469,10 @@ export const en: Messages = {
     globalShortcutNeedsModifier: 'Press it together with Control, Option or Command',
     globalShortcutUnsupported: 'This key cannot be assigned',
     globalShortcutInUse: (action) => `Already assigned to "${action}"`,
+    globalShortcutRisky: 'This combination is likely to clash with other apps',
+    globalShortcutRiskyHint:
+      'A combination with only one of Control, Option and Command clashes with shortcuts in other apps (⌘C, ⌘W and so on) and with typing. Once assigned, those actions stop working in other apps. A combination with two or more of them (such as ⌃⌥P) is recommended',
+    applied: 'Settings applied',
     soundPanelNote:
       'ReplayGain, gapless playback, crossfade, the equalizer and crossfeed are in the Sound panel of the right sidebar.',
     outputDevice: 'Output device',
@@ -1564,7 +1658,6 @@ export const en: Messages = {
     pendingHint:
       'When you click Apply, the music folder changes and the library is replaced with the contents of this folder (you are asked before any tracks are removed).',
     badge: 'Music folder',
-    setting: 'Setting the music folder...',
     set: (path) => `Set the music folder to "${path}"`,
     setWithTracks: (path, count) =>
       `Set the music folder to "${path}" and added ${plural(count, 'track', 'tracks')}`,
@@ -1655,6 +1748,8 @@ export const en: Messages = {
       'After you change it, the next sync renames the copied tracks (without copying them again).',
     applyLayout: 'Apply Layout',
     layoutApplied: 'Changed the layout. The next sync renames the tracks on the device',
+    layoutNotApplied:
+      'The layout you typed has not been applied. Apply it, or restore the current layout, before syncing',
     /** What to sync (one or the other. ADR-135) */
     syncAll: 'All tracks in the library',
     syncAllHint: 'All playlists and auto playlists are written too.',

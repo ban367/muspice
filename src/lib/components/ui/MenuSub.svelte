@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { ContextMenu } from 'bits-ui';
+  import Icon from './Icon.svelte';
 
   interface Props {
     label: string;
@@ -23,16 +24,7 @@
       <div {...props} class="menu-item">
         {@render icon?.()}
         <span class="menu-label">{label}</span>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="menu-arrow"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-        </svg>
+        <Icon name="chevronRight" class="menu-arrow" />
       </div>
     {/snippet}
   </ContextMenu.SubTrigger>

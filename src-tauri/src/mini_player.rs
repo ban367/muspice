@@ -10,7 +10,7 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
@@ -49,10 +49,12 @@ impl MiniPlayerState {
         }
     }
 
-    fn lock(&self) -> AppResult<std::sync::MutexGuard<'_, Option<NormalBounds>>> {
+    /// ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは、通常の表示の
+    /// 大きさと位置だけ）
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<NormalBounds>> {
         self.normal
             .lock()
-            .map_err(|e| AppError::Lock(format!("ミニプレーヤーの状態を読めません: {}", e)))
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -62,10 +64,18 @@ fn read_bounds(path: &PathBuf) -> Option<NormalBounds> {
     serde_json::from_str(&json).ok()
 }
 
-fn write_bounds(path: &PathBuf, bounds: &NormalBounds) {
+fn write_bounds(path: &Path, bounds: &NormalBounds) {
     let result = serde_json::to_string(bounds)
         .map_err(|e| e.to_string())
-        .and_then(|json| fs::write(path, json).map_err(|e| e.to_string()));
+        .and_then(|json| {
+            // 設定・再生状態と同じく、書きかけで残さない（決まった名前の一時ファイルに書いてから置き換える）
+            crate::atomic_file::replace_file(
+                path,
+                &path.with_extension("json.tmp"),
+                json.as_bytes(),
+            )
+            .map_err(|e| e.to_string())
+        });
     if let Err(e) = result {
         log::warn!(
             "Failed to record the window size before switching to the mini player: {}",
@@ -95,7 +105,7 @@ pub fn enter<R: Runtime>(
     state: &MiniPlayerState,
     always_on_top: bool,
 ) -> AppResult<()> {
-    let mut normal = state.lock()?;
+    let mut normal = state.lock();
     if normal.is_none() {
         // フルスクリーンは、大きさを変えられないため、先に解除する
         if window.is_fullscreen().unwrap_or(false) {
@@ -148,7 +158,7 @@ fn restore<R: Runtime>(window: &WebviewWindow<R>, bounds: &NormalBounds) -> AppR
 
 /// 通常の表示に戻す（ミニプレーヤーでなければ、何もしない）
 pub fn exit<R: Runtime>(window: &WebviewWindow<R>, state: &MiniPlayerState) -> AppResult<()> {
-    let mut normal = state.lock()?;
+    let mut normal = state.lock();
     let Some(bounds) = normal.take() else {
         return Ok(());
     };

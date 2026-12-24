@@ -16,10 +16,10 @@ function keysOf(value: object, prefix = ''): string[] {
 
 describe('メッセージ', () => {
   it('日本語と英語で同じキーを持つ', () => {
-    // エラーコードごとの汎用メッセージは、言語によって含めるコードが違う（下のテスト）
+    // エラーコードごと・理由ごとのメッセージは、言語によって含めるものが違う（下のテスト）
     const keys = (messages: object) =>
       keysOf(messages)
-        .filter((key) => !key.startsWith('errors.byCode.'))
+        .filter((key) => !key.startsWith('errors.byCode.') && !key.startsWith('errors.byReason.'))
         .sort();
     expect(keys(en)).toEqual(keys(ja));
   });
@@ -76,7 +76,7 @@ describe('言語の切り替え', () => {
 
       applyLanguage('en');
       flushSync();
-      expect(values).toEqual(['トラックを選択して再生', 'Select a track to play']);
+      expect(values).toEqual(['曲を選択して再生', 'Select a track to play']);
     });
     cleanup();
   });

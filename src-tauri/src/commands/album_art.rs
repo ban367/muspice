@@ -10,6 +10,7 @@ use super::metadata_cmd::{BulkUpdateResult, file_state_of};
 use super::{file_dialog, run_blocking};
 use crate::error::{AppError, AppResult};
 use crate::events::TracksEdited;
+use crate::held::Held;
 use crate::library::to_count;
 use crate::media_controls::MediaControls;
 use crate::metadata::{
@@ -23,7 +24,6 @@ use crate::validation::validate_track_id;
 use serde::Serialize;
 use specta::Type;
 use std::path::Path;
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
@@ -55,31 +55,27 @@ impl Labels {
 #[derive(Default)]
 pub struct PendingAlbumArt {
     /// （画像を指す印, 画像）。選び直すと置き換える
-    picture: Mutex<Option<(String, EmbeddedPicture)>>,
+    picture: Held<(String, EmbeddedPicture)>,
 }
 
 impl PendingAlbumArt {
     fn hold(&self, picture: EmbeddedPicture) -> String {
         let token = uuid::Uuid::new_v4().to_string();
-        if let Ok(mut current) = self.picture.lock() {
-            *current = Some((token.clone(), picture));
-        }
+        self.picture.hold((token.clone(), picture));
         token
     }
 
     /// 印の画像を返す（違う印・預かっていない時はNone）
     fn get(&self, token: &str) -> Option<EmbeddedPicture> {
-        let current = self.picture.lock().ok()?;
-        current
-            .as_ref()
-            .filter(|(held, _)| held == token)
-            .map(|(_, picture)| picture.clone())
+        self.picture.read(|current| {
+            current
+                .filter(|(held, _)| held == token)
+                .map(|(_, picture)| picture.clone())
+        })
     }
 
     pub fn clear(&self) {
-        if let Ok(mut current) = self.picture.lock() {
-            *current = None;
-        }
+        self.picture.clear();
     }
 }
 
@@ -271,14 +267,17 @@ fn read_picture_file(path: &Path) -> AppResult<EmbeddedPicture> {
         .len();
     if size > MAX_ALBUM_ART_BYTES {
         return Err(AppError::Validation(format!(
-            "画像が大きすぎます（{}MBまで）",
+            "{}（{}MBまで）",
+            crate::error::reason::IMAGE_TOO_LARGE,
             MAX_ALBUM_ART_BYTES / (1024 * 1024)
         )));
     }
 
     let data = std::fs::read(path).map_err(|e| AppError::Io(format!("画像を読めません: {}", e)))?;
     let mime_type = sniff_image_mime_type(&data)
-        .ok_or_else(|| AppError::Validation("JPEGまたはPNGの画像を選んでください".to_string()))?
+        .ok_or_else(|| {
+            AppError::Validation(crate::error::reason::IMAGE_NOT_JPEG_OR_PNG.to_string())
+        })?
         .to_string();
     Ok(EmbeddedPicture { data, mime_type })
 }
@@ -344,9 +343,7 @@ fn write_album_art(
 
         // 2. 書き換えたトラックの画像を読み直させる（記録に失敗しても、古い画像を出さない）
         let written_ids: Vec<String> = written.iter().map(|(id, _, _)| id.clone()).collect();
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.invalidate(&written_ids);
-        }
+        state.invalidate_album_art(&written_ids);
 
         // 3. ロック内: ファイルのサイズ・更新日時をまとめて記録する
         state.with_transaction(|tx| {
@@ -402,13 +399,13 @@ mod tests {
             }
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, title, format, file_size,
-                                             file_modified_at, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?1, 'wav', 1, 1, '2026-01-01', '2026-01-01')",
-                        rusqlite::params![id, path.to_string_lossy(), format!("{id}.wav")],
-                    )
-                    .map_err(|e| AppError::Database(e.to_string()))
+                    let track = crate::models::Track {
+                        title: Some(id.to_string()),
+                        format: "wav".to_string(),
+                        ..crate::test_support::track(id, &path)
+                    };
+                    // ファイルの更新日時を、実際のファイルと違う値で記録しておく（書き込みの後に変わることを確かめる）
+                    crate::repository::insert_track(db, &track, Some(1))
                 })
                 .unwrap();
             path
@@ -477,7 +474,10 @@ mod tests {
             assert_eq!(size, std::fs::metadata(path).unwrap().len() as i64);
             assert_eq!(modified_at, crate::library::get_file_modified_at(path));
             // タグの内容（一覧に出す項目）は変わらないため、更新日時は変えない
-            assert_eq!(fixture.updated_at(id), "2026-01-01");
+            assert_eq!(
+                fixture.updated_at(id),
+                crate::test_support::DEFAULT_TIMESTAMP
+            );
         }
         assert!(extract_album_art(&untouched).unwrap().is_none());
         assert_eq!(fixture.file_state("c"), (1, Some(1)));

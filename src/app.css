@@ -288,6 +288,31 @@ body {
   @apply w-8 h-8 rounded-full border-3 border-border border-t-primary animate-spin;
 }
 
+/* 補足の文（`.hint`）と、設定の項目の名前・説明。
+   上下の余白は、置く側がユーティリティ（`class="hint mt-2"`）か、自分のスタイルで足す。
+   ユーティリティで上書きできるよう、componentsのレイヤーに置く（レイヤーの外に書くと、
+   ユーティリティより優先され、`mt-2`が効かない） */
+@layer components {
+  .hint,
+  .setting-description {
+    @apply text-xs text-text-muted;
+  }
+
+  .setting-label {
+    @apply mb-1 block text-sm font-medium text-text-primary;
+  }
+}
+
+/* プレイリストのアイコンの下地（大きさ・角の丸みは、置く側が決める） */
+.playlist-tile {
+  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-focus) 100%);
+}
+
+/* オートプレイリストは、プレイリストと色を変えて見分ける */
+.playlist-tile.smart {
+  background: linear-gradient(135deg, #f6a13c 0%, #e0567a 100%);
+}
+
 /* 空状態 */
 .empty-state {
   @apply flex flex-col items-center justify-center py-16 px-8 text-center text-text-dimmed;
@@ -361,6 +386,11 @@ body {
 
 .menu-heading {
   @apply py-1.5 px-4 text-xs font-semibold text-text-muted uppercase;
+}
+
+/* 無効な項目の理由など、メニューの中の注記（選べない行） */
+.menu-note {
+  @apply py-1.5 px-4 text-xs text-text-muted;
 }
 
 .menu-title {

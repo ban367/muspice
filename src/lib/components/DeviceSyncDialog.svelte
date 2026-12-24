@@ -5,6 +5,7 @@
   同期中は進捗を表示し、中止できる（閉じる操作は受け付けない）。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
   import { untrack } from 'svelte';
   import { events } from '#lib/bindings.js';
   import {
@@ -23,6 +24,7 @@
   import { Modal } from '#lib/components/ui/index.js';
   import { isDeviceUpToDate, missingSpaceBytes, syncProgressPercent } from '#lib/utils/devices.js';
   import { formatFileSize } from '#lib/utils/format.js';
+  import { listenWhile } from '#lib/utils/listen.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -91,17 +93,18 @@
     progress = null;
     syncError = '';
 
-    let unlisten: (() => void) | null = null;
     try {
-      unlisten = await events.deviceSyncProgress.listen((event) => {
-        if (event.payload.deviceId === deviceId) progress = event.payload;
-      });
-      result = await runMutation.mutateAsync(deviceId);
+      result = await listenWhile(
+        events.deviceSyncProgress,
+        (payload) => {
+          if (payload.deviceId === deviceId) progress = payload;
+        },
+        () => runMutation.mutateAsync(deviceId)
+      );
     } catch (error) {
       syncError = messages.failed(toErrorMessage(error));
     } finally {
       isSyncing = false;
-      unlisten?.();
     }
   }
 
@@ -193,9 +196,7 @@
         {messages.copying(progress.current + 1, progress.total)}
       {/if}
     </p>
-    <div class="progress-bar-container">
-      <div class="progress-bar-fill" style="width: {percent}%"></div>
-    </div>
+    <ProgressBar {percent} label={messages.title(device.name)} size="large" />
     <div class="mt-2 flex flex-col items-center gap-1">
       <p class="text-center text-primary font-semibold m-0">{percent}%</p>
       {#if progress && progress.bytesTotal > 0}
@@ -337,11 +338,7 @@
     @apply text-text-primary;
   }
 
-  /* 余白はここで指定する（スコープ付きのスタイルは、テンプレートのユーティリティより優先されるため） */
-  .hint {
-    @apply text-xs text-text-muted m-0;
-  }
-
+  /* 補足の文（`.hint`。app.css）の余白 */
   .cancelled-hint {
     @apply text-center mb-4;
   }
@@ -396,13 +393,5 @@
 
   .more-items {
     @apply mt-1;
-  }
-
-  .progress-bar-container {
-    @apply w-full h-6 bg-base-400 rounded-full overflow-hidden;
-  }
-
-  .progress-bar-fill {
-    @apply h-full bg-primary transition-[width] duration-300;
   }
 </style>

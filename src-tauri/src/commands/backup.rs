@@ -14,7 +14,6 @@ use crate::state::AppState;
 use serde::Serialize;
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -95,20 +94,9 @@ pub enum RestorePlan {
     },
 }
 
-/// 復元するファイルを選んでから、復元するかを決めるまで預かっているファイル（Tauriの管理状態。多くても1つ）
-#[derive(Default)]
-pub struct PendingRestore(Mutex<Option<PathBuf>>);
-
-impl PendingRestore {
-    fn hold(&self, path: PathBuf) {
-        if let Ok(mut pending) = self.0.lock() {
-            *pending = Some(path);
-        }
-    }
-
-    fn take(&self) -> Option<PathBuf> {
-        self.0.lock().ok().and_then(|mut pending| pending.take())
-    }
+crate::held::held_state! {
+    /// 復元するファイルを選んでから、復元するかを決めるまで預かっているファイル（Tauriの管理状態。多くても1つ）
+    pub struct PendingRestore(PathBuf);
 }
 
 /// アプリのデータのフォルダ
@@ -333,7 +321,7 @@ pub fn cancel_library_restore(pending: tauri::State<'_, PendingRestore>) -> AppR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
     use rusqlite::Connection;
     use std::fs;
 
@@ -379,7 +367,7 @@ mod tests {
             includes_settings,
         } = plan_restore(&backup)
         else {
-            panic!("復元できるはず");
+            panic!("the restore should be possible");
         };
         assert_eq!(file_name, "a.muspicebackup");
         assert!(created_at.is_some());

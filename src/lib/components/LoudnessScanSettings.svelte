@@ -16,7 +16,13 @@
 
   async function handleStart() {
     if (loudnessScan.isRunning || !pendingCount) return;
-    if (!(await confirmDestructive(m.loudnessScan.confirmMissing(pendingCount)))) return;
+    if (
+      !(await confirmDestructive(
+        m.loudnessScan.confirmMissing(pendingCount),
+        m.loudnessScan.confirmMissingOk
+      ))
+    )
+      return;
     await loudnessScan.start(null);
   }
 </script>
@@ -71,7 +77,7 @@
   }
 
   .setting-description {
-    @apply text-xs text-text-muted mt-1 m-0;
+    @apply mt-1;
   }
 
   .pending {

@@ -8,7 +8,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
 import { withErrorToast } from '#lib/queries/shared.js';
-import { invalidateTrackListQueries } from '#lib/queries/tracks.js';
+import { invalidateTrackListQueries } from '#lib/queries/invalidation.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';

@@ -1,8 +1,9 @@
 //! ファイルの整理（タグに基づくリネーム・移動）と、音楽フォルダへ集めるコマンド
 
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::events::{LibraryChanged, OrganizeProgress};
+use crate::events::OrganizeProgress;
 use crate::file_organize::{
     self, CopiedMove, OrganizePlan, OrganizeStatus, Plan, PlannedMove, Template,
 };
@@ -54,32 +55,9 @@ pub struct OrganizeResult {
     pub cancelled: bool,
 }
 
-/// 整理の実行の状態（Tauriの状態として管理する。同時に実行できる整理は1つ）
-#[derive(Default)]
-pub struct OrganizeState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl OrganizeState {
-    /// 整理を始める。ほかの整理が実行中ならNone（返したガードを破棄すると、実行中の印が外れる）
-    fn begin(&self) -> Option<OrganizeGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(OrganizeGuard { state: self })
-    }
-}
-
-struct OrganizeGuard<'a> {
-    state: &'a OrganizeState,
-}
-
-impl Drop for OrganizeGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 整理の実行の状態（Tauriの状態として管理する。同時に実行できる整理は1つ。`JobState`）
+    pub struct OrganizeState;
 }
 
 /// 移す先（書式と、音楽フォルダへ集める時は音楽フォルダ）
@@ -109,7 +87,7 @@ fn resolve_destination(
                 .state::<AppState>()
                 .with_db(|db| find_music_folder(db))?
                 .ok_or_else(|| {
-                    AppError::NotFound("音楽フォルダが設定されていません".to_string())
+                    AppError::NotFound(crate::error::reason::MUSIC_FOLDER_NOT_SET.to_string())
                 })?;
             let folder = PathBuf::from(folder.path);
             if !folder.is_dir() {
@@ -222,7 +200,7 @@ pub async fn plan_file_organize(
 /// 計画は呼ばれた時点で立て直し、動かせる曲だけを移す（移動先がふさがっている曲などは動かさない）。
 /// トラックのID・お気に入り・再生回数・プレイリストへの登録は、変えない。
 /// 移せなかった曲は、結果の`errors`へ理由を入れて残りを続ける。曲ごとに`OrganizeProgress`を送り、
-/// `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`LOCK`。
+/// `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`BUSY`。
 #[tauri::command]
 #[specta::specta]
 pub async fn organize_files(
@@ -237,14 +215,14 @@ pub async fn organize_files(
         let organize = app.state::<OrganizeState>();
         let _running = organize
             .begin()
-            .ok_or_else(|| AppError::Lock("ファイルの整理を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy(crate::error::reason::ORGANIZE_RUNNING.to_string()))?;
         let state = app.state::<AppState>();
         let result = organize_blocking(
             state.inner(),
             &track_ids,
             &destination,
             &Execution {
-                cancel: &organize.cancel,
+                cancel: organize.cancel_flag(),
                 on_progress: &|progress| {
                     if let Err(e) = progress.emit(&app) {
                         log::warn!("Failed to emit organize progress event: {}", e);
@@ -255,12 +233,8 @@ pub async fn organize_files(
         )?;
         if result.moved_count > 0 {
             // フォルダの画像を使う曲は、フォルダが変わると画像も変わるため、アルバムアートを読み直させる
-            if let Ok(mut cache) = state.album_art_cache.lock() {
-                cache.clear();
-            }
-            if let Err(e) = LibraryChanged.emit(&app) {
-                log::warn!("Failed to emit library change event: {}", e);
-            }
+            state.clear_album_art_cache();
+            notify_library_changed(&app);
         }
         Ok(result)
     })
@@ -273,9 +247,7 @@ pub async fn organize_files(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_file_organize(organize: State<'_, OrganizeState>) -> AppResult<()> {
-    if organize.running.load(Ordering::SeqCst) {
-        organize.cancel.store(true, Ordering::SeqCst);
-    }
+    organize.request_cancel();
     Ok(())
 }
 
@@ -335,12 +307,8 @@ pub(super) fn keep_music_folder_organized(
         && *moved_count > 0
     {
         // フォルダの画像を使う曲は、フォルダが変わると画像も変わるため、アルバムアートを読み直させる
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
-        if let Err(e) = LibraryChanged.emit(app) {
-            log::warn!("Failed to emit library change event: {}", e);
-        }
+        state.clear_album_art_cache();
+        notify_library_changed(app);
     }
     result
 }
@@ -451,8 +419,10 @@ fn execute_plan(
         })?;
         if required_bytes.saturating_add(SPACE_MARGIN_BYTES) > free_bytes {
             return Err(AppError::Validation(format!(
-                "音楽フォルダのドライブの空き容量が足りません（必要: {}バイト、空き: {}バイト）",
-                required_bytes, free_bytes
+                "{}（必要: {}バイト、空き: {}バイト）",
+                crate::error::reason::MUSIC_FOLDER_DRIVE_FULL,
+                required_bytes,
+                free_bytes
             )));
         }
     }
@@ -619,8 +589,8 @@ fn record_moves(state: &AppState, moved: &[&PlannedMove]) -> AppResult<Vec<AppRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
-    use crate::models::ReplayGain;
+
+    use crate::test_support::TempDir;
     use std::cell::RefCell;
     use std::fs;
 
@@ -636,35 +606,13 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"data").unwrap();
         let track = Track {
-            cue: None,
-            id: uuid::Uuid::new_v4().to_string(),
-            file_path: path.to_str().unwrap().to_string(),
-            file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
             title: Some(title.to_string()),
             artist: Some("Artist".to_string()),
             album: Some("Album".to_string()),
-            album_artist: None,
-            genre: None,
-            year: None,
             track_number: Some(number),
-            disc_number: None,
             duration: Some(200),
             file_size: 4,
-            format: "mp3".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            replay_gain: ReplayGain::default(),
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(uuid::Uuid::new_v4().to_string(), path)
         };
         state
             .with_db(|db| crate::repository::insert_track(db, &track, Some(1)))
@@ -964,7 +912,7 @@ mod tests {
             &Execution {
                 cancel: &AtomicBool::new(false),
                 on_progress: &|_| {},
-                discard: &|_| panic!("元は消さない"),
+                discard: &|_| panic!("the source must not be removed"),
             },
         )
         .unwrap();

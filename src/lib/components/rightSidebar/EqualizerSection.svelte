@@ -23,6 +23,7 @@
   import SidePanelToggle from './SidePanelToggle.svelte';
   import SidePanelSlider from './SidePanelSlider.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // ビルトインプリセットの選択肢（名前は、表示の言語に合わせてテンプレートで`m`から読む）
   const builtinPresetOptions: BuiltinPresetName[] = [
@@ -96,7 +97,7 @@
 
   // カスタムプリセットを削除
   async function deletePreset(name: string) {
-    if (await confirmDestructive(m.equalizer.confirmDeletePreset(name))) {
+    if (await confirmDestructive(m.equalizer.confirmDeletePreset(name), m.common.delete)) {
       equalizer.deleteCustomPreset(name);
     }
   }
@@ -178,18 +179,7 @@
         title={m.equalizer.deletePreset}
         aria-label={m.equalizer.deletePreset}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
-        </svg>
+        <Icon name="clear" />
       </button>
 
       <!-- リセットボタン -->
@@ -317,7 +307,7 @@
            cursor-pointer transition-all duration-200 flex items-center justify-center;
   }
 
-  .icon-btn svg {
+  .icon-btn :global(svg) {
     @apply w-3.5 h-3.5;
   }
 

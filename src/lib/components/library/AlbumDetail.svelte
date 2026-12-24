@@ -10,6 +10,7 @@
   import type { AlbumGroup, AlbumSummary } from '#lib/types/models.js';
   import { useAlbumTracksQuery } from '#lib/queries/tracks.js';
   import { albumKey } from '#lib/utils/albumKey.js';
+  import { trackTotals } from '#lib/utils/trackTotals.js';
   import ArtistAlbumsView from './ArtistAlbumsView.svelte';
 
   interface Props {
@@ -32,7 +33,7 @@
         sortName: album.sortName,
         artist: album.artist,
         trackCount: tracks.length,
-        totalDuration: tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0),
+        totalDuration: trackTotals(tracks).duration,
         representativeTrackId: album.representativeTrackId,
         tracks
       }

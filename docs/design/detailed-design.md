@@ -271,6 +271,7 @@ export interface SmartPlaylist {
   - 中止の印を、実行しているスレッドにだけ見せる仕組みは、`cancel_scope.rs`にある（`CancelFlag::begin`・`is_cancelled`）。設定の画面から始めた再スキャン（`RescanCancel`・`cancel_library_rescan`）も、同じ仕組みで中止できる。設定の「ライブラリ」は、再スキャンの進み具合の横に「中止」を出し、中止した後のフォルダは再スキャンしない（「すべて再スキャン」）
   - 画面（`importer`・`ImportDialog`）: 取り込み中は、ダイアログに「中止」と「バックグラウンドで続ける」を出す。ダイアログは取り込み中も閉じられ（背景のクリック・Escも同じ）、閉じている間は進み具合が届いても開かない。終わった時に閉じていれば通知で知らせ、読めなかったファイル・コピーしなかった曲がある時と、失敗した時は、ダイアログを開いて出す。取り込み中に次の取り込み（ドロップ・メニュー）を始めようとした時は、実行中であることを知らせて、ダイアログを出す
 - フォルダの走査（`library::scan_directory`。インポートと再スキャンで共通）: 中のフォルダを読めなくても（権限がないなど）、ほかのフォルダの走査は続ける。読めなかったフォルダは結果の`errors`に入れる。指定したフォルダそのものを読めない場合はエラーにする。シンボリックリンクはたどる（リンクで置いたフォルダ・ファイルも取り込む）が、たどっている途中のフォルダへ戻るリンク（親フォルダを指すリンクなど）は、終わらなくなるためたどらない（ADR-057）
+- 取り込み（`import_audio_files`）は、名前をUTF-8として扱えないファイル（SMB・NFSなどで起きうる）を、そのファイルだけ取り込めなかったものとして`errors`に入れ、残りを続ける（再スキャンも、同じファイルを飛ばす）。タグから読む番号・合計・長さ・ビットレート・サンプルレートは、`i32`に収まらない値を使わない（長さは上限にする。負の値をDBに入れない）
 - 走査で読み飛ばす場所（`library::ScanExclusions`。ADR-062）: 指定したフォルダより下の、次のものは中をたどらない（指定したフォルダそのものは、名前によらず読む）
   - どのライブラリフォルダでも（`library::is_always_skipped`）: 名前が`.`で始まるフォルダとファイル（`.Trashes`・`.Spotlight-V100`・外付けドライブの`._曲名.mp3`など）、ゴミ箱とOS・NASが管理するフォルダ（`$RECYCLE.BIN`・`RECYCLER`・`System Volume Information`・`Network Trash Folder`・`#recycle`・`#snapshot`・`@Recycle`・`@eaDir`。大文字と小文字は区別しない）、macOSのパッケージ（拡張子で判定する。`.app`・`.bundle`・`.framework`・`.plugin`・`.component`・`.vst`・`.vst3`・`.band`・`.logicx`・`.logic`・`.musiclibrary`・`.tvlibrary`・`.photoslibrary`・`.photolibrary`・`.fcpbundle`・`.imovielibrary`・`.theater`）
   - ライブラリフォルダごとの読み込まないフォルダ（`library_folder_exclusions`）。フォルダのインポートでは、選んだフォルダが登録済みのフォルダ（かその中）ならそのフォルダの除外を、新しく登録するフォルダなら、直下にある既知のアプリのフォルダ（`Music`・`iTunes`・`MusicBee`・`GarageBand`・`Logic`・`Audio Music Apps`。`Music`は、中に`*.musiclibrary`か`Media.localized`がある時だけ）と、まとめる中のフォルダの除外（外のフォルダからの相対パスに直す）を効かせ、登録する時に記録する。登録済みのフォルダを含む既定の除外は入れない。除外したフォルダの中を選んでインポートした場合は、選んだものとして読む
@@ -400,12 +401,13 @@ export interface SmartPlaylist {
 - フォルダの走査（インポート・再スキャン）で、`.cue`を集め、CUEシートが指す音声ファイルを、その曲の仮想のパス`{CUEシートのパス}#{2桁の曲番号}`（`/Music/Album/Album.cue#03`）に置き換える（`cue::expand`）。音声ファイルそのものは登録しない
   - 置き換えるのは、`FILE`の曲が2曲以上で、すべての曲に`INDEX 01`がある場合だけ。音声ファイルは、`FILE`の名前で探し、なければ同じフォルダの同じ名前（拡張子だけ違う。大文字と小文字は区別しない）のファイルが1つだけの時に使う。1つの音声ファイルを指すCUEシートが複数ある時は、名前の順で最初のもの
   - CUEシートは1MBまで。UTF-8でなければShift_JISとして読む（`m3u::decode`）。読めない行は飛ばす（曲番号の読めない`TRACK`の中の行も飛ばす）
+  - 曲に分けるのは、曲の番号がどれも1〜99で、重なっていないCUEシートだけ（`CueSheet::is_expandable`。ADR-147）。番号を読めない`TRACK`（数ではない・大きすぎる）があるCUEシートも、曲に分けない。それ以外のCUEシートの音声ファイルは、ふつうのファイルのまま。位置（`mm:ss:ff`）は、あふれる値を読めない行として扱う。`REM DATE`の年は、1000〜9999だけを使う（タグの年と同じ）
 - 曲の内容（`cue::build_track`）: タイトル・アーティスト・作曲者はCUEシートの曲の`TITLE`・`PERFORMER`・`SONGWRITER`（アーティストがなければシートの`PERFORMER`）。アルバム・アルバムアーティスト・ジャンル・年・ディスク番号は、シートの`TITLE`・`PERFORMER`・`REM GENRE`・`REM DATE`・`REM DISCNUMBER`で、ないものは音声ファイルのタグから補う。トラック番号はCUEシートの番号、長さは区切りから求める（最後の曲は、ファイルの長さまで）。大きさは音声ファイル全体の大きさ、形式・ビットレートなどは音声ファイルのもの
 - 変更の判定（再スキャン・どのライブラリフォルダにも属さない曲の確認）: 大きさは音声ファイルの大きさ、更新日時は、CUEシートと音声ファイルの新しい方（`cue::file_state`）。どちらかがなければ、見つからない曲にする（取り込み・再スキャンで記録する更新日時も同じ。`library::get_file_modified_at`）。フォルダの監視は、`.cue`の変更でも再スキャンする
 - 移動・改名の対応付け（再スキャン・取り込み・「フォルダから探す」。`track_relink`）: 同じCUEシートの曲は、どれも大きさと更新日時が同じため、更新日時で比べる時は、ファイル名（`Album.cue#03`。曲番号を含む）も同じものに限る（タグと長さが同じなら、ファイル名によらず対応付ける）。対応付けた時は、新しい音声ファイルと区切り（`cue_source`・`cue_start`・`cue_end`）も記録する（`repository::relink_track`）。ライブラリフォルダの場所の付け替えでは、`cue_source`も同じ接頭辞で付け替える。「ファイルの場所を指定」（`locate_track_file`）は、1つのファイルに結び付けられないため`VALIDATION`（右クリックの項目も無効）
 - ファイルのコピー（音楽フォルダへのコピー）はしない（ライブラリフォルダの中の曲と同じく参照する）
 - 再生: `playback_play`・`playback_set_next`は、`cue.source`を開いて`cue.start`〜`cue.end`だけを再生する（`TrackRegion`。下の「再生エンジン」）。Now Playingのアートワークも音声ファイルから読む
-- ファイルを書き換える操作は、CUEシートの曲を含むと`VALIDATION`（`commands::reject_cue_tracks`・`repository::ensure_no_cue_tracks`）: `update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`・`open_track_editor`・`set_album_art`・`remove_album_art`・`plan_conversion`・`convert_tracks`・`start_loudness_scan`・`plan_file_organize`・`organize_files`。フロントの右クリックのメニュー（曲の情報の編集・タグの一括ツール・ファイルの整理・形式の変換・音量の解析。アルバムのメニューの曲の情報の編集も）と、右サイドバーの編集も無効にする。曲の情報の編集画面で前後の曲へ移る時（`move_track_editor`）は、CUEシートの曲を飛ばす
+- ファイルを書き換える操作は、CUEシートの曲を含むと`VALIDATION`（`commands::reject_cue_tracks`・`repository::ensure_no_cue_tracks`）: `update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`・`open_track_editor`・`set_album_art`・`remove_album_art`・`plan_conversion`・`convert_tracks`・`start_loudness_scan`・`plan_file_organize`・`organize_files`。フロントの右クリックのメニュー（曲の情報の編集・タグの一括ツール・ファイルの整理・形式の変換・音量の解析。アルバムのメニューの曲の情報の編集も）と、メニューバーの「曲の情報を編集」は、選んだ曲からCUEシートの曲を除いて実行し、除いた曲数を通知する（`#lib/utils/cueTracks`の`rewritableTracks`・`notifyCueTracksSkipped`。1曲混ざっただけで、選択の全部に使えなくしない。ADR-152）。選んだ曲がすべてCUEシートの曲の時は、項目を無効にして、メニューに理由（「CUEシートの曲では使えません」）を出す。右サイドバーの編集のボタンは無効にし、ツールチップに理由を出す。見つからない曲の「ファイルの場所」は、どの入口（右クリックのメニュー・メニューバーの「ファイルの場所を開く」・右サイドバーのパスの横のボタン）でも、場所を指定するダイアログになる（見つからないCUEシートの曲は、項目・ボタンは無効、メニューバーからは理由を通知する。`#lib/utils/trackActions`。ADR-154）。一覧の形式の列・曲の情報のパネルは、CUEシートの曲の形式に印を付ける（「FLAC（CUE）」。`trackCellText`）。曲の情報の編集画面で前後の曲へ移る時（`move_track_editor`）は、CUEシートの曲を飛ばす
 - 評価（`set_rating`）は、DBだけに記録する（タグには書かない。再スキャンで読み直しても変えない）
 - 対象から外すもの: デバイスへの転送・曲の解析（テンポ・キー）・音量の解析のまだの曲の数・タグの値の候補（`get_track_tag_values`）・歌詞（`get_track_lyrics`は`null`）・ライブラリのXMLとプレイリストのM3Uの書き出し（ほかのアプリが読めるファイルがない。CSVには、ライブラリの一覧として仮想のパスのまま書く）
 - アルバムアート（`get_album_art`）は、音声ファイルから読む。「Finderで表示」（`show_in_folder`）は、CUEシートを選ぶ
@@ -422,10 +424,10 @@ export interface SmartPlaylist {
 | `relink_sync_device`         | `deviceId`           | `SyncDevice \| null`   | Rust側でフォルダを選ぶダイアログを開き、転送先をそのフォルダに変える（選ばなかった場合は`null`。デバイスが見つからなければ、ダイアログを開かずに`NOT_FOUND`）。別のデバイスの管理ファイルがあるフォルダは`VALIDATION`。管理ファイルがなければ、このデバイスの管理ファイルを作る                                                                                                                                                                                                                                            |
 | `remove_sync_device`         | `deviceId`           | `void`                 | 登録を解除する。デバイス上の曲と管理ファイルは消さない                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `plan_device_sync`           | `deviceId`           | `DeviceSyncPlan`       | 差分を調べる（デバイスには書き込まない）。接続されていなければ`NOT_FOUND`、ライブラリの曲がデバイスのフォルダの中にあれば`VALIDATION`（ADR-140）                                                                                                                                                                                                                                                                                                                                                                           |
-| `run_device_sync`            | `deviceId`           | `DeviceSyncResult`     | 同期する。`DeviceSyncProgress`を送る。他の同期が実行中なら`LOCK`、対象を選んでいない・空き容量が足りない・ライブラリの曲がデバイスのフォルダの中にある（ADR-140）場合は`VALIDATION`。ファイル単位の失敗は`errors`に入れて続け、デバイスが外れた場合は`IO`で中止する                                                                                                                                                                                                                                                        |
+| `run_device_sync`            | `deviceId`           | `DeviceSyncResult`     | 同期する。`DeviceSyncProgress`を送る。他の同期が実行中なら`BUSY`、対象を選んでいない・空き容量が足りない・ライブラリの曲がデバイスのフォルダの中にある（ADR-140）場合は`VALIDATION`。ファイル単位の失敗は`errors`に入れて続け、デバイスが外れた場合は`UNAVAILABLE`で中止する                                                                                                                                                                                                                                               |
 | `cancel_device_sync`         | なし                 | `void`                 | 実行中の同期を中止する（コピー中のファイルの途中でも止める）                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `get_sync_selection_summary` | `deviceId`           | `SyncSelectionSummary` | 同期する内容の曲数と、ライブラリでのサイズの合計（`{ trackCount, totalBytes }`）。デバイスには触れず、ライブラリの記録から求める（接続されていなくても求められる。コピー済みかどうか・曲に添えるファイルは含めない。ADR-113）                                                                                                                                                                                                                                                                                              |
-| `eject_sync_device`          | `deviceId`           | `void`                 | デバイスのドライブを取り出す（macOS。`/usr/sbin/diskutil eject`）。転送先のフォルダが`/Volumes/<名前>`の下にない場合は`VALIDATION`、同期の実行中は`LOCK`、ドライブが見つからない場合は`NOT_FOUND`、ほかのアプリがファイルを開いているなどで取り出せない場合は`IO`（ADR-113）                                                                                                                                                                                                                                               |
+| `eject_sync_device`          | `deviceId`           | `void`                 | デバイスのドライブを取り出す（macOS。`/usr/sbin/diskutil eject`）。転送先のフォルダが`/Volumes/<名前>`の下にない場合は`VALIDATION`、同期の実行中は`BUSY`、ドライブが見つからない場合と、転送先のフォルダの管理ファイルがこのデバイスのものでない場合（同じ名前の別のドライブが付いている。取り出す直前に確かめる。ADR-149）は`NOT_FOUND`、ほかのアプリがファイルを開いているなどで取り出せない場合は`UNAVAILABLE`（ADR-113）                                                                                               |
 
 転送先のフォルダは`register_sync_device`と`relink_sync_device`でRust側のダイアログから選び（WebViewからパスを受け取らない。ADR-065）、それ以外はデバイスのIDからDBで解決する。ライブラリフォルダとの重なりは、シンボリックリンクを解決したパスと、解決する前のパスの両方で比べる（どちらかで重なれば`VALIDATION`）。逆向き（デバイスのフォルダと重なる場所を、参照して取り込む・音楽フォルダにする・見つからない曲に結び付ける）も断る。前から重なっているライブラリのために、同期の前にも確かめ、ファイルがデバイスのフォルダの中にあるライブラリの曲が1つでもあれば、差分を調べずに`VALIDATION`にする（その曲のファイルを、古いコピーとして消したり、配置に合わせて動かしたりしないように。`commands/devices.rs`の`prepare_sync`。ADR-140）。
 
@@ -469,7 +471,7 @@ export interface SmartPlaylist {
 
 デバイスの設定`copyExtras`（既定はオン）がオンの時は、同期する曲に添えて、歌詞ファイルとフォルダの画像もコピーする。
 
-- 対象: 曲と同じフォルダにある、同じ名前の歌詞ファイル（`.lrc`。拡張子の大文字と小文字は区別しない。`get_track_lyrics`が読むもの）と、フォルダの画像（アルバムアートの表示と同じものを選ぶ。名前の優先順に試し、10MB以下で中身がJPEGかPNGのもののうち最初の1つ）。元のファイルが見つからない曲には添えない
+- 対象: 曲と同じフォルダにある、同じ名前の歌詞ファイル（`.lrc`。拡張子の大文字と小文字は区別しない。`get_track_lyrics`が読むもの）と、フォルダの画像（アルバムアートの表示と同じものを選ぶ。名前の優先順に試し、10MB以下で中身がJPEGかPNGのもののうち最初の1つ）。元のファイルが見つからない曲には添えない。歌詞ファイルは1MBまで（歌詞として読む大きさ）。シンボリックリンクの歌詞ファイル・画像は添えない（リンク先の中身を、デバイスへ書き出さない。ADR-149）
 - 置く場所: 歌詞ファイルは、デバイス上の曲と同じ名前（拡張子は`.lrc`。連番の付いた曲は連番も同じ）。フォルダの画像は、デバイス上の曲のフォルダに、元と同じ名前で置く（`Music`フォルダ・デバイスのフォルダの直下の曲には置かない）。同じ場所になる画像（同じフォルダの曲）は、曲順で最初の曲のものを使う
 - 記録があり、元のファイルが同じで変わっておらず（サイズ・更新日時。曲と同じく夏時間のずれを許す）、デバイス上にもある: そのまま残す。変わった・ない: 同じ場所にコピーし直す
 - 記録がない: デバイス上になければコピーする。同じサイズのファイルがあれば、コピー済みとして記録する。違うファイルがあれば、置かない（上書きしない。連番も付けない）
@@ -484,14 +486,14 @@ export interface SmartPlaylist {
 - 配置: 拡張子を`.m4a`にする（書式は同じ）
 - 差分: 管理ファイルに、変換の設定（`transcode`。`aac-256`など）とデバイス上のサイズ（`deviceSize`）を記録し、元のファイルのサイズ・更新日時に加えて、変換の設定も同じ時だけそのまま残す。設定を変えた曲はコピーし直す（拡張子が変わる場合は、新しい場所にコピー（変換）できてから古いファイルを削除する（`CopyOp::replaces`）。変換に失敗した・中止した時に、デバイスに曲がなくならないようにするため。名前の変更にはしない）。記録のない同じ名前のファイルは、変換した曲か分からないため、コピー済みとして扱わない
 - 容量: 変換する曲のデバイス上のサイズは、ビットレート×長さに256KiB（タグ・アルバムアートの分）を足した見積もり（長さが分からない曲は元のサイズ）。埋め込みの画像が大きい曲などで見積もりより大きくなり、変換の途中でデバイスの空き容量がなくなった（16MiB未満）場合は、普通のコピーと同じく、コピーを打ち切る
-- 実行: デバイスの同じフォルダの一時的な名前（`.<UUID>.converting.m4a`）に変換し、タグ・評価・ゲイン・アルバムアートを写してから置き換える（`transcode::convert_file`）。デコードした音声の一時ファイルは、Macの一時フォルダに置く。変換した曲はキャッシュしない（管理ファイルの記録で、変わっていない曲は変換し直さない）。進捗（`DeviceSyncProgress.converting`）で、変換している曲を知らせる
+- 実行: デバイスの同じフォルダの一時的な名前（`.<UUID>.converting.m4a`）に変換し、タグ・評価・ゲイン・アルバムアートを写してから置き換える（`transcode::convert_file`）。デコードした音声の一時ファイルは、Macの一時フォルダ（`muspice-device-sync`）に置く。異常終了で残った一時的なファイルは、変換のある同期の始めに消す（デバイスは、変換した曲を置くフォルダの`.<UUID>.converting.m4a`。Macは、最後に書かれてから1時間より古い`<UUID>.caf`）。変換した曲はキャッシュしない（管理ファイルの記録で、変わっていない曲は変換し直さない）。進捗（`DeviceSyncProgress.converting`）で、変換している曲を知らせる
 - 同期する内容の見通し（`get_sync_selection_summary`）は、変換を考えず、ライブラリでのサイズの合計のまま
 
 #### 同期の実行（`device_transfer::execute_plan`）
 
-- 順序は「削除（曲・曲に添えるファイル） → リネーム → コピー（曲 → 曲に添えるファイル） → プレイリスト」。空になったフォルダ（`Music`・`Playlists`フォルダを含む）は削除する。`Playlists`フォルダは、書き出す時になければ作る。中止された場合と、デバイスの容量が足りなくなった場合は、曲に添えるファイルをコピーしない
-- コピーは別名（`.part`）に書いてから置き換える。一時ファイルの名前にあるものは消してから新しく作る（シンボリックリンクをたどらない。`device_manifest::create_temp_file`）。アルバムの曲順にコピーする
-- 管理ファイルは、削除・リネームの後、50曲コピーするごと、最後に保存する（別名で書いてから置き換える）
+- 順序は「削除（曲・曲に添えるファイル） → リネーム → コピー（曲 → 曲に添えるファイル） → プレイリスト」。空になったフォルダ（`Music`・`Playlists`フォルダを含む）は削除する（`.DS_Store`・`Thumbs.db`・`desktop.ini`だけが残るフォルダも、空とみなす。ファイルの整理と同じ`file_organize::remove_empty_folders`）。`Playlists`フォルダは、書き出す時になければ作る。中止された場合と、デバイスの容量が足りなくなった場合は、曲に添えるファイルをコピーしない
+- コピーは別名（`.part`）に書き、ディスクへ書き出してから（`sync_all`）置き換える（変換した曲も同じ。取り出さずに外した時に、記録はあるのに中身の欠けた曲を残さない。ADR-149）。一時ファイルの名前にあるものは消してから新しく作る（シンボリックリンクをたどらない。`device_manifest::create_temp_file`）。アルバムの曲順にコピーする
+- 管理ファイルは、削除・リネームの後、50曲コピーするごと、変換した曲は1曲ごと、最後に保存する（別名で書いてから置き換える）。変換した曲は、記録がないと次の同期で引き継げず（変換後のサイズが分からない）、別の名前でもう一度変換するため
 - 中止された場合と、デバイスの容量が足りなくなった場合は、プレイリストを書き出さずに終わる（コピー済みの曲は記録する）。最終同期の日時は、中止されなかった場合だけ記録する
 - 空き容量は、コピーする容量から削除で空く容量を引いたものに1MiBを足して判定する
 
@@ -528,6 +530,7 @@ export interface SmartPlaylist {
 - `path`はデバイスのフォルダからの相対パス（区切りは`/`）。`size` / `modifiedAt`はコピーした時点の元のファイルのもの
 - 変換してコピーした曲（ADR-118）は、`deviceSize`（デバイス上のサイズ）と`transcode`（変換の設定。`aac-256`など）も持つ。変換していない曲は、どちらも持たない。項目を足す前の版は、この項目を読まずに書き直すため、その版で同期すると、変換した曲はサイズが合わず、元のファイルでコピーし直される
 - 読むときに、フォルダの外を指すパス（空の要素・`.`・`..`・絶対パス・`\`や`:`を含むもの・`.muspice`の中）の記録は無視する。壊れている場合は`IO`、`version`が新しい場合は`VALIDATION`でエラーにする（空として扱わない）
+- 読むのは、通常のファイルで、64MBまでのものだけ。リンクをたどらず、待たずに開き（`O_NOFOLLOW`・`O_NONBLOCK`）、開いたファイルそのものの種類と大きさを確かめる（確かめてから開くまでの間に、差し替えられたものを読まない）（シンボリックリンク・フォルダ・名前付きパイプなどと、大きすぎるファイルは、同期では`IO`、接続の判定（`read_device_id`）では「接続していない」になる。接続の判定は、登録したデバイスのフォルダを数秒おきに読むため。ADR-149）
 
 ### 設定
 
@@ -578,9 +581,9 @@ export interface SmartPlaylist {
 
 ### カスタムプロトコル
 
-| URL                                                                                | 応答                                                                                                                                                                                                          | 備考                                                                                                                                                                                     |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `albumart://localhost/<trackId>`（Windowsは`http://albumart.localhost/<trackId>`） | 画像（埋め込みの画像。なければ同じフォルダの画像。`Content-Type`は画像のMIMEタイプ。埋め込みの画像は中身で判定し、JPEG・PNGでない画像だけタグに書かれた種類を使う） / アートなし・未登録は404 / 不正なIDは400 | `<img>`から読み込む。フロントは`albumArtUrl(trackId)`でURLを作る（アプリで画像を書き換えた曲は、読み直させるために`?v=<版>`を付ける。Rust側はパスだけを見る）。`Cache-Control: no-store` |
+| URL                                                                                | 応答                                                                                                                                                                                                                                                                                                                                                                                                                                            | 備考                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `albumart://localhost/<trackId>`（Windowsは`http://albumart.localhost/<trackId>`） | 画像（埋め込みの画像。なければ同じフォルダの画像。`Content-Type`は画像のMIMEタイプ。埋め込みの画像は中身で判定し、JPEG・PNGでない画像だけ、タグに書かれた種類を使う。使うのは`image/gif`・`image/bmp`・`image/tiff`・`image/webp`（と`image/jpeg`・`image/png`）だけで、ほかの種類・書かれていない場合は`application/octet-stream`にする。32MBを超える埋め込みの画像は、ないものとして扱う。ADR-148） / アートなし・未登録は404 / 不正なIDは400 | `<img>`から読み込む。フロントは`albumArtUrl(trackId)`でURLを作る（アプリで画像を書き換えた曲は、読み直させるために`?v=<版>`を付ける。Rust側はパスだけを見る）。`Cache-Control: no-store`・`X-Content-Type-Options: nosniff` |
 
 ### イベント（バックエンド→フロントエンド）
 
@@ -594,7 +597,7 @@ export interface SmartPlaylist {
 | `OrganizeProgress`      | `{ current, total, currentFile }`                                              | `organize_files`（曲を移し始めるたび）                                                                                                                                                                                                        |
 | `ConvertProgress`       | `{ current, total, currentFile }`                                              | `convert_tracks`（曲の変換が済むたび。失敗した曲を含む）                                                                                                                                                                                      |
 | `LoudnessScanProgress`  | `{ current, total, currentFile }`                                              | `start_loudness_scan`（曲を読み終わるたび）                                                                                                                                                                                                   |
-| `LoudnessScanFinished`  | `LoudnessScanResult`                                                           | `start_loudness_scan`が終わった時（中断した場合を含む）                                                                                                                                                                                       |
+| `LoudnessScanFinished`  | `LoudnessScanResult`                                                           | `start_loudness_scan`が終わった時（中止した場合を含む）                                                                                                                                                                                       |
 | `MusicAnalysisProgress` | `MusicAnalysisStatus`                                                          | 曲の解析を始めた時・1曲を解析するたび・終わった（止めた）時                                                                                                                                                                                   |
 | `DeviceSyncProgress`    | `{ deviceId, current, total, bytesDone, bytesTotal, currentFile, converting }` | `run_device_sync`（コピーするファイルごと。大きなファイルでは途中でも送る）                                                                                                                                                                   |
 | `ShowAboutDialog`       | なし                                                                           | メニュー「Muspice について」                                                                                                                                                                                                                  |
@@ -627,6 +630,7 @@ export interface SmartPlaylist {
 | ヘルプ     | Muspice について・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                                                                       |
 
 - `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）
+- メインウィンドウでダイアログを開く・表示を切り替える項目（「フォルダをインポート...」「ファイルをインポート...」「Muspice について」「ミニプレーヤー」。イベントは`OpenImportDialog`・`ImportFilesRequested`・`ShowAboutDialog`・`ToggleMiniPlayer`）も、`MenuCommand`と同じ決まりで送る（`menu::send_to_main_window`: 曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し、ほかの時はメインウィンドウを前面に出してから送る。メニューバーに常駐して隠している間に選んでも、見えない所でダイアログを開かない）。フロントエンドは、ダイアログを開いている間は受け付けない（`menuCommands`の`isMenuBlocked`。開いているダイアログの上に、別のダイアログを重ねない。ADR-156）
 - フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索は、ミニプレーヤーの間は通常の表示に戻してから行う
   - 新規プレイリスト: サイドバーの「+」と同じく、名前の入力を開く（サイドバーのプレイリストの一覧が受け持つ）
   - 検索: 表示中の画面の一覧の検索欄（`LibraryHeader`の入力欄）へ移り、文字を選ぶ。検索欄のない画面では、曲の画面を開いてから移る。Now Playingの画面は閉じる
@@ -698,20 +702,20 @@ export interface SmartPlaylist {
 | `get_convert_formats` | なし                  | `ConvertFormat[]`       | 変換先にできる形式を返す。この環境で変換できなければ（macOSでない・`afconvert`がない）空で、画面は変換の項目を出さない                        |
 | `plan_conversion`     | `trackIds`, `options` | `ConvertPlan`           | 変換の計画（曲ごとの出力先と、変換するかどうか）を返す。ファイルは作らない                                                                    |
 | `convert_tracks`      | `trackIds`, `options` | `ConvertResult \| null` | 変換する。書き出しでは、書き出すフォルダを選ぶダイアログを開く（選ばなければ`null`）。終わるまで返らない（進捗は`ConvertProgress`で知らせる） |
-| `cancel_conversion`   | なし                  | `void`                  | 実行中の変換を中断する（実行中でなければ何もしない）                                                                                          |
+| `cancel_conversion`   | なし                  | `void`                  | 実行中の変換を中止する（実行中でなければ何もしない）                                                                                          |
 
 - `ConvertOptions`: `{ format: 'aac' | 'alac' | 'flac' | 'wav' | 'aiff', aacBitrateKbps: number, mode: 'export' | 'replace', template: string, addToLibrary: boolean }`。`aacBitrateKbps`は128・192・256・320のどれか（AACの時だけ確かめる。モノラルは半分にし、その音声で使えない値（`afconvert`が使えない設定のエラーを出した場合）だけ、エンコーダーの既定の値でやり直してログに残す。ほかの理由の失敗はやり直さない）。`template`は、書き出す場所の書式（ファイルの整理と同じ書き方。書き出しだけで使う）
 - `ConvertPlan`: `entries: ConvertEntry[]`（選んだ順）。`ConvertEntry`: `{ trackId, sourceName, outputPath: string | null, status, sourceLossless: boolean | null }`。`outputPath`は、書き出しでは書き出すフォルダからの場所、置き換えではファイルの名前。`sourceLossless`は、元の曲が可逆の形式か（拡張子から決め、`.m4a`・`.ogg`は中のコーデックを読む）
 - `status`（`ConvertStatus`）: `convert`（変換する）・`missing`（ファイルが見つからない）・`targetExists`（出力先に同じ名前のファイルがある）・`sameTarget`（選んだ曲の中に、同じ出力先になる曲がある）。変換するのは`convert`だけ（上書きしない・連番も付けない。ファイルの整理と同じ）
 - `ConvertResult`: `{ convertedCount, skippedCount, failedCount, errors[], cancelled }`
-- 同時に実行できる変換は1つ（実行中は`LOCK`。フォルダを選んでいる間を含む）。入力の誤り（曲の指定がない・IDの形が違う・選べないビットレート・書式の誤り）は`VALIDATION`
+- 同時に実行できる変換は1つ（実行中は`BUSY`。フォルダを選んでいる間を含む）。入力の誤り（曲の指定がない・IDの形が違う・選べないビットレート・書式の誤り）は`VALIDATION`
 - 変換（`transcode::convert_file`）
   - デコードは、再生エンジンのデコーダー（`TrackDecoder`）で行う。取り込める形式のすべてを変換元にでき、再生で聴く音（曲の頭・終わりの余分を除いたもの）が変換される
   - デコードした音声を、アプリのキャッシュのフォルダの一時ファイル（CAF。大きさを後から書き直さなくてよい）に書き、macOSの`/usr/bin/afconvert`で変換先の形式にする。可逆の形式の曲は、元と同じビット数（16か24。32ビットは24にする）で、非可逆の形式の曲は16ビットで渡す。モノラルはモノラルのまま、3チャンネル以上は、再生と同じまとめ方でステレオにする。サンプルレートは変えない（AACは、48kHzを超える曲を48kHzにする。アプリが変えるのではなく、`afconvert`のAACのエンコーダーの既定の動き。96kHzのWAVで確かめた）
   - 変換後のファイルを開いて、長さが元と合っているか（0.05秒以内）を確かめる。合わなければ失敗として扱う（macOSのFLACのエンコーダーは、4608フレーム（44.1kHzで約0.1秒）より短い音声から、音声のないファイルを作る）
   - タグは、変換した後に写す（`metadata::copy_file_tags`）: 編集画面の項目・評価・ゲインとピーク・表示するアルバムアートを、変換先の形式のタグの書き方で書く（アプリが扱わない項目と、表示する画像のほかの画像は写さない）
   - 出力先と同じフォルダの一時的な名前（`.<UUID>.converting.<拡張子>`）に書いてから、出力先の名前にする（上書きしない移動。途中まで書いたファイルを、出力先の名前で見せない）
-  - いくつか（コアの数の半分。4つまで）を並行して変換する。中断すると、変換の途中の曲は出力を残さない
+  - いくつか（コアの数の半分。4つまで）を並行して変換する。中止すると、変換の途中の曲は出力を残さない
 - 書き出し（`export`）
   - 出力先は、選んだフォルダの中の、書式に従った場所（拡張子は、変換先の形式）。ライブラリの曲と元のファイルは変えない
   - `addToLibrary`がtrueなら、できたファイルを、曲だけライブラリに登録する（フォルダは、ライブラリフォルダにしない。開かれたファイルの取り込みと同じ）
@@ -729,11 +733,11 @@ ReplayGainのタグがない曲のラウドネスを解析して、ゲインと�
 | -------------------------- | ---------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_loudness_scan_status` | なし                         | `LoudnessScanStatus` | 解析を実行中か・進み具合・音量の情報が欠けている曲の数を返す                                                                                 |
 | `start_loudness_scan`      | `trackIds: string[] \| null` | `LoudnessScanResult` | 解析して書き込む。`null`は、音量の情報が欠けている曲。指定すると、その曲を解析し直す。終わるまで返らない（進捗と完了は、イベントで知らせる） |
-| `cancel_loudness_scan`     | なし                         | `void`               | 実行中の解析を中断する（実行中でなければ何もしない）                                                                                         |
+| `cancel_loudness_scan`     | なし                         | `void`               | 実行中の解析を中止する（実行中でなければ何もしない）                                                                                         |
 
 - `LoudnessScanStatus`: `{ running, current, total, pendingCount }`。`pendingCount`は、曲のゲインがない曲と、アルバムのタグがあるのにアルバムのゲインがない曲の数（見つからない曲を除く）
 - `LoudnessScanResult`: `{ writtenCount, unchangedCount, errorCount, errors[], cancelled }`。`unchangedCount`は、解析した値がファイルのタグと同じで、書き込まなかった曲の数
-- 同時に実行できる解析は1つ（実行中は`LOCK`）。`trackIds`が空・IDの形が違う場合は`VALIDATION`。解析できなかった・書き込めなかった曲は、理由を`errors`に入れて残りを続ける
+- 同時に実行できる解析は1つ（実行中は`BUSY`）。`trackIds`が空・IDの形が違う場合は`VALIDATION`。解析できなかった・書き込めなかった曲は、理由を`errors`に入れて残りを続ける
 - 測り方（`loudness.rs`）
   - ITU-R BS.1770の「番組のラウドネス」: K特性のフィルター（48kHz以外は、同じ特性になる係数を求める）をかけ、400msのブロック（100msずつずらす）ごとの大きさを、絶対ゲート（-70 LUFS）と相対ゲート（絶対ゲートを通ったブロックの平均の-10 LU）を通ったブロックで平均する
   - 測るのは、再生エンジンが出す音。再生と同じデコーダー（`TrackDecoder`。取り込める形式のすべて）で読み、再生と同じまとめ方でステレオにしてから測る（モノラルは、左右に同じ音を出すため、2チャンネル分として数える。1チャンネルとして測る道具より、ラウドネスが3 LU高くなる）
@@ -743,7 +747,7 @@ ReplayGainのタグがない曲のラウドネスを解析して、ゲインと�
   - アルバムのラウドネスは、アルバムの全曲のブロックをまとめて、同じ方法で平均する（曲ごとの値の平均ではない）。アルバムのピークは、全曲のピークの最大。アルバムの1曲でも解析が要る場合は、ライブラリにあるそのアルバムの全曲を読み、アルバムのゲインとピークを全曲に書く
   - `trackIds`が`null`: 曲のゲインがない曲のあるまとまりと、アルバムのゲインが欠けている曲のあるアルバムを解析する。すでにある曲のゲインは変えない
   - `trackIds`を指定: その曲を含むまとまりを解析する。指定した曲は、曲のゲインも書き直す
-  - まとまりは、いくつか（コアの数の半分。4つまで）を並行して解析する。中断すると、解析の途中のまとまりには何も書かない（アルバムの一部の曲にだけ書かれた状態を作らない）。次に解析すると、残りの曲から続く
+  - まとまりは、いくつか（コアの数の半分。4つまで）を並行して解析する。中止すると、解析の途中のまとまりには何も書かない（アルバムの一部の曲にだけ書かれた状態を作らない）。次に解析すると、残りの曲から続く
 - 書き込み
   - `REPLAYGAIN_TRACK_GAIN`・`REPLAYGAIN_ALBUM_GAIN`（`+6.23 dB`の形。小数2桁）と、`REPLAYGAIN_TRACK_PEAK`・`REPLAYGAIN_ALBUM_PEAK`（小数6桁）を書く（ID3v2は`TXXX`、MP4は`----:com.apple.iTunes:`の項目、Vorbisコメント・APEv2はその名前の項目。WAV・AIFFは、ID3v2のタグ）
   - Opusは、Opusの決まり（RFC 7845）に合わせて、`R128_TRACK_GAIN`・`R128_ALBUM_GAIN`（-23 LUFSが基準のQ7.8の整数）で書き、書いた項目に対応する`REPLAYGAIN_*`は取り除く（ピークは書けない）
@@ -759,7 +763,7 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 | `get_music_analysis_status` | なし                                                   | `MusicAnalysisStatus` | 解析を使えるか・実行中か・曲の数を返す                                                                                                                                                          |
 | `start_music_analysis`      | なし                                                   | `void`                | 解析をバックグラウンドで始め、すぐに返る（実行中なら何もしない）。進み具合は`MusicAnalysisProgress`で知らせる。使えない時（macOS 27より古い・組み込んでいない）は`VALIDATION`                   |
 | `stop_music_analysis`       | なし                                                   | `void`                | 実行中の解析を止める（解析中の曲が終わってから止まる）。次の起動でも再開しない                                                                                                                  |
-| `delete_music_analysis`     | なし                                                   | `MusicAnalysisStatus` | 解析の結果をすべて消す。実行中は`LOCK`                                                                                                                                                          |
+| `delete_music_analysis`     | なし                                                   | `MusicAnalysisStatus` | 解析の結果をすべて消す。実行中は`BUSY`                                                                                                                                                          |
 | `pick_ai_shuffle_track`     | `currentTrackId: string`, `excludedTrackIds: string[]` | `Track \| null`       | 今の曲の次に足す曲を、設定の`aiShuffleMode`で選ぶ。`excludedTrackIds`（キューの今の位置の前後`AI_SHUFFLE_EXCLUSION_WINDOW`件の曲。201件まで）は選ばない。ほかに選べなければ、今の曲だけを避ける |
 
 - `MusicAnalysisStatus`: `{ available, running, total, analyzed, failed }`。`total`は見つからない曲を除く曲の数、`analyzed`は解析した曲、`failed`は解析できなかった曲（AVFoundationが読めない形式など）の数
@@ -778,7 +782,7 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 | コマンド               | 引数                                  | 戻り値           | 内容                                                                                                                                                                                        |
 | ---------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `plan_file_organize`   | `trackIds`, `template`, `destination` | `OrganizePlan`   | 整理の計画（曲ごとの、今の場所 → 整理後の場所と、動かすかどうか）を返す。ファイルは動かさない                                                                                               |
-| `organize_files`       | `trackIds`, `template`, `destination` | `OrganizeResult` | 計画を立て直し、動かせる曲だけを移す。移せなかった曲は理由を結果に入れて、残りを続ける。曲ごとに`OrganizeProgress`を送る。1曲でも移すと`LibraryChanged`を送る。ほかの整理が実行中なら`LOCK` |
+| `organize_files`       | `trackIds`, `template`, `destination` | `OrganizeResult` | 計画を立て直し、動かせる曲だけを移す。移せなかった曲は理由を結果に入れて、残りを続ける。曲ごとに`OrganizeProgress`を送る。1曲でも移すと`LibraryChanged`を送る。ほかの整理が実行中なら`BUSY` |
 | `cancel_file_organize` | なし                                  | `void`           | 実行中の整理を、次の曲の前で中止する（移している曲は移し終える。中止するまでに移した曲は、移したまま）。実行中でなければ何もしない                                                          |
 
 - `destination`（`OrganizeDestination`）: `libraryFolder`（曲のあるライブラリフォルダの中。書式は`template`） | `musicFolder`（音楽フォルダへ集める。`template`は使わず、設定の音楽フォルダの書式`musicFolderTemplate`を使う。音楽フォルダが未設定・見つからない場合は`NOT_FOUND`）
@@ -813,33 +817,35 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
 
 ### プレイリスト
 
-| コマンド                      | 引数                          | 戻り値                          |
-| ----------------------------- | ----------------------------- | ------------------------------- |
-| `create_playlist`             | `name`                        | `Playlist`                      |
-| `create_playlist_with_tracks` | `name`, `trackIds`            | `Playlist`                      |
-| `get_playlists`               | なし                          | `Playlist[]`                    |
-| `get_playlist_tracks`         | `playlistId`                  | `Track[]`                       |
-| `rename_playlist`             | `playlistId`, `name`          | `void`                          |
-| `set_playlist_description`    | `playlistId`, `description`   | `void`                          |
-| `delete_playlist`             | `playlistId`                  | `void`                          |
-| `add_tracks_to_playlist`      | `playlistId`, `trackIds`      | `number`                        |
-| `remove_tracks_from_playlist` | `playlistId`, `trackIds`      | `number`                        |
-| `reorder_playlist_tracks`     | `playlistId`, `trackIds`      | `void`                          |
-| `get_playlist_folders`        | なし                          | `PlaylistFolder[]`              |
-| `create_playlist_folder`      | `name`                        | `PlaylistFolder`                |
-| `rename_playlist_folder`      | `folderId`, `name`            | `void`                          |
-| `delete_playlist_folder`      | `folderId`                    | `void`                          |
-| `move_playlist`               | `playlistId`, `folderId`      | `void`                          |
-| `reorder_playlists`           | `playlistIds`                 | `void`                          |
-| `reorder_playlist_folders`    | `folderIds`                   | `void`                          |
-| `import_m3u_playlists`        | なし                          | `M3uImportResult[]`             |
-| `export_playlist_m3u`         | `playlistId`, `relativePaths` | `M3uExportResult \| null`       |
-| `export_all_playlists_m3u`    | `relativePaths`               | `PlaylistsExportResult \| null` |
+| コマンド                      | 引数                                        | 戻り値                          |
+| ----------------------------- | ------------------------------------------- | ------------------------------- |
+| `create_playlist`             | `name`                                      | `Playlist`                      |
+| `create_playlist_with_tracks` | `name`, `trackIds`                          | `Playlist`                      |
+| `get_playlists`               | なし                                        | `Playlist[]`                    |
+| `get_playlist_tracks`         | `playlistId`                                | `Track[]`                       |
+| `rename_playlist`             | `playlistId`, `name`                        | `void`                          |
+| `set_playlist_description`    | `playlistId`, `description`                 | `void`                          |
+| `delete_playlist`             | `playlistId`                                | `void`                          |
+| `add_tracks_to_playlist`      | `playlistId`, `trackIds`                    | `number`                        |
+| `remove_tracks_from_playlist` | `playlistId`, `trackIds`                    | `number`                        |
+| `restore_playlist_tracks`     | `playlistId`, `tracks`（`PlaylistTrack[]`） | `number`                        |
+| `reorder_playlist_tracks`     | `playlistId`, `trackIds`                    | `void`                          |
+| `get_playlist_folders`        | なし                                        | `PlaylistFolder[]`              |
+| `create_playlist_folder`      | `name`                                      | `PlaylistFolder`                |
+| `rename_playlist_folder`      | `folderId`, `name`                          | `void`                          |
+| `delete_playlist_folder`      | `folderId`                                  | `void`                          |
+| `move_playlist`               | `playlistId`, `folderId`                    | `void`                          |
+| `reorder_playlists`           | `playlistIds`                               | `void`                          |
+| `reorder_playlist_folders`    | `folderIds`                                 | `void`                          |
+| `import_m3u_playlists`        | なし                                        | `M3uImportResult[]`             |
+| `export_playlist_m3u`         | `playlistId`, `relativePaths`               | `M3uExportResult \| null`       |
+| `export_all_playlists_m3u`    | `relativePaths`                             | `PlaylistsExportResult \| null` |
 
 `add_tracks_to_playlist`は、複数のトラックを渡した順に1つのトランザクションで追加する。すでに入っているトラックは飛ばし、追加したトラック数を返す。見つからないトラックがある場合は`NOT_FOUND`で、1曲も追加しない。
 
 - 1つのプレイリストに、同じ曲は1回だけ入る（`playlist_tracks`の主キーは`(playlist_id, track_id)`。ADR-043）
 - `remove_tracks_from_playlist`は、複数のトラックを1つのトランザクションで外し、残った曲の位置を詰める。入っていないトラックは飛ばし、外したトラック数を返す
+- `restore_playlist_tracks`は、外した曲を元の位置へ戻す（通知の「元に戻す」。ADR-145）。`tracks`は、外す前の位置と追加日時（フロントが、外す前のプレイリストから控える）。位置の小さい順に、その位置へ入れ（プレイリストの長さより後ろの位置は末尾）、全体の位置を連番に振り直す。追加日時は、そのまま保存する（日時として読めない値と、負の位置は`Validation`）。すでに入っている曲と、ライブラリにもうない曲は飛ばし、戻したトラック数を返す
 - `create_playlist_with_tracks`は、渡した曲を渡した順に入れたプレイリストを作る（再生キューの保存に使う）。同じ曲は最初の1回だけを入れる。見つからない曲がある場合は`NOT_FOUND`で、プレイリストを作らない
 - `set_playlist_description`は、説明を変える（前後の空白を除く。空・`null`は説明なし。1000文字まで）
 
@@ -1043,6 +1049,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 - 曲の頭と終わりの余分（エンコーダーの遅延・パディング）は取り除く。MP3（LAMEのタグ）・Ogg Vorbis・Opus・M4AのAAC（`iTunSMPB`か編集リストがある場合）が対象で、ADTSのAAC・MP2はファイルに情報がないため取り除けない
 - 再生速度（`playback_set_speed`。ADR-049）: 出力のコールバックが、リングバッファから取り出した音声の長さを、音程を保ったまま変える（時間伸縮。`playback/stretch.rs`）。エンジンが扱う位置（`position`・`advanced`・`ended`・シーク・クロスフェードの長さ）は、どれも元の曲の時間のままで、速度を変えると、その進み方だけが変わる（2倍なら、`position`は0.25秒ごとに0.5秒ずつ進み、6秒のクロスフェードは3秒で終わる）。1倍の間は時間伸縮を通さず、音声を変えない。速度は、エンジンが動いている間だけ保つ（保存しない。フロントが、起動時と変更のたびに送る）
 - WavPack（`.wv`）とAPE（`.ape`）は、`symphonia`ではなく専用のデコーダーで読む（拡張子で振り分ける。ADR-047）。どちらも可逆で、元の音源と同じサンプルを返す（余分はもともとない）。WavPackは、ブロックをファイルから順に読む（開く時に読むのは最初のブロックまで。曲の長さは、最初のブロックに書かれた値。ADR-064）。再生できないファイル（ハイブリッド（非可逆）・DSD・3チャンネル以上のWavPack、Monkey's Audio 3.95より前のAPE、中身が違うファイル）は、`playback_play`がその種類を伝えるエラーを返す。デコードの途中で壊れたブロックは無音にして続け（ログに残す）、続けて4つ壊れていたら`failed`にする
+- 中身が異常な値を持つファイル（壊れたファイル・細工されたファイル）で、再生エンジンを止めない（ADR-146）。ファイルを読む操作（開く・デコード・シーク）の中のパニックは、`TrackDecoder`が受け止めて、エラーとして返す（再生は`playback_play`のエラーか`failed`、音量の解析・形式の変換は、その曲の失敗になる）。それ以外の場所でエンジンのスレッドがパニックした時は、再生を止めて`failed`を送り、次のコマンドを待つ（続けて4回パニックしたら、スレッドを終える）。ファイルに書かれた値は、上限で確かめる: M4Aの曲の長さ（`iTunSMPB`・編集リスト）は、音声のトラックの長さ（`mdhd`）の2倍と1秒を超えたら使わない（余分を取り除かずに再生する）。WavPack・APEのブロックは、サンプル数（フレーム数×チャンネル数）が約3,355万を超えたら、デコードせずに`failed`にする
 - 再生回数・スキップ回数の記録（`increment_play_count`・`increment_skip_count`）は、フロントが行う（数える条件は、上の「再生回数・スキップ回数・再生履歴」）
 - 音量の正規化: `playback_play` / `playback_set_next`の時に、Rust側がトラックのReplayGain（DB）と設定の`volumeNormalizationEnabled`・`volumeNormalization`から倍率を決める（計算は`playback/normalization.rs`。ADR-012）。`auto`は、`playback_set_shuffle`で伝えたシャッフルモードの間はトラック単位、それ以外はアルバム単位。ゲインのある曲には、設定の`normalizationPreampDb`（プリアンプ）を足してから、`normalizationPreventClipping`がオンなら、ピークがフルスケールを超えない倍率に抑える。ゲインのない曲には`normalizationUntaggedPreampDb`だけをかける（`normalizationPreventClipping`がオンでピークがあれば、持ち上げた分だけを、ピークがフルスケールを超えない倍率に抑える。下げはしない。正規化がオフの時は、どれもかけない）。設定・シャッフルモードを変えると、再生中の曲・続けて再生する曲の倍率も決め直す。サウンドのパネルは、再生中の曲の補正を、同じ計算（`#lib/utils/replayGain`の`appliedReplayGain`）で出す（ADR-100）
 - クロスフェード: 設定の`crossfadeEnabled`がオンで、続けて再生する曲（`playback_set_next`）があれば、エンジンが前の曲の終わりと重ねる。重ねる長さは、設定の秒数を上限に、どちらの曲も長さの半分まで、かつ前の曲の残りまで。同じ曲の繰り返し（同じファイル）と、長さの分からない曲からは、重ねずに切れ目なく続ける。設定の`crossfadeSkipAlbumTracks`がオンなら、同じアルバムの続きの曲（同じアルバム名・アルバムをまとめるアーティストで、同じディスクの次の曲番号か、次のディスクの1曲目。番号のない曲は続きとしない）にも、重ねずに切れ目なく続ける（ADR-101）。前の曲がファイルの長さの情報より早く終わっても、次の曲のフェードインは重なりの終わりまで続ける。`advanced`は、重なりが鳴り始めた時点で届く
@@ -1096,8 +1103,8 @@ OSのメディアキー・コントロールセンター・イヤホンのボタ
 ## エラーハンドリング
 
 - Rustコマンドは `AppResult<T>` を返し、エラーは `{ code, message }`（messageはユーザー向けの日本語）
-- DBロック/クエリエラーは文脈付きメッセージに変換
-- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`LOCK`・`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`ではバックエンドのメッセージ。英語ではすべてcodeごとの汎用メッセージにする
+- DBのクエリのエラーは文脈付きメッセージに変換（ロックを取れない、というエラーはない。`Mutex`を持ったままパニックした処理があっても、回復して続ける。ADR-158）
+- フロントエンドは `handleError` を通して統一表示する。表示の文言はcodeごとの汎用メッセージ（`DATABASE`・`IO`・`METADATA`・`PLAYBACK`）か、日本語の`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`ではバックエンドのメッセージ（利用者向けに書いた理由。ADR-150）。英語では、利用者が画面で直せる理由（`error::reason`の文。ADR-151）は理由ごとの文、ほかはcodeごとの汎用メッセージにする
 - ミューテーション成功時はTanStack Queryのinvalidateで整合性を回復する。評価・お気に入りのように1曲の一部だけが変わる操作は、全曲の一覧を取り直さず、キャッシュの該当曲を書き換える（`queries/trackCache.ts`）
 
 ## 実装上の注意

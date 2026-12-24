@@ -454,9 +454,7 @@ fn refresh_library_metadata_blocking(state: &AppState) -> AppResult<RefreshMetad
 
     if updated_count > 0 {
         // ファイルの画像が差し替わった可能性があるため、アルバムアートを読み直させる
-        if let Ok(mut cache) = state.album_art_cache.lock() {
-            cache.clear();
-        }
+        state.clear_album_art_cache();
     }
 
     Ok(RefreshMetadataResult {
@@ -520,14 +518,15 @@ mod tests {
             }
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name, title, artist, genre, format,
-                                             file_size, file_modified_at, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?1, '元のアーティスト', 'Rock', 'wav', 1, 1,
-                                 '2026-01-01', '2026-01-01')",
-                        rusqlite::params![id, path.to_string_lossy(), format!("{id}.wav")],
-                    )
-                    .map_err(|e| AppError::Database(e.to_string()))
+                    let track = crate::models::Track {
+                        title: Some(id.to_string()),
+                        artist: Some("元のアーティスト".to_string()),
+                        genre: Some("Rock".to_string()),
+                        format: "wav".to_string(),
+                        ..crate::test_support::track(id, &path)
+                    };
+                    // ファイルの更新日時を、実際のファイルと違う値で記録しておく
+                    crate::repository::insert_track(db, &track, Some(1))
                 })
                 .unwrap();
             path

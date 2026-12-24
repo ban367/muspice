@@ -1,7 +1,7 @@
 //! ライブラリから削除した曲の一覧と、ライブラリへ戻す操作のコマンド（ADR-141）
 
 use super::import::import_audio_files;
-use super::library_folders::notify_library_changed;
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
 use crate::library::{DuplicateAction, to_count};
@@ -100,8 +100,8 @@ fn restore(state: &AppState, ids: &[String]) -> AppResult<RestoreRemovedResult> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
     use crate::library::remove_tracks;
+    use crate::test_support::TempDir;
     use std::fs;
 
     /// テスト用の音楽ファイル（タグのない無音のWAV）を作る

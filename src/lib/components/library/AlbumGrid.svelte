@@ -19,6 +19,7 @@
   import AlbumArt from '../AlbumArt.svelte';
   import AlbumDetail from './AlbumDetail.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // Props
   interface Props {
@@ -77,16 +78,7 @@
   {/snippet}
 
   {#snippet emptyIcon()}
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-    >
-      <circle cx="12" cy="12" r="10" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
+    <Icon name="disc" strokeWidth={1.5} />
   {/snippet}
 
   {#snippet gridCard(album)}
@@ -105,9 +97,7 @@
             onclick={(e) => handlePlayClick(e, album)}
             title={m.library.playAlbum}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <Icon name="play" />
           </button>
         </div>
       </div>
@@ -143,9 +133,7 @@
         onclick={(e) => handlePlayClick(e, album)}
         title={m.library.playAlbum}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M8 5v14l11-7z" />
-        </svg>
+        <Icon name="play" />
       </button>
     </div>
   {/snippet}
@@ -190,7 +178,7 @@
     @apply bg-primary text-primary-content;
   }
 
-  .list-play-btn svg {
+  .list-play-btn :global(svg) {
     @apply w-4 h-4;
   }
 </style>

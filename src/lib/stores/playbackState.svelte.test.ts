@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RestoredPlaybackState } from '#lib/bindings.js';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 
 vi.mock('#lib/bindings.js', () => ({
@@ -15,7 +16,7 @@ import { restorePlaybackState, watchPlaybackState } from './playbackState.svelte
 import { addToQueue, player, replaceQueueAndPlay, resetPlayer } from './player.svelte.js';
 
 function makeTrack(id: string): Track {
-  return { id, title: id, duration: 180, isMissing: false } as Track;
+  return makeSharedTrack(id, { duration: 180 });
 }
 
 const [a, b, c] = ['a', 'b', 'c'].map(makeTrack);

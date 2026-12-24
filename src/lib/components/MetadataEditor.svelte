@@ -40,7 +40,7 @@
   import { formatDateTime, formatDuration, formatFileSize } from '#lib/utils/format.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { toErrorMessage } from '#lib/stores/error.svelte.js';
-  import { TabPanel, Tabs } from '#lib/components/ui/index.js';
+  import { DiscardConfirm, TabPanel, Tabs, Icon } from '#lib/components/ui/index.js';
   import AlbumArt from './AlbumArt.svelte';
   import AlbumArtEditor, { type AlbumArtChange } from './AlbumArtEditor.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -223,6 +223,22 @@
     if (await save()) onClose();
   }
 
+  /** 変えた内容を破棄して閉じるかを、確かめているか */
+  let isConfirmingDiscard = $state(false);
+
+  /**
+   * 編集画面を閉じる（Esc・「キャンセル」）。変えた内容がある時は、破棄するかを確かめてから閉じる
+   * （歌詞・タグを入力した後に、弾みで押して失わないように）。保存の間は閉じない。
+   */
+  function requestClose() {
+    if (isSaving) return;
+    if (notices === null && formLoaded && hasChanges()) {
+      isConfirmingDiscard = true;
+      return;
+    }
+    onClose();
+  }
+
   /**
    * 入力を検証して保存する
    *
@@ -258,12 +274,17 @@
     }
   }
 
-  // Escで閉じる（保存の間は閉じない）。⌘[・⌘]で前後の曲へ移る（入力欄の中でも）
+  // Escで閉じる（保存の間は閉じない。変えた内容があれば、確かめる）。⌘[・⌘]で前後の曲へ移る（入力欄の中でも）
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
+    // 日本語入力の変換中のキー（変換を取り消すEscなど）は、入力欄に任せる（`keyCode`の229は、
+    // `isComposing`が立たないWebViewでの、変換中の印）
+    if (event.isComposing || event.keyCode === 229) return;
+    // 破棄するかを確かめている間は、その確認がキーを受け取る
+    if (isConfirmingDiscard) return;
     if (event.key === 'Escape' && !isSaving) {
       event.preventDefault();
-      onClose();
+      requestClose();
       return;
     }
     const isCommand = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
@@ -374,16 +395,7 @@
             title={m.metadataEditor.previousTrack}
             aria-label={m.metadataEditor.previousTrack}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
+            <Icon name="chevronLeft" class="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -393,16 +405,7 @@
             title={m.metadataEditor.nextTrack}
             aria-label={m.metadataEditor.nextTrack}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
+            <Icon name="chevronRight" class="w-4 h-4" />
           </button>
         </div>
       {/if}
@@ -651,13 +654,19 @@
     {#if notices}
       <button class="btn-primary" onclick={onClose}>{m.common.close}</button>
     {:else}
-      <button class="btn-secondary" onclick={onClose} disabled={isSaving}>{m.common.cancel}</button>
+      <button class="btn-secondary" onclick={requestClose} disabled={isSaving}>
+        {m.common.cancel}
+      </button>
       <button class="btn-primary" onclick={handleSave} disabled={!canEdit}>
         {isSaving ? m.common.saving : m.common.save}
       </button>
     {/if}
   </footer>
 </div>
+
+{#if isConfirmingDiscard}
+  <DiscardConfirm fullscreen onDiscard={onClose} onKeep={() => (isConfirmingDiscard = false)} />
+{/if}
 
 <style>
   @reference "../../app.css";

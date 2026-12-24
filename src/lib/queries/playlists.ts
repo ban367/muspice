@@ -5,34 +5,17 @@ import {
   type QueryClient
 } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
-import type { Playlist, PlaylistFolder } from '#lib/types/models.js';
+import type { Playlist, PlaylistFolder, PlaylistTrack } from '#lib/types/models.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
+import {
+  invalidateDeviceSelections,
+  invalidatePlaylistFolderQueries,
+  invalidatePlaylistQueries
+} from './invalidation.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { forgetTrackListView, playlistSortViewId } from '#lib/stores/trackListView.svelte.js';
-
-/**
- * プレイリストの一覧を無効化し、曲を変えたプレイリストがあれば、その曲も無効化する
- *
- * 曲を取り直すのは、曲を変えた（追加・削除・並べ替え）プレイリストだけ。ほかのプレイリストは取り直さない。
- * オートプレイリストの曲も取り直さない（開くたびに取り直す。評価を下げた曲が、無関係な操作でその場から
- * 消えない。ADR-042）。
- * @param changedPlaylistId 曲を変えたプレイリスト（一覧だけを変えた場合はnull）
- *
- * @internal テストのためにexportしている（アプリでは、このモジュールの中だけで使う）
- */
-export function invalidatePlaylistQueries(
-  queryClient: QueryClient,
-  changedPlaylistId: string | null
-) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
-  // デバイスが同期するプレイリスト（曲・削除）が変わると、見通しも変わる
-  void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
-  if (changedPlaylistId !== null) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.playlist(changedPlaylistId) });
-  }
-}
 
 /** ロールバック用に直前のプレイリスト一覧を保持するコンテキスト */
 interface PlaylistSnapshot {
@@ -119,7 +102,7 @@ export function useCreatePlaylistMutation() {
       withErrorToast(m.operations.createPlaylist, () => commands.createPlaylist(name)),
     onSuccess: () => {
       // プレイリスト一覧を再取得
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       showSuccess(m.notices.playlistCreated);
     }
   }));
@@ -154,11 +137,16 @@ export function useAddTracksToPlaylistMutation() {
         }),
       ({ playlistId }) => playlistId
     ),
-    onSuccess: (addedCount) => {
+    onSuccess: (addedCount, { playlistId }) => {
+      // どのプレイリストに入れたかを出す（サイドバーへのドラッグで、隣のプレイリストに落とした時に気づける）
+      const name =
+        queryClient
+          .getQueryData<Playlist[]>(queryKeys.playlists)
+          ?.find((playlist) => playlist.id === playlistId)?.name ?? '';
       showSuccess(
         addedCount > 0
-          ? m.notices.tracksAddedToPlaylist(addedCount)
-          : m.notices.tracksAlreadyInPlaylist
+          ? m.notices.tracksAddedToPlaylist(addedCount, name)
+          : m.notices.tracksAlreadyInPlaylist(name)
       );
     }
   }));
@@ -167,30 +155,65 @@ export function useAddTracksToPlaylistMutation() {
 /**
  * プレイリストからトラックを外すミューテーション（Optimistic Update付き）
  *
- * 複数のトラックを1回で外す。通知は、外した曲数で1回だけ出す。
+ * 複数のトラックを1回で外す。通知は、外した曲数で1回だけ出し、「元に戻す」を付ける
+ * （外す前の確認はしない。ADR-145）。
+ *
+ * @param entries - 外す曲の、プレイリストでの位置と追加日時（元に戻す時に使う）
  */
 export function useRemoveTracksFromPlaylistMutation() {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: ({ playlistId, trackIds }: { playlistId: string; trackIds: string[] }) =>
+    mutationFn: ({ playlistId, entries }: { playlistId: string; entries: PlaylistTrack[] }) =>
       withErrorToast(m.operations.removeTrackFromPlaylist, () =>
-        commands.removeTracksFromPlaylist(playlistId, trackIds)
+        commands.removeTracksFromPlaylist(
+          playlistId,
+          entries.map((entry) => entry.trackId)
+        )
       ),
-    ...optimisticPlaylistUpdate<{ playlistId: string; trackIds: string[] }>(
+    ...optimisticPlaylistUpdate<{ playlistId: string; entries: PlaylistTrack[] }>(
       queryClient,
-      (playlists, { playlistId, trackIds }) =>
-        playlists.map((pl) =>
+      (playlists, { playlistId, entries }) => {
+        const removedIds = new Set(entries.map((entry) => entry.trackId));
+        return playlists.map((pl) =>
           pl.id === playlistId
-            ? { ...pl, tracks: pl.tracks.filter((t) => !trackIds.includes(t.trackId)) }
+            ? { ...pl, tracks: pl.tracks.filter((t) => !removedIds.has(t.trackId)) }
             : pl
-        ),
+        );
+      },
       ({ playlistId }) => playlistId
     ),
-    onSuccess: (removedCount) => {
-      if (removedCount > 0) showSuccess(m.notices.tracksRemovedFromPlaylist(removedCount));
+    onSuccess: (removedCount, { playlistId, entries }) => {
+      if (removedCount === 0) return;
+      showSuccess(m.notices.tracksRemovedFromPlaylist(removedCount), {
+        label: m.common.undo,
+        run: () => void restorePlaylistTracks(queryClient, playlistId, entries)
+      });
     }
   }));
+}
+
+/**
+ * 外した曲を、プレイリストの元の位置へ戻す（通知の「元に戻す」）
+ *
+ * 通知から呼ぶため、ミューテーションではなく関数にしている（プレイリストの画面を離れた後でも
+ * 押せる）。失敗は、トーストで知らせる。
+ */
+export async function restorePlaylistTracks(
+  queryClient: QueryClient,
+  playlistId: string,
+  entries: PlaylistTrack[]
+): Promise<void> {
+  try {
+    const restoredCount = await withErrorToast(m.operations.restorePlaylistTracks, () =>
+      commands.restorePlaylistTracks(playlistId, entries)
+    );
+    if (restoredCount > 0) showSuccess(m.notices.tracksRestoredToPlaylist(restoredCount));
+  } catch (error) {
+    console.error('Failed to restore playlist tracks:', error);
+  } finally {
+    invalidatePlaylistQueries(queryClient, playlistId);
+  }
 }
 
 /**
@@ -207,7 +230,7 @@ export function useCreatePlaylistWithTracksMutation() {
         commands.createPlaylistWithTracks(name, trackIds)
       ),
     onSuccess: (playlist) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       showSuccess(m.notices.playlistCreatedWithTracks(playlist.name, playlist.tracks.length));
     }
   }));
@@ -241,7 +264,7 @@ export function useUpdatePlaylistInfoMutation() {
     },
     // 名前だけ変わって説明の変更に失敗した場合も、一覧を取り直す
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
     }
   }));
 }
@@ -257,12 +280,6 @@ export function usePlaylistFoldersQuery() {
   }));
 }
 
-/** フォルダの変更の後に、フォルダとプレイリストの一覧を取り直す */
-function invalidatePlaylistFolderQueries(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
-  queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
-}
-
 /**
  * プレイリストのフォルダを作成するミューテーション
  */
@@ -273,7 +290,7 @@ export function useCreatePlaylistFolderMutation() {
     mutationFn: (name: string) =>
       withErrorToast(m.operations.createPlaylistFolder, () => commands.createPlaylistFolder(name)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -290,7 +307,7 @@ export function useRenamePlaylistFolderMutation() {
         commands.renamePlaylistFolder(folderId, name)
       ),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -383,7 +400,7 @@ export function useReorderPlaylistFoldersMutation() {
       }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlistFolders });
     }
   }));
 }
@@ -424,6 +441,11 @@ export function useDeletePlaylistMutation() {
       forgetTrackListView(playlistSortViewId(playlistId));
       queryClient.removeQueries({ queryKey: queryKeys.tracks.playlist(playlistId) });
       showSuccess(m.notices.playlistDeleted);
+    },
+    onSettled: () => {
+      invalidatePlaylistQueries(queryClient, null);
+      // デバイスが同期するプレイリストから外れる（オートプレイリストの削除と同じ）
+      invalidateDeviceSelections(queryClient);
     }
   }));
 }
@@ -448,7 +470,7 @@ export function useImportM3uMutation() {
     mutationFn: () => withErrorToast(m.operations.importM3u, () => commands.importM3uPlaylists()),
     onSuccess: (results) => {
       if (results.some((result) => result.playlistId !== null)) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
       }
     }
   }));

@@ -19,6 +19,13 @@ const MAX_CHUNK_FRAMES: usize = 8192;
 /// （壊れたブロックが少し混じっているだけのファイルは、そのブロックを無音にして再生を続ける）
 const MAX_CONSECUTIVE_BLOCK_ERRORS: u32 = 3;
 
+/// 1つのブロックとして受け入れるサンプル数（フレーム数×チャンネル数）の上限
+///
+/// ブロックの長さは、ファイルに書かれた値から決まる。壊れたファイル・細工されたファイルの、とても
+/// 大きな値で、大きなメモリを確保しないよう、上限を置く（APEの最高圧縮の約118万フレームが、
+/// 28チャンネルまで収まる大きさ。f32で128MB）。
+const MAX_BLOCK_SAMPLES: u64 = 32 * 1024 * 1024;
+
 /// 外部のデコーダーの呼び出しを、パニックしてもエラーとして返す形で行う
 ///
 /// 壊れたファイル・細工されたファイルで、デコーダーが範囲外の読み出しなどでパニックすることが
@@ -126,10 +133,15 @@ impl BlockDecoder {
             self.next_block = None;
             return Ok(false);
         };
+        // 大きすぎるブロックは、デコードも無音埋めもしない（再生をあきらめる）
+        let expected = frames
+            .checked_mul(self.channels as u64)
+            .filter(|samples| *samples <= MAX_BLOCK_SAMPLES)
+            .ok_or_else(|| AppError::Playback("ブロックの大きさが正しくありません".to_string()))?
+            as usize;
         self.next_block = Some(index + 1);
         self.samples_start = start;
 
-        let expected = frames as usize * self.channels;
         // 外部のデコーダーが、壊れたファイルでパニックしても、再生のスレッドを止めない
         // （デコードの失敗として扱う。途中まで書かれた`samples`は、下で作り直す）
         let source = &mut self.source;
@@ -404,6 +416,22 @@ pub(super) mod tests {
         assert_eq!(positions[200], 200);
     }
 
+    /// ファイルに書かれたブロックの長さが大きすぎる時は、デコードも無音埋めもせずに、エラーにする
+    #[test]
+    fn test_a_block_that_is_too_large_is_rejected_without_allocating() {
+        let mut source = CountingSource::new(&[10, u64::MAX / 4]);
+        source.declared_frames = Some(u64::MAX / 4);
+        let decoded = source.decoded.clone();
+        let mut decoder = BlockDecoder::new(Box::new(source)).unwrap();
+
+        assert_eq!(decoder.next_chunk_limited(None).unwrap().unwrap().len(), 20);
+        assert!(matches!(
+            decoder.next_chunk_limited(None),
+            Err(AppError::Playback(_))
+        ));
+        assert_eq!(*decoded.lock().unwrap(), [0]);
+    }
+
     /// デコーダーがパニックしても、エラーとして扱う（再生のスレッドを止めない）
     #[test]
     fn test_a_panicking_decoder_is_treated_as_a_broken_block() {
@@ -428,7 +456,7 @@ pub(super) mod tests {
                 out.clear();
                 if index == 0 {
                     out.push(1.0);
-                    panic!("壊れたファイルでのパニック");
+                    panic!("panic on a corrupted file");
                 }
                 out.resize(10, 0.5);
                 Ok(())
@@ -462,7 +490,7 @@ pub(super) mod tests {
         while result.is_ok() {
             match decoder.next_chunk_limited(None) {
                 Ok(Some(_)) => {}
-                Ok(None) => panic!("壊れたファイルを最後まで読めてしまった"),
+                Ok(None) => panic!("the corrupted file was read to the end"),
                 Err(e) => result = Err(e),
             }
         }

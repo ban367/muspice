@@ -7,6 +7,8 @@ type Listener = (event: { payload: ConvertProgress }) => void;
 const listeners = new Set<Listener>();
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   DEFAULT_AAC_BITRATE_KBPS: 256,
   commands: {
     convertTracks: vi.fn(),
@@ -112,7 +114,7 @@ describe('conversion', () => {
 
   it('始められなかった場合は、エラーを知らせて、実行中でない状態に戻す', async () => {
     vi.mocked(commands.convertTracks).mockRejectedValue({
-      code: 'LOCK',
+      code: 'BUSY',
       message: '形式の変換を実行中です'
     });
 

@@ -122,7 +122,7 @@ pub use playlist_cmd::{
     delete_playlist, delete_playlist_folder, get_playlist_folders, get_playlist_tracks,
     get_playlists, move_playlist, remove_tracks_from_playlist, rename_playlist,
     rename_playlist_folder, reorder_playlist_folders, reorder_playlist_tracks, reorder_playlists,
-    set_playlist_description,
+    restore_playlist_tracks, set_playlist_description,
 };
 
 // オートプレイリスト（条件で曲を集めるプレイリスト。ADR-127）
@@ -172,6 +172,17 @@ pub use backup::{
     PendingRestore, cancel_library_restore, export_library_backup, plan_library_restore,
     restore_library_backup,
 };
+
+/// ライブラリが変わったこと（`LibraryChanged`）を、すべてのウィンドウに知らせる
+///
+/// 曲の一覧・プレイリストなどのキャッシュを取り直させる。知らせられなくても、操作は成功として扱う
+/// （ログに残す）。イベントを直に送らず、ここを呼ぶ。
+pub(crate) fn notify_library_changed(app: &AppHandle) {
+    use tauri_specta::Event;
+    if let Err(e) = crate::events::LibraryChanged.emit(app) {
+        log::warn!("Failed to emit library change event: {}", e);
+    }
+}
 
 /// ファイルを選ぶダイアログ（メインウィンドウがあれば、その上に出す）
 ///
@@ -251,7 +262,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     /// 拡張子を補ったパスに別のファイルがあれば、確かめずに置き換えない
     #[test]

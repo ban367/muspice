@@ -1,8 +1,9 @@
 //! 音量（ラウドネス）の解析のコマンド
 
+use super::notify_library_changed;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::events::{LibraryChanged, LoudnessScanFinished, LoudnessScanProgress};
+use crate::events::{LoudnessScanFinished, LoudnessScanProgress};
 use crate::loudness_scan::{
     LoudnessScanResult, LoudnessScanState, ScanScope, plan_units, scan_units,
 };
@@ -51,7 +52,7 @@ pub async fn get_loudness_scan_status(
 /// 全曲に書く（アルバムのほかの曲も読む）。
 ///
 /// 終わるまで返らない（`LoudnessScanProgress`を送り、終わると`LoudnessScanFinished`を送る）。
-/// 同時に実行できる解析は1つで、実行中は`LOCK`。解析できなかった・書き込めなかった曲は、
+/// 同時に実行できる解析は1つで、実行中は`BUSY`。解析できなかった・書き込めなかった曲は、
 /// 結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
 #[specta::specta]
@@ -77,9 +78,9 @@ pub async fn start_loudness_scan(
 
     run_blocking(move || {
         let scan = app.state::<LoudnessScanState>();
-        let _running = scan
-            .begin()
-            .ok_or_else(|| AppError::Lock("音量の解析を実行中です".to_string()))?;
+        let _running = scan.begin().ok_or_else(|| {
+            AppError::Busy(crate::error::reason::LOUDNESS_SCAN_RUNNING.to_string())
+        })?;
         let state = app.state::<AppState>();
 
         let tracks = state.with_db(|db| crate::repository::find_all_tracks(db))?;
@@ -105,10 +106,8 @@ pub async fn start_loudness_scan(
             result.error_count,
             result.cancelled
         );
-        if result.written_count > 0
-            && let Err(e) = LibraryChanged.emit(&app)
-        {
-            log::warn!("Failed to emit library change event: {}", e);
+        if result.written_count > 0 {
+            notify_library_changed(&app);
         }
         if let Err(e) = LoudnessScanFinished(result.clone()).emit(&app) {
             log::warn!("Failed to emit loudness analysis completion event: {}", e);

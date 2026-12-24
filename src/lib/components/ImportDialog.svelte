@@ -7,6 +7,7 @@
   ライブラリフォルダの外のフォルダを取り込む時は、参照するかコピーするかを選ばせる（ADR-069）。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
   import { importer } from '#lib/stores/importer.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
   import { Modal } from '#lib/components/ui/index.js';
@@ -241,9 +242,7 @@
             {m.importDialog.importing(importer.processedFiles, importer.totalFiles)}
           {/if}
         </p>
-        <div class="progress-bar-container">
-          <div class="progress-bar-fill" style="width: {importer.progress}%"></div>
-        </div>
+        <ProgressBar percent={importer.progress} label={m.importDialog.title} size="large" />
         <div class="mt-2 flex flex-col items-center gap-1">
           <p class="text-center text-primary font-semibold m-0">{importer.progress}%</p>
           {#if importer.currentFile}
@@ -367,13 +366,6 @@
 
 <style>
   @reference "../../app.css";
-  .progress-bar-container {
-    @apply w-full h-6 bg-base-400 rounded-full overflow-hidden;
-  }
-
-  .progress-bar-fill {
-    @apply h-full bg-primary transition-[width] duration-300;
-  }
 
   .result-stat {
     @apply flex justify-between py-3 px-4 bg-base-400 rounded-md;

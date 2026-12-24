@@ -1,9 +1,10 @@
 //! 形式の変換のコマンド
 
 use super::import::{ImportTargets, create_track_from_file, import_targets};
+use super::notify_library_changed;
 use super::{file_dialog, run_blocking};
 use crate::error::{AppError, AppResult};
-use crate::events::{ConvertProgress, LibraryChanged};
+use crate::events::ConvertProgress;
 use crate::file_organize::{Template, move_no_replace};
 use crate::library::{DuplicateAction, get_file_modified_at, to_count};
 use crate::models::Track;
@@ -63,32 +64,9 @@ pub struct ConvertResult {
     pub cancelled: bool,
 }
 
-/// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ）
-#[derive(Default)]
-pub struct ConvertState {
-    running: AtomicBool,
-    cancel: AtomicBool,
-}
-
-impl ConvertState {
-    /// 変換を始める。ほかの変換が実行中ならNone（返したガードを破棄すると、実行中の印が外れる）
-    fn begin(&self) -> Option<ConvertGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
-        Some(ConvertGuard { state: self })
-    }
-}
-
-struct ConvertGuard<'a> {
-    state: &'a ConvertState,
-}
-
-impl Drop for ConvertGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
-    }
+crate::job_state::job_state! {
+    /// 変換の実行の状態（Tauriの状態として管理する。同時に実行できる変換は1つ。`JobState`）
+    pub struct ConvertState;
 }
 
 /// 入力を確かめて、書式を解釈する
@@ -189,7 +167,7 @@ pub async fn plan_conversion(
 /// 置き換えでは、元のファイルと同じ場所に変換後のファイルを作り、曲のIDを保ったまま入れ替えて、
 /// 元のファイルをOSのゴミ箱へ移す。
 ///
-/// 終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`LOCK`。
+/// 終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`BUSY`。
 /// 変換できなかった曲は、結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
 #[specta::specta]
@@ -210,7 +188,7 @@ pub async fn convert_tracks(
         let convert = app.state::<ConvertState>();
         let _running = convert
             .begin()
-            .ok_or_else(|| AppError::Lock("形式の変換を実行中です".to_string()))?;
+            .ok_or_else(|| AppError::Busy(crate::error::reason::CONVERSION_RUNNING.to_string()))?;
         let state = app.state::<AppState>();
 
         // 書き出すフォルダは、Rust側のダイアログで選ぶ（WebViewからパスを受け取らない。ADR-005）
@@ -237,7 +215,7 @@ pub async fn convert_tracks(
             state: state.inner(),
             options: &options,
             temp_dir: &temp_dir,
-            cancelled: &convert.cancel,
+            cancelled: convert.cancel_flag(),
             trash: &crate::trash::move_to_trash,
         };
         let (result, outputs) = job.run(
@@ -261,8 +239,10 @@ pub async fn convert_tracks(
                 Err(e) => log::warn!("Failed to add converted tracks to the library: {}", e),
             }
         }
-        if library_changed && let Err(e) = LibraryChanged.emit(&app) {
-            log::warn!("Failed to emit library change event: {}", e);
+        if library_changed {
+            // 置き換えた曲は、曲のIDが同じまま、ファイルが変わる。画像を読み直させる
+            state.clear_album_art_cache();
+            notify_library_changed(&app);
         }
 
         log::info!(
@@ -283,9 +263,7 @@ pub async fn convert_tracks(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_conversion(convert: State<'_, ConvertState>) -> AppResult<()> {
-    if convert.running.load(Ordering::SeqCst) {
-        convert.cancel.store(true, Ordering::SeqCst);
-    }
+    convert.request_cancel();
     Ok(())
 }
 
@@ -567,7 +545,7 @@ mod tests {
     #[test]
     fn test_only_one_conversion_runs_at_a_time() {
         let state = ConvertState::default();
-        let running = state.begin().expect("始められるはず");
+        let running = state.begin().expect("the job should start");
         assert!(state.begin().is_none());
         drop(running);
         assert!(state.begin().is_some());
@@ -577,9 +555,9 @@ mod tests {
     #[cfg(target_os = "macos")]
     mod converting {
         use super::*;
-        use crate::device_manifest::test_support::TempDir;
-        use crate::models::ReplayGain;
+
         use crate::playback::test_audio::write_wav_samples;
+        use crate::test_support::TempDir;
 
         /// ライブラリと、ゴミ箱の代わりのフォルダ
         struct Fixture {
@@ -611,35 +589,13 @@ mod tests {
                 let samples: Vec<i16> = (0..16_000).map(|i| (i % 200 * 100) as i16).collect();
                 write_wav_samples(&path, 8_000, 2, &samples);
                 let track = Track {
-                    cue: None,
-                    id: uuid::Uuid::new_v4().to_string(),
-                    file_path: path.to_str().unwrap().to_string(),
-                    file_name: path.file_name().unwrap().to_str().unwrap().to_string(),
                     title: Some(title.to_string()),
                     artist: Some("Artist".to_string()),
-                    album: None,
-                    album_artist: None,
-                    genre: None,
-                    year: None,
-                    track_number: None,
-                    disc_number: None,
                     duration: Some(1),
                     file_size: fs::metadata(&path).unwrap().len() as i64,
                     format: "WAV".to_string(),
-                    bitrate: None,
                     sample_rate: Some(8_000),
-                    is_favorite: false,
-                    rating: 0,
-                    play_count: 0,
-                    skip_count: 0,
-                    last_played_at: None,
-                    created_at: "2026-01-01T00:00:00Z".to_string(),
-                    updated_at: "2026-01-01T00:00:00Z".to_string(),
-                    replay_gain: ReplayGain::default(),
-                    sort_tags: Default::default(),
-                    is_missing: false,
-                    compilation: false,
-                    details: Default::default(),
+                    ..crate::test_support::track(uuid::Uuid::new_v4().to_string(), &path)
                 };
                 self.state
                     .with_db(|db| crate::repository::insert_track(db, &track, Some(1)))

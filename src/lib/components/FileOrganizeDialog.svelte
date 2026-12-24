@@ -10,6 +10,8 @@
   ゴミ箱へ移す。整理している間は、進み具合を出し、中止できる。
 -->
 <script lang="ts">
+  import ProgressBar from '#lib/components/ui/ProgressBar.svelte';
+  import { progressPercent } from '#lib/utils/progress.js';
   import { onDestroy } from 'svelte';
   import { events } from '#lib/bindings.js';
   import type {
@@ -38,6 +40,7 @@
   import { showSuccess, showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { Modal } from '#lib/components/ui/index.js';
   import OperationFailuresDialog from './OperationFailuresDialog.svelte';
+  import { listenWhile } from '#lib/utils/listen.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -143,19 +146,18 @@
   const canApply = $derived(
     !isApplying && !isPlanning && summary.moves.length > 0 && collectBlocker === null
   );
-  const percent = $derived(
-    progress && progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
-  );
+  const percent = $derived(progress ? progressPercent(progress.current, progress.total) : 0);
 
   async function handleApply() {
     applyError = null;
     progress = null;
     isCancelling = false;
-    const unlisten = await events.organizeProgress.listen((event) => {
-      progress = event.payload;
-    });
     try {
-      const result = await organizeMutation.mutateAsync({ trackIds, template, destination });
+      const result = await listenWhile(
+        events.organizeProgress,
+        (payload) => (progress = payload),
+        () => organizeMutation.mutateAsync({ trackIds, template, destination })
+      );
       if (!isCollecting) saveOrganizeTemplate(template);
       if (result.cancelled) {
         // 中止の前に移せなかった曲があれば、理由を読めるよう、結果を出す
@@ -194,7 +196,6 @@
     } catch (e) {
       applyError = toErrorMessage(e);
     } finally {
-      unlisten();
       progress = null;
     }
   }
@@ -225,6 +226,7 @@
   {onClose}
   title={m.fileOrganize.title(trackIds.length)}
   dismissible={!isApplying}
+  guardInput
   class="max-w-4xl"
   bodyClass="p-6 overflow-y-auto flex-1 [overflow-anchor:none]"
 >
@@ -331,16 +333,7 @@
   <!-- 進み具合（一覧より上に出し、整理している間も見えるようにする） -->
   {#if isApplying}
     <div class="progress" role="status">
-      <div
-        class="bar"
-        role="progressbar"
-        aria-label={m.fileOrganize.applying}
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent}
-      >
-        <div class="bar-fill" style="width: {percent}%"></div>
-      </div>
+      <ProgressBar {percent} label={m.fileOrganize.applying} />
       <p class="hint mt-2">
         {#if isCancelling}
           {m.fileOrganize.cancelling}
@@ -459,10 +452,6 @@
     @apply flex-1 min-w-48;
   }
 
-  .hint {
-    @apply mb-0 text-xs text-text-muted;
-  }
-
   .destination {
     @apply flex flex-col gap-2 mb-4 p-0 border-none;
   }
@@ -530,13 +519,5 @@
 
   .progress {
     @apply mt-4;
-  }
-
-  .bar {
-    @apply h-1.5 rounded-full bg-surface-active overflow-hidden;
-  }
-
-  .bar-fill {
-    @apply h-full bg-primary transition-all duration-200;
   }
 </style>

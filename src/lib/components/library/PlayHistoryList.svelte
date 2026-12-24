@@ -14,9 +14,8 @@
   import { formatDateWithWeekday, formatDuration, formatTime } from '#lib/utils/format.js';
   import type { PlayHistoryEntry, Track } from '#lib/types/models.js';
   import ContextMenu from '../ContextMenu.svelte';
-  import DeleteTrackDialog from '../DeleteTrackDialog.svelte';
   import MarqueeText from '../MarqueeText.svelte';
-  import { VirtualList } from '#lib/components/ui/index.js';
+  import { VirtualList, Icon } from '#lib/components/ui/index.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import {
@@ -66,7 +65,6 @@
       : { track: row.track, count: selectedTracks.length, tracks: selectedTracks };
   });
 
-  let showDeleteDialog = $state(false);
   let contextMenu = $state<{ x: number; y: number; track: Track } | null>(null);
   let isDragging = $state(false);
 
@@ -201,20 +199,7 @@
       </VirtualList>
     {:else}
       <div class="empty-state">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-16 h-16 text-text-dimmed/50 mb-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
+        <Icon name="clock" class="w-16 h-16 text-text-dimmed/50 mb-4" />
         <p>{m.library.noPlayHistory}</p>
         <p class="text-sm text-text-dimmed">{m.library.noPlayHistoryHint}</p>
       </div>
@@ -230,18 +215,9 @@
     tracks={historyTracks}
     {selectedTrackIds}
     onClose={() => (contextMenu = null)}
-    onDelete={() => (showDeleteDialog = selectedTracks.length > 0)}
+    onDeleteClose={() => selection.clear()}
   />
 {/if}
-
-<DeleteTrackDialog
-  bind:open={showDeleteDialog}
-  tracks={selectedTracks}
-  onClose={() => {
-    showDeleteDialog = false;
-    selection.clear();
-  }}
-/>
 
 <style>
   @reference "../../../app.css";

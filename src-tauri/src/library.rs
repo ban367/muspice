@@ -467,30 +467,26 @@ pub fn remove_tracks(
     if track_ids.is_empty() {
         return Ok(0);
     }
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(db_error("トランザクションの開始"))?;
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let removed: Vec<crate::removed_tracks::RemovedTrackSource> =
+            crate::repository::find_tracks_by_ids(tx, track_ids)?
+                .into_values()
+                .filter(|track| should_record(&track.file_path))
+                .map(|track| crate::removed_tracks::RemovedTrackSource {
+                    file_path: track.file_path,
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                })
+                .collect();
+        let mut deleted_count: usize = 0;
+        for track_id in track_ids {
+            deleted_count += crate::repository::delete_track(tx, track_id)?;
+        }
+        crate::removed_tracks::record(tx, &removed, &crate::datetime::now_rfc3339())?;
 
-    let removed: Vec<crate::removed_tracks::RemovedTrackSource> =
-        crate::repository::find_tracks_by_ids(&tx, track_ids)?
-            .into_values()
-            .filter(|track| should_record(&track.file_path))
-            .map(|track| crate::removed_tracks::RemovedTrackSource {
-                file_path: track.file_path,
-                title: track.title,
-                artist: track.artist,
-                album: track.album,
-            })
-            .collect();
-    let mut deleted_count: usize = 0;
-    for track_id in track_ids {
-        deleted_count += crate::repository::delete_track(&tx, track_id)?;
-    }
-    crate::removed_tracks::record(&tx, &removed, &crate::datetime::now_rfc3339())?;
-
-    tx.commit()
-        .map_err(db_error("トランザクションのコミット"))?;
-    to_count(deleted_count)
+        to_count(deleted_count)
+    })
 }
 
 /// 曲のファイルを消す（macOSではゴミ箱へ移し、ほかのOSでは完全に削除する）
@@ -622,7 +618,7 @@ fn restore_discarded_files(discarded: &[DiscardedTrack]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_manifest::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     /// 空のファイルを作る（途中のフォルダも作る）
     fn touch(path: &Path) {
@@ -860,7 +856,8 @@ mod tests {
         let file = dir.join("a.mp3");
         fs::write(&file, b"dummy").unwrap();
 
-        let modified = get_file_modified_at(&file).expect("更新日時を取得できること");
+        let modified =
+            get_file_modified_at(&file).expect("the modification time should be readable");
         assert!(modified > 0);
         assert_eq!(get_file_modified_at(&dir.join("missing.mp3")), None);
 
@@ -914,11 +911,8 @@ mod tests {
             }
             self.state
                 .with_db(|db| {
-                    db.execute(
-                        "INSERT INTO tracks (id, file_path, file_name) VALUES (?1, ?2, ?3)",
-                        rusqlite::params![id, path.to_string_lossy(), format!("{id}.mp3")],
-                    )
-                    .map_err(|e| AppError::Database(e.to_string()))
+                    crate::test_support::insert_track(db, &crate::test_support::track(id, &path));
+                    Ok(())
                 })
                 .unwrap();
             path

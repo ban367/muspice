@@ -9,6 +9,7 @@
   import { m } from '#lib/i18n/i18n.svelte.js';
   import MenuItem from './MenuItem.svelte';
   import MenuSub from './MenuSub.svelte';
+  import Icon from './Icon.svelte';
 
   // Props
   interface Props {
@@ -40,15 +41,7 @@
 
 <MenuSub label={m.contextMenu.addToPlaylist}>
   {#snippet icon()}
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="menu-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-    </svg>
+    <Icon name="plus" class="menu-icon" />
   {/snippet}
   {#if playlistsQuery.isLoading}
     <div class="menu-message">{m.common.loading}</div>
@@ -56,20 +49,7 @@
     {#each playlists as playlist (playlist.id)}
       <MenuItem onSelect={() => handleAddToPlaylist(playlist)}>
         {#snippet icon()}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="menu-icon"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 6h16M4 10h16M4 14h16M4 18h16"
-            />
-          </svg>
+          <Icon name="list" class="menu-icon" />
         {/snippet}
         {playlist.name}
       </MenuItem>

@@ -69,7 +69,7 @@
     id="playlist-info-form"
     onsubmit={(e) => {
       e.preventDefault();
-      handleSave();
+      void handleSave();
     }}
   >
     <div class="form-group">

@@ -91,7 +91,7 @@ graph TD
 - OSのメディアキー・Now Playing: `media_controls/`。`set_now_playing`で届いた曲のIDから、曲の情報とアルバムアート（`album_art.rs`のキャッシュ）を読んでOSへ渡し、OSからの操作を`PlaybackControl`イベントでフロントエンドへ送る。macOSだけに対応し（`macos.rs`。MediaPlayerフレームワーク）、ほかのOSでは何もしない。MediaPlayerのオブジェクトはメインスレッドだけで扱う（ADR-029）
 - メニューバー: `menu.rs`（設定の言語に合わせる。項目とキーはmacOSの慣習にそろえる。ADR-109）。「再生」メニューの項目は、`PlaybackControl`イベントを送る（キーは割り当てない）。新規プレイリスト・検索・「曲」メニュー・ライブラリの再読み込みなど、メインウィンドウで行う操作は`MenuCommand`イベントを送り、フロントエンドの`stores/menuCommands.ts`が行う
 - コマンド登録: `tauri_specta::collect_commands!` でインポート/検索/編集/再生/統計/システム操作を公開（同じ一覧から、TypeScriptのバインディングも生成する）
-- DB初期化: `db.rs` のマイグレーションでテーブル・インデックス・FTS5・トリガーを作成
+- DB初期化: `db.rs` が、テーブル・インデックス・FTS5・トリガーを最終の形で作成（リリースの前は、移行を持たない。ADR-129）
 
 ## 主要データフロー
 
@@ -226,7 +226,7 @@ sequenceDiagram
 
 1. 設定の「ライブラリ」の「音量の解析」（音量の情報が欠けている曲）か、曲のメニューの「音量を解析...」（選んだ曲を解析し直す）から、`start_loudness_scan`を呼ぶ
 2. Rust側が、解析するまとまり（アルバムか、アルバムのない1曲）を決め、いくつかを並行して、再生と同じデコーダーで読んでラウドネスを測る（`loudness.rs`。ADR-053）。曲を読み終わるたびに`LoudnessScanProgress`を送る
-3. まとまりごとに、曲とアルバムのゲイン・ピークをファイルのタグ（ReplayGain）へ書き込み、DBに記録する。中断（`cancel_loudness_scan`）すると、解析の途中のまとまりには書かずに終わる
+3. まとまりごとに、曲とアルバムのゲイン・ピークをファイルのタグ（ReplayGain）へ書き込み、DBに記録する。中止（`cancel_loudness_scan`）すると、解析の途中のまとまりには書かずに終わる
 4. 終わると`LoudnessScanFinished`と（書き込んだ場合は）`LibraryChanged`を送る。進み具合は、どちらのウィンドウでも見られる（`loudnessScan.svelte`）。次に再生する曲から、新しいゲインで音量をそろえる
 
 ### ファイルの整理

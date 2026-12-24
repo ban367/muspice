@@ -20,14 +20,16 @@
   } from '#lib/queries/playlists.js';
   import { useSmartPlaylistsQuery } from '#lib/queries/smartPlaylists.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
-  import PlaylistIcon from '#lib/components/PlaylistIcon.svelte';
-  import { playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
+  import PlaylistPageHeader from '#lib/components/PlaylistPageHeader.svelte';
+  import PlaylistPageShell from '#lib/components/PlaylistPageShell.svelte';
+  import { playlistExportDialog, playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import type { Playlist, Track } from '#lib/types/models.js';
   import { playNow } from '#lib/stores/player.svelte.js';
-  import { formatTotalDuration } from '#lib/utils/format.js';
-  import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
+  import { deletePlaylistWithConfirm } from '#lib/utils/playlistActions.js';
+  import { trackTotals } from '#lib/utils/trackTotals.js';
   import { playlistSortViewId } from '#lib/stores/trackListView.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { Icon } from '#lib/components/ui/index.js';
 
   // URLからプレイリストIDを取得
   const playlistId = $derived(page.params.id);
@@ -78,16 +80,10 @@
   async function handleDeletePlaylist() {
     if (!selectedPlaylist) return;
 
-    if (!(await confirmDestructive(m.playlists.confirmDelete(selectedPlaylist.name)))) {
-      return;
-    }
-
-    try {
-      await deletePlaylistMutation.mutateAsync(selectedPlaylist.id);
-      goto(resolve('playlists'));
-    } catch (error) {
-      console.error('Failed to delete playlist:', error);
-    }
+    // サイドバーのメニューの削除と同じ操作（確かめてから消し、この画面を開いていたら一覧へ移る）
+    await deletePlaylistWithConfirm(selectedPlaylist, (id) =>
+      deletePlaylistMutation.mutateAsync(id)
+    );
   }
 
   /**
@@ -95,11 +91,12 @@
    */
   function handleRemoveTracks(tracks: Track[]) {
     if (!selectedPlaylist || tracks.length === 0) return;
+    // 外す前の位置と追加日時を渡す（通知の「元に戻す」で、元の位置へ戻すため）
+    const removedIds = setOf(tracks.map((track) => track.id));
+    const entries = selectedPlaylist.tracks.filter((entry) => removedIds.has(entry.trackId));
+    if (entries.length === 0) return;
     // 失敗はミューテーション内でトースト通知される
-    removeTracksMutation.mutate({
-      playlistId: selectedPlaylist.id,
-      trackIds: tracks.map((track) => track.id)
-    });
+    removeTracksMutation.mutate({ playlistId: selectedPlaylist.id, entries });
   }
 
   /**
@@ -129,256 +126,92 @@
   /**
    * プレイリストの合計時間を計算
    */
-  const totalDuration = $derived(
-    playlistTracks.reduce((total, track) => total + (track.duration || 0), 0)
-  );
+  const totalDuration = $derived(trackTotals(playlistTracks).duration);
 </script>
 
-<div class="playlist-detail-page">
-  {#if playlistsQuery.isLoading}
-    <div class="loading">{m.common.loading}</div>
-  {:else if !selectedPlaylist}
-    <div class="no-selection">
-      <h2>{m.playlists.notFound}</h2>
-      <p>{m.playlists.notFoundHint}</p>
-      <a href={resolve('playlists')} class="back-link">{m.playlists.backToList}</a>
-    </div>
-  {:else}
-    <!-- プレイリスト詳細 -->
-    <div class="playlist-header">
-      <div class="playlist-info">
-        <div class="playlist-icon">
-          <PlaylistIcon class="w-10 h-10 text-white" />
-        </div>
-        <div class="playlist-details">
-          <h1 class="playlist-title">{selectedPlaylist.name}</h1>
-          <p class="playlist-meta">
-            {m.common.trackCountAndDuration(trackCount, formatTotalDuration(totalDuration))}
-          </p>
-          {#if selectedPlaylist.description}
-            <p class="playlist-description">{selectedPlaylist.description}</p>
-          {/if}
-        </div>
-      </div>
-      <div class="playlist-actions">
-        <button
-          class="btn-play-all"
-          onclick={() => playNow(playlistTracks)}
-          disabled={playlistTracks.length === 0}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="icon-play"
-            viewBox="0 0 24 24"
-            fill="currentColor"
+<PlaylistPageShell
+  loading={playlistsQuery.isLoading}
+  error={selectedPlaylist ? null : playlistsQuery.error}
+  notFound={selectedPlaylist
+    ? null
+    : { title: m.playlists.notFound, hint: m.playlists.notFoundHint }}
+>
+  {#snippet header()}
+    {#if selectedPlaylist}
+      <PlaylistPageHeader
+        name={selectedPlaylist.name}
+        description={selectedPlaylist.description}
+        {trackCount}
+        duration={totalDuration}
+      >
+        {#snippet actions()}
+          <button
+            class="btn-play-all"
+            onclick={() => playNow(playlistTracks)}
+            disabled={playlistTracks.length === 0}
           >
-            <path d="M8 5v14l11-7z" />
-          </svg>
-          {m.common.playAll}
-        </button>
-        <button
-          class="btn-round"
-          onclick={() => playlistInfoDialog.open(selectedPlaylist.id)}
-          title={m.playlists.editInfo}
-          aria-label={m.playlists.editInfo}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="icon-delete"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
+            <Icon name="play" class="icon-play" />
+            {m.common.playAll}
+          </button>
+          <button
+            class="btn-round"
+            onclick={() => playlistInfoDialog.open(selectedPlaylist.id)}
+            title={m.playlists.editInfo}
+            aria-label={m.playlists.editInfo}
           >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-            />
-          </svg>
-        </button>
-        <button
-          class="btn-round btn-delete"
-          onclick={handleDeletePlaylist}
-          title={m.playlists.deletePlaylist}
-          aria-label={m.playlists.deletePlaylist}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="icon-delete"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
+            <Icon name="edit" class="icon-action" />
+          </button>
+          <button
+            class="btn-round"
+            onclick={() =>
+              playlistExportDialog.open({
+                kind: 'playlist',
+                id: selectedPlaylist.id,
+                name: selectedPlaylist.name
+              })}
+            title={m.playlists.exportM3u}
+            aria-label={m.playlists.exportM3u}
           >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-            />
-          </svg>
-        </button>
-      </div>
-    </div>
+            <Icon name="export" class="icon-action" />
+          </button>
+          <button
+            class="btn-round btn-delete"
+            onclick={handleDeletePlaylist}
+            title={m.playlists.deletePlaylist}
+            aria-label={m.playlists.deletePlaylist}
+          >
+            <Icon name="trash" class="icon-action" />
+          </button>
+        {/snippet}
+      </PlaylistPageHeader>
+    {/if}
+  {/snippet}
 
-    <div class="track-list">
-      {#if selectedPlaylist.tracks.length === 0}
-        <div class="empty-playlist">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="icon-empty"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-            />
-          </svg>
-          <p>{m.playlists.noTracks}</p>
-          <p class="hint">{m.playlists.noTracksHint}</p>
-        </div>
-      {:else}
-        <!-- トラック一覧（プレイリストを切り替えたら、選択・並び順の設定ごと作り直す） -->
-        {#key selectedPlaylist.id}
-          <TrackList
-            tracks={tracksQuery?.data ? playlistTracks : null}
-            isLoading={tracksQuery?.isLoading ?? false}
-            isError={tracksQuery?.isError ?? false}
-            error={tracksQuery?.error ?? null}
-            label={selectedPlaylist.name}
-            viewId="playlist"
-            sortViewId={playlistSortViewId(selectedPlaylist.id)}
-            defaultColumns={['title', 'artist', 'album', 'duration']}
-            defaultSort={null}
-            onReorder={handleReorder}
-            onRemove={handleRemoveTracks}
-            removeLabel={m.playlists.removeFromPlaylist}
-          />
-        {/key}
-      {/if}
-    </div>
+  {#if selectedPlaylist}
+    {#if selectedPlaylist.tracks.length === 0}
+      <div class="empty-playlist">
+        <Icon name="musicNotes" class="w-16 h-16 mb-4 opacity-50" />
+        <p>{m.playlists.noTracks}</p>
+        <p class="hint">{m.playlists.noTracksHint}</p>
+      </div>
+    {:else}
+      <!-- トラック一覧（プレイリストを切り替えたら、選択・並び順の設定ごと作り直す） -->
+      {#key selectedPlaylist.id}
+        <TrackList
+          tracks={tracksQuery?.data ? playlistTracks : null}
+          isLoading={tracksQuery?.isLoading ?? false}
+          isError={tracksQuery?.isError ?? false}
+          error={tracksQuery?.error ?? null}
+          label={selectedPlaylist.name}
+          viewId="playlist"
+          sortViewId={playlistSortViewId(selectedPlaylist.id)}
+          defaultColumns={['title', 'artist', 'album', 'duration']}
+          defaultSort={null}
+          onReorder={handleReorder}
+          onRemove={handleRemoveTracks}
+          removeLabel={m.playlists.removeFromPlaylist}
+        />
+      {/key}
+    {/if}
   {/if}
-</div>
-
-<style>
-  @reference "../../../../app.css";
-  .playlist-detail-page {
-    @apply h-full flex flex-col;
-  }
-
-  .no-selection,
-  .loading {
-    @apply flex-1 flex flex-col items-center justify-center text-text-muted text-center p-8;
-  }
-
-  .no-selection h2 {
-    @apply m-0 mb-2 text-2xl text-text-secondary;
-  }
-
-  .no-selection p {
-    @apply m-0 text-text-dimmed;
-  }
-
-  .back-link {
-    @apply mt-4 text-primary hover:underline;
-  }
-
-  /* プレイリストヘッダー */
-  .playlist-header {
-    @apply flex items-center justify-between gap-4 p-6 rounded-lg mb-4;
-    background: linear-gradient(135deg, var(--color-base-200) 0%, var(--color-base-300) 100%);
-  }
-
-  .playlist-info {
-    @apply flex items-center gap-4 min-w-0;
-  }
-
-  .playlist-icon {
-    @apply w-20 h-20 shrink-0 flex items-center justify-center rounded-lg;
-    background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-focus) 100%);
-  }
-
-  .playlist-details {
-    @apply flex flex-col gap-1 min-w-0;
-  }
-
-  .playlist-title {
-    @apply m-0 text-2xl font-bold text-text-primary;
-  }
-
-  .playlist-meta {
-    @apply m-0 text-sm text-text-muted;
-  }
-
-  /* 説明（長い場合は、3行までにする） */
-  .playlist-description {
-    @apply m-0 text-sm text-text-secondary whitespace-pre-line break-words;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
-  }
-
-  .playlist-actions {
-    @apply flex items-center gap-2 shrink-0;
-  }
-
-  .btn-play-all {
-    @apply flex items-center gap-2 px-6 py-3 bg-success text-white border-none rounded-full text-sm font-semibold cursor-pointer transition-all;
-  }
-
-  .btn-play-all:hover:not(:disabled) {
-    @apply bg-success/80 scale-102;
-  }
-
-  .btn-play-all:disabled {
-    @apply opacity-50 cursor-not-allowed;
-  }
-
-  .icon-play {
-    @apply w-5 h-5;
-  }
-
-  .btn-round {
-    @apply flex items-center justify-center w-10 h-10 p-0 bg-transparent border border-border rounded-full text-text-muted cursor-pointer transition-all;
-  }
-
-  .btn-round:hover {
-    @apply bg-surface-hover text-text-primary;
-  }
-
-  .btn-round.btn-delete:hover {
-    @apply bg-error/10 border-error text-error;
-  }
-
-  .icon-delete {
-    @apply w-5 h-5;
-  }
-
-  /* トラックリスト（スクロールは一覧の中で行う） */
-  .track-list {
-    @apply flex-1 min-h-0;
-  }
-
-  /* 空のプレイリスト */
-  .empty-playlist {
-    @apply flex flex-col items-center justify-center py-16 text-center text-text-muted;
-  }
-
-  .icon-empty {
-    @apply w-16 h-16 mb-4 opacity-50;
-  }
-
-  .empty-playlist p {
-    @apply m-1;
-  }
-
-  .empty-playlist .hint {
-    @apply text-sm text-text-dimmed;
-  }
-</style>
+</PlaylistPageShell>

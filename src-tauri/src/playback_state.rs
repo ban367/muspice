@@ -174,7 +174,8 @@ impl PlaybackStateStore {
         let mut current = self
             .current
             .lock()
-            .map_err(|e| AppError::Lock(format!("再生状態の保存に失敗しました: {}", e)))?;
+            // ロックを持ったままパニックしたスレッドがあっても、続ける（`SettingsState::get`と同じ）
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let queue = queue.unwrap_or_else(|| current.queue());
         let next = StoredState::new(cursor, queue).sanitized();
         if *current == next {
@@ -193,7 +194,8 @@ impl PlaybackStateStore {
         let mut current = self
             .current
             .lock()
-            .map_err(|e| AppError::Lock(format!("再生状態の保存に失敗しました: {}", e)))?;
+            // ロックを持ったままパニックしたスレッドがあっても、続ける（`SettingsState::get`と同じ）
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let next = StoredState {
             current_index: None,
             track_ids: Vec::new(),
@@ -213,7 +215,7 @@ impl PlaybackStateStore {
         let stored = self
             .current
             .lock()
-            .map_err(|e| AppError::Lock(format!("再生状態の読み込みに失敗しました: {}", e)))?
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
 
         let tracks = crate::repository::find_tracks_by_ids(conn, &stored.track_ids)?;
@@ -339,17 +341,11 @@ mod tests {
     }
 
     fn insert_track(conn: &Connection, n: u32) {
-        conn.execute(
-            "INSERT INTO tracks (id, file_path, file_name, title, format, file_size)
-             VALUES (?1, ?2, ?3, ?4, 'mp3', 1)",
-            rusqlite::params![
-                id(n),
-                format!("/music/{n}.mp3"),
-                format!("{n}.mp3"),
-                format!("曲{n}")
-            ],
-        )
-        .unwrap();
+        let track = crate::models::Track {
+            title: Some(format!("曲{n}")),
+            ..crate::test_support::track(id(n), format!("/music/{n}.mp3"))
+        };
+        crate::test_support::insert_track(conn, &track);
     }
 
     fn cursor(current_index: Option<u32>) -> PlaybackCursor {

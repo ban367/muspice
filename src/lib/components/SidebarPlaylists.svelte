@@ -49,20 +49,19 @@
     playlistsIn,
     sortPlaylistItems
   } from '#lib/utils/playlistTree.js';
-  import { playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
+  import { playlistExportDialog, playlistSidebar } from '#lib/stores/playlistSidebar.svelte.js';
   import { provideMenuCommand } from '#lib/stores/menuCommands.js';
   import type { Playlist, PlaylistFolder } from '#lib/types/models.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     BaseContextMenu,
     MenuHeading,
     MenuItem,
     MenuRadioGroup,
     MenuRadioItem,
-    MenuSeparator
+    MenuSeparator,
+    Icon
   } from '#lib/components/ui/index.js';
   import PlaylistContextMenu from './PlaylistContextMenu.svelte';
-  import PlaylistExportDialog from './PlaylistExportDialog.svelte';
   import PlaylistIcon from './PlaylistIcon.svelte';
   import PlaylistImportButton from './PlaylistImportButton.svelte';
   import MarqueeText from './MarqueeText.svelte';
@@ -97,7 +96,6 @@
   let folderMenu = $state<{ x: number; y: number; folder: PlaylistFolder } | null>(null);
   let sectionMenu = $state<{ x: number; y: number } | null>(null);
   // M3U8へ書き出すプレイリスト（書き方を選ぶダイアログを表示する）
-  let exportingPlaylist = $state.raw<PlaylistExportTarget | 'all' | null>(null);
 
   function openPlaylistMenu(event: MouseEvent, playlist: Playlist) {
     event.preventDefault();
@@ -160,7 +158,7 @@
 
   async function handleDeleteFolder(folder: PlaylistFolder) {
     folderMenu = null;
-    if (await confirmDestructive(m.sidebar.confirmDeleteFolder(folder.name))) {
+    if (await confirmDestructive(m.sidebar.confirmDeleteFolder(folder.name), m.common.delete)) {
       deleteFolderMutation.mutate(folder.id);
     }
   }
@@ -370,22 +368,9 @@
         class="btn-icon w-6 h-6 p-0"
         title={m.playlists.exportAll}
         aria-label={m.playlists.exportAll}
-        onclick={() => (exportingPlaylist = 'all')}
+        onclick={() => playlistExportDialog.open('all')}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-          />
-        </svg>
+        <Icon name="export" class="w-4 h-4" />
       </button>
       <button
         class="btn-icon w-6 h-6 p-0"
@@ -393,20 +378,7 @@
         aria-label={m.sidebar.newPlaylistTitle}
         onclick={handleCreatePlaylist}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 4v16m8-8H4"
-          />
-        </svg>
+        <Icon name="plus" class="w-4 h-4" />
       </button>
       <button
         class="btn-icon w-6 h-6 p-0"
@@ -415,20 +387,7 @@
         aria-haspopup="menu"
         onclick={openSectionMenu}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"
-          />
-        </svg>
+        <Icon name="moreHorizontal" class="w-4 h-4" />
       </button>
     </div>
   </div>
@@ -464,37 +423,14 @@
             ondrop={(e) => handleFolderDrop(e, node.folder)}
             oncontextmenu={(e) => openFolderMenu(e, node.folder)}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="chevron"
-              class:open={!isCollapsed}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M9 5l7 7-7 7"
-              />
-            </svg>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="nav-icon"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
-              />
-            </svg>
+            <Icon
+              name="chevronRight"
+              class={[
+                'w-3.5 h-3.5 shrink-0 text-text-muted transition-transform duration-150',
+                !isCollapsed && 'rotate-90'
+              ]}
+            />
+            <Icon name="folder" class="nav-icon" />
             <span class="flex-1 truncate text-left">{node.folder.name}</span>
             <span
               class="text-xs text-text-dimmed shrink-0 ml-2"
@@ -538,7 +474,6 @@
     playlist={playlistMenu.playlist}
     {folders}
     onClose={() => (playlistMenu = null)}
-    onExport={(playlist) => (exportingPlaylist = playlist)}
   />
 {/if}
 
@@ -578,8 +513,6 @@
   </BaseContextMenu>
 {/if}
 
-<PlaylistExportDialog playlist={exportingPlaylist} onClose={() => (exportingPlaylist = null)} />
-
 <style>
   @reference "../../app.css";
 
@@ -600,14 +533,6 @@
   /* 文字の大きさは、ほかの項目（nav-item-base）と同じにする */
   .folder-row {
     @apply w-full gap-2 bg-transparent border-none cursor-pointer;
-  }
-
-  .chevron {
-    @apply w-3.5 h-3.5 shrink-0 text-text-muted transition-transform duration-150;
-  }
-
-  .chevron.open {
-    @apply rotate-90;
   }
 
   .folder-children {

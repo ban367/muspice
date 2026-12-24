@@ -328,7 +328,7 @@ describe('音量の解析', () => {
     const running = commands.startLoudnessScan(null);
     await Promise.resolve();
     expect(await commands.getLoudnessScanStatus()).toMatchObject({ running: true, current: 0 });
-    await expect(commands.startLoudnessScan(null)).rejects.toMatchObject({ code: 'LOCK' });
+    await expect(commands.startLoudnessScan(null)).rejects.toMatchObject({ code: 'BUSY' });
     await commands.cancelLoudnessScan();
     release();
     expect((await running).cancelled).toBe(true);
@@ -386,7 +386,7 @@ describe('曲の解析とAIシャッフル', () => {
 
     await commands.startMusicAnalysis();
     expect((await commands.getMusicAnalysisStatus()).running).toBe(true);
-    await expect(commands.deleteMusicAnalysis()).rejects.toMatchObject({ code: 'LOCK' });
+    await expect(commands.deleteMusicAnalysis()).rejects.toMatchObject({ code: 'BUSY' });
 
     await commands.stopMusicAnalysis();
     release();
@@ -627,7 +627,7 @@ describe('音楽フォルダへ集める', () => {
     await vi.waitFor(() => expect(events.map((e) => e.event)).toContain('organize-progress'));
     // 実行中は、ほかの整理を始めない
     await expect(commands.organizeFiles([backup[0].id], '', 'musicFolder')).rejects.toMatchObject({
-      code: 'LOCK'
+      code: 'BUSY'
     });
     await commands.cancelFileOrganize();
     release();
@@ -1515,6 +1515,31 @@ describe('プレイリスト', () => {
     await expect(
       commands.removeTracksFromPlaylist(mockPlaylistId(99), [mockTrackId(1)])
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('外した曲を、プレイリストの元の位置へ戻す', async () => {
+    const id = mockPlaylistId(1);
+    const before = (await commands.getPlaylists()).find((p) => p.id === id)!.tracks;
+    const removedIds = [12, 7, 1].map(mockTrackId);
+    const entries = before.filter((entry) => removedIds.includes(entry.trackId));
+    await commands.removeTracksFromPlaylist(id, removedIds);
+
+    expect(await commands.restorePlaylistTracks(id, [...entries].reverse())).toBe(3);
+    const after = (await commands.getPlaylists()).find((p) => p.id === id)!.tracks;
+    expect(after).toEqual(before);
+
+    // すでに入っている曲は飛ばす
+    expect(await commands.restorePlaylistTracks(id, entries)).toBe(0);
+
+    await expect(commands.restorePlaylistTracks(id, [])).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+    await expect(
+      commands.restorePlaylistTracks(id, [{ ...entries[0], addedAt: 'yesterday' }])
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(commands.restorePlaylistTracks(mockPlaylistId(99), entries)).rejects.toMatchObject(
+      { code: 'NOT_FOUND' }
+    );
   });
 
   it('渡した曲でプレイリストを作る（同じ曲は最初の1回だけ）', async () => {

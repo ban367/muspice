@@ -13,6 +13,7 @@
 //!   （アルバムの一部の曲にだけ書かれた状態を作らない）。次に解析すると、残りの曲から続く
 
 use crate::error::{AppError, AppResult};
+use crate::job_state::{JobGuard, JobState};
 use crate::library::{get_file_modified_at, get_file_size, to_count};
 use crate::loudness::{Measurement, integrated_loudness, measure_file, replay_gain_db};
 use crate::metadata::update_file_replay_gain;
@@ -34,39 +35,34 @@ const GAIN_TOLERANCE_DB: f64 = 0.005;
 const PEAK_TOLERANCE: f64 = 0.000_001;
 
 /// 解析の実行の状態（Tauriの状態として管理する。同時に実行できる解析は1つ）
+///
+/// 実行中・中止の状態は`JobState`（`Deref`で、`request_cancel`・`cancel_flag`などを呼べる）。
+/// ここでは、画面を開き直した時に出す、進み具合も持つ。
 #[derive(Default)]
 pub struct LoudnessScanState {
-    running: AtomicBool,
-    cancel: AtomicBool,
+    job: JobState,
     /// 読み終わった曲の数と、読む曲の総数（実行中の進み具合。画面を開き直した時に使う）
     current: AtomicU32,
     total: AtomicU32,
 }
 
+impl std::ops::Deref for LoudnessScanState {
+    type Target = JobState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.job
+    }
+}
+
 impl LoudnessScanState {
     /// 解析を始める。ほかの解析が実行中ならNone
     ///
-    /// 返したガードを破棄すると、実行中の印が外れる。
-    pub fn begin(&self) -> Option<LoudnessScanGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
-        self.cancel.store(false, Ordering::SeqCst);
+    /// 進み具合を0に戻す。返したガードを破棄すると、実行中の印が外れる。
+    pub fn begin(&self) -> Option<JobGuard<'_>> {
+        let guard = self.job.begin()?;
         self.current.store(0, Ordering::SeqCst);
         self.total.store(0, Ordering::SeqCst);
-        Some(LoudnessScanGuard { state: self })
-    }
-
-    /// 実行中の解析を中断させる（実行中でなければ何もしない）
-    pub fn request_cancel(&self) {
-        if self.running.load(Ordering::SeqCst) {
-            self.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    /// 中断の要求（曲を読んでいる途中で確認する）
-    pub fn cancel_flag(&self) -> &AtomicBool {
-        &self.cancel
+        Some(guard)
     }
 
     /// 進み具合を記録する
@@ -78,21 +74,10 @@ impl LoudnessScanState {
     /// 実行中か・読み終わった曲の数・読む曲の総数
     pub fn progress(&self) -> (bool, u32, u32) {
         (
-            self.running.load(Ordering::SeqCst),
+            self.job.is_running(),
             self.current.load(Ordering::SeqCst),
             self.total.load(Ordering::SeqCst),
         )
-    }
-}
-
-/// 解析の実行中の印（破棄すると外れる）
-pub struct LoudnessScanGuard<'a> {
-    state: &'a LoudnessScanState,
-}
-
-impl Drop for LoudnessScanGuard<'_> {
-    fn drop(&mut self) {
-        self.state.running.store(false, Ordering::SeqCst);
     }
 }
 
@@ -431,40 +416,18 @@ mod tests {
         album_gain: Option<f64>,
     ) -> Track {
         Track {
-            cue: None,
-            id: id.to_string(),
-            file_path: format!("/music/{id}.flac"),
-            file_name: format!("{id}.flac"),
             title: Some(id.to_string()),
             artist: Some("Artist".to_string()),
             album: album.map(str::to_string),
-            album_artist: None,
-            genre: None,
-            year: None,
-            track_number: None,
-            disc_number: None,
             duration: Some(200),
-            file_size: 1,
             format: "flac".to_string(),
-            bitrate: None,
-            sample_rate: None,
-            is_favorite: false,
-            rating: 0,
-            play_count: 0,
-            skip_count: 0,
-            last_played_at: None,
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
             replay_gain: ReplayGain {
                 track_gain,
                 track_peak: track_gain.map(|_| 0.9),
                 album_gain,
                 album_peak: album_gain.map(|_| 0.95),
             },
-            sort_tags: Default::default(),
-            is_missing: false,
-            compilation: false,
-            details: Default::default(),
+            ..crate::test_support::track(id, format!("/music/{id}.flac"))
         }
     }
 
@@ -574,7 +537,7 @@ mod tests {
 
     /// 実際のファイルを使う確認: 1kHzの正弦波（ステレオ）のWAVを作り、ライブラリに登録する
     struct Library {
-        dir: crate::device_manifest::test_support::TempDir,
+        dir: crate::test_support::TempDir,
         state: AppState,
     }
 
@@ -582,7 +545,7 @@ mod tests {
         fn new() -> Self {
             let conn = crate::db::open_in_memory();
             Self {
-                dir: crate::device_manifest::test_support::TempDir::new(),
+                dir: crate::test_support::TempDir::new(),
                 state: AppState::new(conn),
             }
         }
@@ -615,7 +578,7 @@ mod tests {
 
         /// 再生エンジンのテスト用のファイルを写して登録する（アルバムのない曲）
         fn add_fixture(&self, name: &str) -> String {
-            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback");
+            let fixtures = crate::test_support::playback_fixtures_dir();
             let path = self.dir.path().join(name);
             std::fs::copy(fixtures.join(name), &path).unwrap();
             let mut new_track = track(&uuid::Uuid::new_v4().to_string(), None, None, None);

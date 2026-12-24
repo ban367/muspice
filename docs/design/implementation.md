@@ -2,37 +2,39 @@
 
 ## 技術スタック
 
-| 層                     | 技術                                                                            | バージョン（2026-10-22時点）                       | 備考                                                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| フロントエンド         | SvelteKit + Svelte + TypeScript                                                 | `@sveltejs/kit` 3.1.x / `svelte` 5.57.x / TS 6.0.x | SPA構成（adapter-static）。TS 7は、svelte-check・typescript-eslint・SvelteKitが対応するまで見送る（どれもpeerが`typescript` 6まで）                                                                                          |
-| ビルド                 | Vite                                                                            | 8.3.x                                              | Tailwindは`@tailwindcss/vite`経由（PostCSS設定なし）                                                                                                                                                                         |
-| テスト                 | Vitest                                                                          | 5.0.x                                              | ストア・ユーティリティの単体テスト                                                                                                                                                                                           |
-| 開発・ビルドの実行環境 | Node.js                                                                         | `.node-version`の版（26系のLTS）                   | ビルド・テスト・開発サーバーを動かす。版は`.node-version`で固定する（「ツールチェーンの版」）                                                                                                                                |
-| UIスタイル             | TailwindCSS                                                                     | 4.3.x                                              | 部品のクラス集（DaisyUIなど）は使わない（ADR-055）。`@apply`運用に制限あり                                                                                                                                                   |
-| UI部品（動作）         | Bits UI                                                                         | 2.19.x                                             | ヘッドレス（スタイルなし）。メニュー・パネル・タブで使う（ADR-056）                                                                                                                                                          |
-| データ取得             | TanStack Query（Svelte）                                                        | 6.3.x                                              | Queryキャッシュ/再取得制御                                                                                                                                                                                                   |
-| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.12.x / 2.0.0-rc.25                               | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
-| バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）          | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
-| DB                     | SQLite + FTS5                                                                   | rusqlite 0.41（bundled）                           | 全文検索・ローカル保存                                                                                                                                                                                                       |
-| メタデータ             | lofty                                                                           | 0.25                                               | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
-| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.7（notify 8）                                    | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
-| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                              | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                           |
-| 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.7.x                                  | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                  |
-| デバイスへの転送       | fs4 / unicode-normalization                                                     | 1.1 / 0.1                                          | 転送先の空き容量の取得 / ファイル名のNFC正規化                                                                                                                                                                               |
-| M3Uの読み込み          | encoding_rs                                                                     | 0.8                                                | UTF-8以外（Shift_JIS・UTF-16）で書かれたM3Uの文字コードの変換                                                                                                                                                                |
-| ライブラリのXML        | plist                                                                           | 1.10                                               | iTunes形式のライブラリXML（プロパティリスト）の読み込み。Tauriが使っているものと同じ                                                                                                                                         |
-| 再生エンジン           | symphonia / cpal / rubato / rtrb                                                | 0.6 / 0.18 / 5 / 0.4                               | デコード / 出力 / サンプルレートの変換 / リングバッファ。Opusは`symphonia-adapter-libopus` 0.3（libopusを同梱。ビルドにCコンパイラとcmakeが要る）。WavPackは`wavicle` 0.1、APEは`ape-decoder` 0.3（どちらも純Rust。ADR-047） |
-| メディアキー           | objc2-media-player（objc2）                                                     | 0.3（objc2 0.6）                                   | macOSのNow Playing・リモートコマンド（MediaPlayerフレームワーク）。macOSだけの依存で、Tauriが使っているobjc2系のクレートとそろえる                                                                                           |
-| 曲の解析               | MusicUnderstanding（Swift。`swift/music_analysis.swift`）                       | macOS 27のSDK（Xcode 27）                          | 曲のテンポ・キー・ペースの解析（AIシャッフルの「似た曲」。ADR-104）。`build.rs`が`swiftc`で静的ライブラリにビルドしてリンクする。SDKにない時は組み込まず、解析を使えないものとして動く                                       |
+| 層                     | 技術                                                                            | バージョン（2026-12-22時点。正は`package.json`・`Cargo.toml`） | 備考                                                                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| フロントエンド         | SvelteKit + Svelte + TypeScript                                                 | `@sveltejs/kit` 3.4.x / `svelte` 5.60.x / TS 6.0.x             | SPA構成（adapter-static）。TS 7は、svelte-check・typescript-eslint・SvelteKitが対応するまで見送る（どれもpeerが`typescript` 6まで）                                                                                          |
+| ビルド                 | Vite                                                                            | 8.4.x                                                          | Tailwindは`@tailwindcss/vite`経由（PostCSS設定なし）                                                                                                                                                                         |
+| テスト                 | Vitest                                                                          | 5.1.x                                                          | ストア・ユーティリティの単体テスト                                                                                                                                                                                           |
+| 開発・ビルドの実行環境 | Node.js                                                                         | `.node-version`の版（26系のLTS）                               | ビルド・テスト・開発サーバーを動かす。版は`.node-version`で固定する（「ツールチェーンの版」）                                                                                                                                |
+| UIスタイル             | TailwindCSS                                                                     | 4.3.x                                                          | 部品のクラス集（DaisyUIなど）は使わない（ADR-055）。`@apply`運用に制限あり                                                                                                                                                   |
+| UI部品（動作）         | Bits UI                                                                         | 2.22.x                                                         | ヘッドレス（スタイルなし）。メニュー・パネル・タブで使う（ADR-056）                                                                                                                                                          |
+| データ取得             | TanStack Query（Svelte）                                                        | 6.4.x                                                          | Queryキャッシュ/再取得制御                                                                                                                                                                                                   |
+| デスクトップ基盤       | Tauri + tauri-specta                                                            | 2.13.x / 2.0.0-rc.25                                           | 型付きコマンド呼び出しを自動生成                                                                                                                                                                                             |
+| バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）                      | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
+| DB                     | SQLite + FTS5                                                                   | rusqlite 0.43（bundled）                                       | 全文検索・ローカル保存                                                                                                                                                                                                       |
+| メタデータ             | lofty                                                                           | 0.25                                                           | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
+| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.7（notify 8）                                                | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
+| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                                          | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                           |
+| 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.8.x                                              | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                  |
+| デバイスへの転送       | fs4 / unicode-normalization / libc                                              | 1.1 / 0.1 / 0.2                                                | 転送先の空き容量の取得 / ファイル名のNFC正規化 / 管理ファイルをリンクをたどらず・待たずに開くフラグの値                                                                                                                      |
+| M3Uの読み込み          | encoding_rs                                                                     | 0.8                                                            | UTF-8以外（Shift_JIS・UTF-16）で書かれたM3Uの文字コードの変換                                                                                                                                                                |
+| ライブラリのXML        | plist                                                                           | 1.10                                                           | iTunes形式のライブラリXML（プロパティリスト）の読み込み。Tauriが使っているものと同じ                                                                                                                                         |
+| 再生エンジン           | symphonia / cpal / rubato / rtrb                                                | 0.6 / 0.18 / 5 / 0.4                                           | デコード / 出力 / サンプルレートの変換 / リングバッファ。Opusは`symphonia-adapter-libopus` 0.3（libopusを同梱。ビルドにCコンパイラとcmakeが要る）。WavPackは`wavicle` 0.1、APEは`ape-decoder` 0.3（どちらも純Rust。ADR-047） |
+| メディアキー           | objc2-media-player（objc2）                                                     | 0.3（objc2 0.6）                                               | macOSのNow Playing・リモートコマンド（MediaPlayerフレームワーク）。macOSだけの依存で、Tauriが使っているobjc2系のクレートとそろえる                                                                                           |
+| 曲の解析               | MusicUnderstanding（Swift。`swift/music_analysis.swift`）                       | macOS 27のSDK（Xcode 27）                                      | 曲のテンポ・キー・ペースの解析（AIシャッフルの「似た曲」。ADR-104）。`build.rs`が`swiftc`で静的ライブラリにビルドしてリンクする。SDKにない時は組み込まず、解析を使えないものとして動く                                       |
 
 ## ディレクトリ構成
 
 ```text
 scripts/
+├── tauri.mjs                 # Tauri CLIを呼ぶ（`npm run tauri`）。開発の起動（`dev`）には、開発用の設定を重ねる（ADR-166）
 ├── third-party-licenses.mjs  # 依存ライブラリのライセンスの一覧を作る（Rustは`cargo metadata`、npmはバンドルに入ったモジュールから。受け入れるライセンスの検査も行う。ADR-091）
 ├── spdx/                     # ライセンスの文が入っていない依存を補う、標準のライセンス文
 ├── npm-audit.mjs             # npmの依存の脆弱性の監査（`audit.yml`が実行する。受容済みのアドバイザリを除いて判定する）
 ├── report-audit-failure.mjs  # 定期の監査が失敗した時に、Issueで知らせる（`audit.yml`が実行する）
+├── verify.mjs                # 変更の前後に流すチェックを、CIと同じ並びで流す（`npm run verify`。先に、`node_modules`が`package-lock.json`と合っているかを確かめる）
 ├── check-node-version.mjs    # `.node-version`が、同じメジャーの最新の版より遅れていないかを確かめ、Issueで知らせる（`node-version.yml`が実行する。ADR-124）
 └── github-issues.mjs         # ワークフローがIssueを立てる時の共通の処理（`gh`の実行・ワークフローが立てたIssueかの判定）
 ```
@@ -68,16 +70,19 @@ src-tauri/swift/
 src-tauri/src/
 ├── commands/
 │   ├── mod.rs             # コマンドの公開（re-export）と、共通の処理（ダイアログ・`run_blocking`）
+│   ├── ai.rs              # 曲の解析（開始・中止・状態・結果の削除）とAIシャッフルの選曲
 │   ├── album_art.rs       # アルバムアートの埋め込み・取り除き・情報の取得（ADR-035）
 │   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）
 │   ├── convert.rs         # 形式の変換（計画の取得・書き出し・置き換え・実行の状態。ADR-054）
 │   ├── devices.rs         # 転送先デバイスの登録・設定・同期
 │   ├── import.rs
+│   ├── library_export.rs  # ライブラリの一覧の書き出し（XML・CSV）
 │   ├── library_folders.rs
 │   ├── library_xml.rs     # iTunes形式のライブラリXMLの取り込み（ADR-033）
 │   ├── loudness.rs        # 音量（ラウドネス）の解析の開始・中断・状態（ADR-053）
 │   ├── m3u.rs             # プレイリストのM3Uの読み込み・書き出し（ADR-032）
 │   ├── metadata_cmd.rs
+│   ├── missing_tracks.rs  # 見つからない曲（ファイルの場所の指定・フォルダから探す・一覧からの削除。ADR-117）
 │   ├── music_folder.rs    # 音楽フォルダ（新しい曲を置く宛先）の設定と、書式の例（ADR-068）
 │   ├── organize.rs        # ファイルの整理（計画の取得・実行・中止。ADR-052・ADR-070）
 │   ├── playback.rs        # 再生エンジンのコマンド
@@ -88,17 +93,18 @@ src-tauri/src/
 │   ├── smart_playlist_cmd.rs # オートプレイリストのコマンド（ADR-127）
 │   ├── stats.rs
 │   ├── system.rs
+│   ├── track_editor.rs    # 曲の情報の編集画面（別のウィンドウ）を開く・前後の曲へ移る（ADR-094・ADR-119）
 │   └── tracks.rs
 ├── main.rs
 ├── lib.rs
 ├── ai_shuffle.rs          # AIシャッフルの選曲（選び方・近さ・候補・乱数。ADR-104）
 ├── album_art.rs           # アルバムアートの配信（albumartプロトコル）・フォルダの画像の検索・キャッシュ
-├── atomic_file.rs         # 小さなファイル（設定・再生状態・デバイスの管理ファイル）を、ディスクへ書き出してから置き換える
+├── atomic_file.rs         # 一時ファイルに書いて、ディスクへ書き出してから置き換える（アプリのデータ: `replace_file`。利用者が選んだ場所への書き出し: `write_exported_file`）
 ├── ape_tag.rs             # APEv2タグ（WavPack・APE）の読み書き（BPM・評価・画像と、アプリが扱わない項目の保持。ADR-047）
 ├── backup.rs              # ライブラリのデータ（DB・設定）のバックアップの作成・確認、復元の用意と起動時の置き換え、自動のバックアップ（ADR-073）
 ├── cancel_scope.rs        # 実行中の処理の中止の印を、その処理を実行しているスレッドにだけ見せる仕組み（取り込み・再スキャンの中止。ADR-142）
 ├── datetime.rs            # 日時（jiff）。DBに書くRFC 3339の文字列の形と、DBの日時の読み方（ADR-131）
-├── db.rs
+├── db.rs                  # DBを開く・表を作る（スキーマ）。SQLの層の書き込みをまとめる`atomically`（セーブポイント。ADR-159）
 ├── device.rs              # 転送先デバイスの記録（SQL）と同期の実行状態
 ├── device_manifest.rs     # デバイス側の管理ファイル（.muspice/manifest.json）
 ├── device_sync.rs         # デバイス上の配置と差分の計算（ファイルシステムに触れない）
@@ -112,6 +118,7 @@ src-tauri/src/
 ├── repository.rs
 ├── search_text.rs         # 検索用の文字列の正規化（全文検索の表のトリガーが使うSQLの関数）
 ├── library.rs
+├── library_export.rs      # ライブラリの一覧の書き出し（XML・CSVの組み立て）
 ├── library_folder.rs
 ├── library_sync.rs        # ライブラリフォルダの変更の自動反映（起動時・定期・監視）
 ├── loudness.rs            # ラウドネスの測定（ITU-R BS.1770。K特性のフィルターとゲート）と、ReplayGainの値の計算（ADR-053）
@@ -124,6 +131,8 @@ src-tauri/src/
 │   ├── mod.rs             # OSへ渡す内容の組み立て（曲の情報・アルバムアート）
 │   └── macos.rs           # macOSのMediaPlayerフレームワークの呼び出し（macOSだけでコンパイルする）
 ├── global_shortcuts.rs    # グローバルホットキーの登録と、押された時の操作の送信（ADR-046）
+├── held.rs                # 画面で確かめる間にRust側が預かる値（`Held<T>`・`held_state!`。ADR-158）
+├── job_state.rs           # バックグラウンドの処理の「実行中・中止」の状態（`JobState`。同時に実行できるのは1つ。ADR-158）
 ├── menu.rs                # メニューバー（「再生」・「曲」メニューを含む。ADR-109）と設定ウィンドウのタイトル（言語に合わせる）
 ├── playback/              # 再生エンジン（ADR-025・ADR-026）
 │   ├── mod.rs             # エンジンの公開（コマンド・通知の型と、エンジンを動かすスレッド）
@@ -157,6 +166,7 @@ src-tauri/src/
 ├── opened_files.rs        # 「このアプリで開く」・Dockのアイコンへのドロップで開かれたファイルの受け取り（インポートして、再生する曲として預かる。ADR-050）
 ├── settings.rs
 ├── startup.rs             # 起動時のDBの開き方（壊れたDBを残して空で起動・起動を続けられない時の知らせ）と、起動時の知らせ（ADR-088）
+├── test_support.rs        # テストの共通の部品（`#[cfg(test)]`。既定値つきの曲・DBへの登録・一時フォルダ・確認用のファイルの場所。ADR-165）
 ├── track_notification.rs  # 曲が変わった時の通知（ADR-046）
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
 ├── transcode.rs           # 形式の変換（デコードした音声の一時ファイル・afconvertでのエンコード・出力先の計画。ADR-054）
@@ -192,6 +202,7 @@ src-tauri/src/
 - 読み書きはプロパティを直接使う（例: `ui.isSidebarOpen = false`）。`$`接頭辞や`get()`は不要で、コンポーネント外の`.ts`からも同じように読める
 - 配列・オブジェクトを丸ごと置き換える状態は`$state.raw`にし、中身を書き換えず代入で更新する（例: `notifications.items`、`ui.columnWidths`）
 - localStorageに保存する状態は、privateな`$state`とgetter/setterで実装し、setterで保存する（例: `ui.isRightSidebarPinned`）。保存値はモジュールの読み込み時に読み、localStorageが使えない環境でも例外にしない
+  - 読み書きは、`#lib/utils/storage`の関数で行う（`readStoredText`・`readStoredJson`・`writeStoredText`・`writeStoredJson`・`removeStored`。ADR-162）。`localStorage`を直に使わない（ESLintの`no-restricted-globals`で止める。テストと、ブラウザ確認用のモックは除く）。キーは、`STORAGE_KEYS`に足す（何を覚えているかが、1か所で分かる）。読んだ値の形は、使う側が確かめる（`readStoredJson`は`unknown`を返す）
 - 値から計算できるものは`$derived`のフィールドにする（例: `player.progress`・`player.upcomingEntries`）
 - 状態に付随する操作（追加・削除など）はクラスのメソッドか、モジュールの関数にする（例: `notifications.add()`、キュー操作の`playNow()`）。保存や外部への反映（例: イコライザのゲインを再生エンジンへ）が必要な状態は、getterだけを公開してメソッド経由で変更させる（例: `equalizer.setBandGain()`）
 - 状態の変化を受け取る処理は`$effect`で書く。コンポーネントの外（例: 再生コントローラー）では`$effect.root`で作り、破棄時に止める。`$effect`は変更の直後ではなくマイクロタスクで実行されるため、同期的な反映を前提にしない（テストでは`flushSync()`で反映させる）
@@ -212,6 +223,11 @@ src-tauri/src/
   - 再生制御（再生エンジンのコマンド・`setCurrentTrack`）はクエリではなく`#lib/stores/playback.svelte`の再生コントローラーが呼ぶ
   - `QueryClient`（メインウィンドウ・設定ウィンドウ・曲の情報の編集画面のウィンドウの3つ）は、クエリ・ミューテーションの既定値に`#lib/queries/shared`の`LOCAL_NETWORK_MODE`（`networkMode: 'always'`）を入れる。呼ぶのはローカルのコマンドだけのため、ネットワークの状態によらず実行する（既定の`online`では、Wi-Fiが切れた時に取得も保存も止まったままになる）
   - メインウィンドウの`QueryClient`は`#lib/queries/shared`の`createMainQueryClient`で作る。表示した時に取り直すのは、無効化されたクエリだけ（`refetchOnMount: refetchInvalidatedOnMount`）。`invalidateQueries`がすぐに取り直すのは表示しているクエリだけのため、表示していない画面の一覧は、次に開いた時に取り直す。無効化していないキャッシュは、`staleTime`を過ぎても取り直さない（ADR-092）。クエリごとに`refetchOnMount`を指定しない
+  - 同じ出来事を、複数のミューテーション・モジュールが扱う時の無効化は、`#lib/queries/invalidation`に「何が変わったか」の関数として置く（ミューテーションごとにキーを手で並べると、食い違う）。今あるのは`invalidateDeviceSelections`（デバイスが同期する対象（プレイリスト・オートプレイリスト）を消した時。DBは外部キーでデバイスの選択からも外すため、デバイスの一覧と見通しを取り直す）。ライブラリが変わった時（`invalidateLibraryQueries`）は、デバイスの一覧と再生履歴も取り直す（ライブラリを置き換えるとプレイリストが消え、曲が消えると履歴の行も消える）
+    - 2つ以上のキーを無効化するものは、ここに置く（`invalidateTrackListQueries`（曲の一覧・アルバム・アーティスト・ジャンル）・`invalidateAllTrackQueries`（それとプレイリスト）・`invalidateLibraryQueries`（`LibraryChanged`）・`invalidateTagQueries`・`invalidatePlaylistQueries`・`invalidatePlaylistFolderQueries`・`invalidateDeviceSelections`）。1つのキーだけを、その一覧を変えたミューテーションが無効化するもの（ライブラリフォルダの一覧・デバイスの一覧など）は、その場に書いてよい
+    - デバイスが同期する内容の見通し（`syncSelectionSummaries`）は、曲・プレイリスト・評価・お気に入り・オートプレイリストの条件のどれが変わっても変わる。無効化は`invalidateSyncSummaries`を呼び、キーを直に書かない（`invalidation.test.ts`が、`#lib/queries`・`#lib/stores`の中身を読んで確かめる）
+  - 設定ウィンドウ・曲の情報の編集画面（どちらも別のWebViewで、自分の`QueryClient`を持つ）は、`createSubWindowQueryClient`で作る（失敗した時の繰り返しを、メインウィンドウと同じにする。指定しないと取得を3回繰り返し、失敗のトーストが試行ごとに出る。ADR-157）
+  - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。曲の情報の編集画面は、イベントを受け取る権限を持たないため、`live={false}`にして、開いた時の設定だけを反映する
   - 複数のクエリの状態（読み込み中・エラー）を合わせる時は、`#lib/queries/shared`の`combineQueryStates`を使う。TanStack Queryは、読んだことのあるプロパティが変わった時だけ通知するため、`a.isLoading || b.isLoading`のような短絡評価では、読まなかった側が先に終わった時の通知を取りこぼす（読み込み中の表示のまま止まる）
 - アルバムアートは`#lib/utils/albumArt`の`albumArtUrl(trackId)`をそのまま`<img>`（`AlbumArt`コンポーネント）に渡す。画像データをフロントエンドで取得・保持しない。アートがない場合は読み込みエラーになり、`AlbumArt`がプレースホルダーを表示する
   - `albumArtUrl`は、アプリで画像を書き換えた曲の版（`#lib/stores/albumArt.svelte`）を読んでURLに付ける。版の変更に追随させるため、テンプレートか`$derived`の中で呼ぶ（値を変数に取っておくと、書き換えた後も古い画像のままになる）
@@ -221,12 +237,26 @@ src-tauri/src/
   - モック（`dev:mock`）の`openTrackEditor`は、曲を`sessionStorage`に置き、別のウィンドウ（ブラウザのポップアップ）で`/track-editor`を開く。開いたページのモックは別のメモリのため、そこで保存した内容は元のページに届かない。閉じたことが分からないため、`trackEditorChanged`は送らない（覆いは`__MUSPICE_MOCK__.emit`で確かめる）
 - 左サイドバー（`Sidebar`）は、上から「ブラウズ・ライブラリ・オートプレイリスト・プレイリスト・デバイス」の順に並べる。オートプレイリストの一覧は、項目が多い時はサイドバーの4割までにして、その中でスクロールする。プレイリストの一覧が残りの高さを使い、デバイスは一覧のスクロールの外に置いて、いつも下の端に出す。高さが足りない時は、プレイリストの一覧を最小の高さで止めて、デバイスより上の全体をスクロールする。項目の見た目は`app.css`の`nav-item-base`・`nav-icon`・`nav-section-header`・`nav-message`でそろえる（1行の高さは28px）
 - サイドバーのプレイリストの一覧は`SidebarPlaylists`が表示する（ADR-043）。フォルダ分けと並び順は`#lib/utils/playlistTree`の純粋な関数（`buildPlaylistTree`・`sortPlaylistItems`・`placeRelative`）で求め、並び順（名前・作成日・手動）と閉じているフォルダは`#lib/stores/playlistSidebar.svelte`がlocalStorageに保存する。プレイリスト・フォルダのドラッグは、専用の種類のデータ（`application/x-muspice-playlist-id`など）で運び、曲のドラッグ（`#lib/utils/trackDrag`）と見分ける。プレイリストの名前と説明は`PlaylistInfoDialog`（`playlistInfoDialog.open(id)`。オートプレイリストは`openSmartPlaylist(id)`）で編集する
+- プレイリスト・オートプレイリストの画面（`playlists/[id]`・`smart-playlists/[id]`）は、別の枠組み（ADR-127）のまま、枠と見出しを共有の部品にする（`PlaylistPageShell`: 読み込み中・見つからない時の表示と一覧の場所。`PlaylistPageHeader`: アイコン・名前・曲数と合計時間・説明・操作のボタンの見た目。ADR-155）。操作のボタンは、ページが`actions`に並べ、クラス（`btn-play-all`・`btn-action`・`btn-round`・`btn-delete`・`icon-action`）の見た目は見出しの部品が決める
+- プレイリスト・オートプレイリストへの操作は、サイドバーのメニューとページで、同じものを呼ぶ: 削除は`#lib/utils/playlistActions`の`deletePlaylistWithConfirm`・`deleteSmartPlaylistWithConfirm`（確認の文は1つ。消したものの画面を開いていたら、プレイリストの一覧へ移る）、M3U8への書き出しは`playlistExportDialog.open(target)`（`#lib/stores/playlistSidebar.svelte`。`(app)/+layout.svelte`が1か所で表示する）、名前と説明の編集は`playlistInfoDialog`。曲の長さの合計は、`#lib/utils/trackTotals`の`trackTotals`を使う（自分で足さない）
 - サイドバーのオートプレイリストの一覧は`SidebarSmartPlaylists`、右クリックのメニューは`SmartPlaylistContextMenu`が表示する（ADR-127）。フォルダはなく、並び順（`playlistSidebar.smartSort`）はプレイリストとは別に覚える。手動の間のドラッグは、専用の種類のデータ（`application/x-muspice-smart-playlist-id`）で運ぶ。クエリとミューテーションは`#lib/queries/smartPlaylists`（キーは`queryKeys.smartPlaylists`・`queryKeys.tracks.smartPlaylist(id)`）
 - サイドバーの転送先デバイスの右クリックのメニュー（名前の変更・取り出し・登録の解除）は`DeviceContextMenu`が表示する。デバイスのページの見出しには同期のボタンだけを置き、転送先のフォルダは配置に置く（ADR-137）。設定の一部を変える時は、`deviceConfigOf`（`#lib/utils/devices`）で設定の全体を作って`update_sync_device`に渡す
 - コードの名前は`smart`（`smart_playlist`・`SmartPlaylist`・`SmartRules`・`smartPlaylistDialog`など）、画面の呼び方は「オートプレイリスト」（英語はAuto Playlist）にする（ADR-127）
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
 - ライブラリのビュー（最近追加した曲・フォルダ別・年代別）の集計は、`#lib/utils/libraryViews`の純粋な関数で行う（ADR-041）。フォルダ別・年代別は、左に木の形の一覧（`TreeBrowser`）、右に曲の一覧を出す`TreeBrowsePage`を使う（木の項目は`TreeNode`。画面は、全曲の一覧から木と、選んだ項目の曲を計算して渡す）。サイドバーに項目を足す時は、Rustの`SidebarItem`・設定画面の`sidebarItems`・`m.sidebar`にも足す（設定で隠せるようにするため）
 - 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかだけをlocalStorageに保存する）
+- 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）
+  - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
+  - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
+- 時間のかかる処理（進み具合を出す・中止できる）の状態は、画面を閉じても続くかで、持ち方を決める（ADR-161）
+  - **閉じても続く処理は、ストアで持つ**（`stores/convert.svelte.ts`が手本。ほかに音量の解析・取り込み・曲の解析）。`isRunning`・`isCancelling`・`progress`を持ち、進み具合の通知は、メインウィンドウを表示している間、ストアが購読する。結果は、トーストで知らせる
+  - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・デバイスへの同期・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
+  - 中止は、中止中の印（`isCancelling`など）を立ててからコマンドを呼び、**失敗したら、印を戻して知らせる**（もう一度押せるようにする。ストアは`handleError`、ダイアログは画面の中かトースト）。成功した時は、印を戻さない（処理が終わった時に戻す）
+  - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
+- ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`Icon`が描く（ほかの所でも使う形は、`#lib/utils/icons`の表から使う）
+  - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
+- 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
+- 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）
 - 形式の変換（`ConvertDialog`。曲の右クリックのメニューから`convertDialog.open(tracks)`で開く）は、変換先にできる形式（`useConvertFormatsQuery`）が空でない環境でだけ、メニューに項目を出す（`ConvertDialogHost`が、形式を取得してから画面を出す）。出力先を決めるのはRust側で、画面は`plan_conversion`の結果を`#lib/utils/convert`の`summarizeConvertPlan`で集計して出す（変換する曲・変換しない曲・音質が戻らない変換の数）。実行の状態は`conversion`（`#lib/stores/convert.svelte`）が持ち、画面を閉じても変換は続く。前回の指定は覚えるが、出力先はいつも「書き出す」から始める（置き換えは、毎回選ばせる）
 - 音量の解析の画面の状態は、`loudnessScan`（`#lib/stores/loudnessScan.svelte`）が持つ。`watch()`で進捗・完了のイベントを受け取り（メインウィンドウは`(app)/+layout.svelte`、設定ウィンドウは`LoudnessScanSettings`が呼ぶ）、どちらのウィンドウで始めた解析でも進み具合を出す。結果の通知（トースト）は、`start()`を呼んだウィンドウだけが出す。選んだ曲の解析は、曲のメニューから`loudnessScanDialog.open(tracks)`で開く（`LoudnessScanDialog`。実行中に閉じても、解析は続く）
@@ -271,6 +301,8 @@ src-tauri/src/
 - エンジンへ渡す番号（トークン）は、再生する曲・続けて再生する曲ごとに増やす。通知（`PlaybackEvent`）は番号で見分け、前の曲についての通知は捨てる
 - ミニプレーヤー（ADR-046）は、別のウィンドウを作らず、メインウィンドウを小さくして`MiniPlayer`をウィンドウいっぱいに重ねる（`#lib/stores/miniPlayer.svelte`の`miniPlayer.toggle()`。`set_mini_player`でウィンドウを切り替えてから、表示を切り替える）。通常の画面と`Player`（再生コントローラーを持つ）は、下で動き続ける。プレーヤーの外から再生を操作する時は、`#lib/stores/playback.svelte`の`togglePlayback`・`skipToNextTrack`・`skipToPreviousTrack`・`seekPlayback`を使う
 - メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る
+  - グローバルホットキーの割り当ては、Control・Option・Commandのうち1つだけを使う組み合わせでも断らず、設定の画面で知らせる（`#lib/utils/globalShortcut`の`isRiskyShortcut`。ほかのアプリの操作を奪うため。ADR-164）。起動時に登録できなかった操作は、メインウィンドウが警告のトーストで知らせる（`#lib/stores/startupNotices`の`warnUnregisteredGlobalShortcuts`）
+- ボタンを無効にする時は、理由を画面に出す（ホバーの`title`だけにしない）。理由を書いた要素を、ボタンに`aria-describedby`で結び付ける（例: デバイスのページの「同期」。ADR-164）
   - メニューバーのアイコン（`NSStatusItem`）の作成・削除は、メインスレッドで行う（`tray::apply`が`run_on_main_thread`で渡す。コマンドのスレッドから直接行うと、macOSで異常終了する）
   - メニューの文言の書き換え（再生中の曲・再生 / 一時停止）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
   - ウィンドウを隠している間もキューの処理（フロントエンド）が動くよう、`tauri.conf.json`でメインウィンドウの`backgroundThrottling`を無効にしている
@@ -297,13 +329,15 @@ src-tauri/src/
 ### 多言語化（i18n）
 
 - 画面に表示する文言は、コンポーネントに直接書かず`src/lib/i18n/messages/ja.ts`（正）と`en.ts`に定義し、`#lib/i18n/i18n.svelte`の`m`から読む（例: `m.common.cancel`、`m.common.trackCount(3)`）。英語は`Messages`型（`typeof ja`）にするため、キーの過不足は型チェックで分かる
+  - 使わなくなった文言は、定義からも消す。ソースから使っていないキーがあると、テストが落ちる（`#lib/testing/messageUsage`。ソースを文字列として読み、`m.common.cancel`の形の参照を集める。ADR-167）。グループは、`const messages = m.libraryFolders;`か`$derived(m.devices.syncDialog)`の形で受けた時だけ、その先の参照を追える（それ以外の形で受けると、グループの下のキーをすべて使っているとみなす）
   - 引数のある文言は関数にし、語順や単数形・複数形は言語ごとの関数で決める（文字列をつなげて文を作らない）
   - コンソールのログ（`console.*`）・Rustのログは英語で書き、言語の設定では切り替えない（利用者に表示しない）
 - `m`は読むたびに今の言語のメッセージを返す。テンプレート・`$derived`・イベント処理の中で読む。スクリプトの初期化時に文字列として取り出すと、言語を切り替えても変わらない（選択肢は値の配列にして、ラベルをテンプレートで`m`から読む。propsの既定値に文言を書かず、テンプレートで`??`で補う）
   - 項目の名前は、項目のIDから表示名への対応表をコンポーネントに作らず、`m.fields[id]`をテンプレートで読む（曲の一覧の列は`#lib/utils/trackColumns`の`trackColumnLabel`）。イコライザのビルトインのプリセットの名前も、表示の言語に合わせる（`m.equalizer.presets`）
 - 日付・数値の書式は`i18n.locale`（例: `ja-JP`）を使う（`#lib/utils/format`）
-- 言語は設定の`language`。メインウィンドウは`SettingsSync`、設定ウィンドウは設定画面が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
-- エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）
+- 言語は設定の`language`。どのウィンドウも、レイアウトの`SettingsSync`が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
+- エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）。ただし、利用者が画面で直せる理由は、英語でも理由の文を出す（`m.errors.byReason`。Rustの`error::reason`に置いた文で、bindingsの`TRANSLATABLE_ERRORS`（キー → 日本語の文）から、メッセージの書き出しで見分ける。ADR-151）
+- 言葉をそろえる（日本語）: 途中でやめる操作は「中止」（「中断」「止める」と書かない。取り込み・再スキャン・整理・同期・変換・音量の解析・曲の解析）。楽曲は「曲」（「トラック」は、タグの項目の「トラック番号」「トラックの総数」と、音量の正規化の方式の名前にだけ使う）。プレイリストに入れた・外した通知には、プレイリストの名前を入れる
 - Rust側の文言はメニューバーと設定ウィンドウのタイトルだけ（`menu.rs`）。言語を変えて保存すると`save_settings`が作り直す
 
 ### 一覧の選択とキーボード操作
@@ -364,6 +398,12 @@ src-tauri/src/
   - 表示状態は呼び出し側が持ち、閉じる操作で呼ばれる`onClose`で`open`をfalseにする。処理中は`dismissible={false}`で閉じさせない
   - 最大幅は`class`（例: `max-w-md`）で指定する。最初にフォーカスする要素には`data-autofocus`を付ける
 - `window.confirm` / `window.prompt` / `window.alert`は使わない（ESLintで禁止）。確認は`#lib/utils/dialog`の`confirmDestructive`、テキスト入力は`promptText`を`await`する。操作の結果は、ほかの通知と同じくトースト（`#lib/stores/error.svelte`の`showSuccess`・失敗を含む時は`showWarning`）で出す
+  - `confirmDestructive`の実行するボタンの文言（`okLabel`）は、必ず渡す（「削除」「解析する」など、操作の名前。省略できると、削除でない操作の確認に「削除」と出る。#538）
+- 軽くて、すぐに戻せる操作（プレイリストから曲を外す）は、確かめずに行い、結果の通知に「元に戻す」を付ける（ADR-145）。`showSuccess`の2つ目の引数に、操作（`{ label, run }`）を渡す。操作の付いた通知は8秒で消える（付かない通知は5秒）。戻すのに必要な値（外す前の位置など）は、操作を行う前に控えて、`run`に持たせる
+- 入力した内容を、確かめずに捨てない（ADR-144）
+  - 入力の多いダイアログは、`Modal`に`guardInput`を付ける。中の入力欄を書き換えた後（`input`・`change`を受け取った後）は、Escキー・背景クリックで閉じる前に、破棄するかを確かめる（`DiscardConfirm`を重ねて出す）。×ボタンと「キャンセル」は、そのまま閉じる。オートプレイリストの条件・タグの一括ツール・ファイルの整理で使う
+  - 別のウィンドウの画面（曲の情報の編集画面・設定）は、変えた内容がある時に、「キャンセル」・Escキーで閉じる前に`DiscardConfirm`（`fullscreen`）で確かめる。OSの確認のダイアログは使わない（編集画面のウィンドウに、その権限を足さないため）
+  - Escキーを自分で受け取る所は、日本語入力の変換中（`event.isComposing`。立たないWebViewのために`keyCode === 229`も見る）のキーを無視する（変換を取り消すEscで、画面を閉じない）
   - `confirm`はdialogプラグインにより非同期化されており、同期的に呼ぶと常にtrue扱いになる
   - `prompt`はmacOSのWebView（wry）が実装しておらず、常にnullを返す
 - コンテキストメニューからダイアログを開く場合は、使う値を取り出してからメニューを閉じ、その後で`await`する（ダイアログの操作でメニューのコンポーネントが破棄され、`await`後にpropsを読むと失敗するため）
@@ -388,6 +428,13 @@ src-tauri/src/
 - 配色はテーマ（`<html data-theme="dark|light">`）ごとに`app.css`で定義する。ダークの色は`@theme static`の値で、ライトの色は「配色（ダーク / ライト）」の`:root[data-theme='light']`で上書きする。`static`は、ユーティリティで使っていない変数も出力させるための指定（Tailwindは、使っていない変数を出力しない。コンポーネントの`<style>`やスクリプトから`var(--color-…)`で読めるようにする）。色の変数を追加したら、`@theme`とライトの配色の両方に書く
 - 子のコンポーネントに渡したクラス（`MarqueeText`の`class="track-title"`など）へ`:global`で書く時は、`.queue-track :global(.track-title)`のように親の要素で限定する。`:global(.track-title)`だけにすると、同じ名前のクラスを使うほかのコンポーネントにも当たり、どちらが勝つかがCSSの読み込み順で変わる（常駐する右サイドバーのスタイルが、後から開いた画面のスタイルに上書きされる）
 - 見た目は、Tailwindのユーティリティと`app.css`の独自クラス（`btn-primary`・`form-input`など）で作る。部品のクラス集（DaisyUIなど）は入れない（クラス名がコンポーネントの中のクラス名と重なり、意図しないスタイルが当たるため。ADR-055）
+  - 補足の文は`hint`、設定の項目の名前と説明は`setting-label`・`setting-description`（`app.css`。文字の大きさと色を、コンポーネントごとに書かない）。この3つは`@layer components`に置いてあり、上下の余白を、置く側がユーティリティで足せる（`class="hint mt-2"`）
+  - 余白のユーティリティを足す要素のクラスに、コンポーネントの`<style>`で余白（`m-0`など）を書かない。`<style>`の指定（レイヤーの外）は、ユーティリティ（レイヤーの中）より優先されるため、`mt-2`が効かなくなる
+  - プレイリストのアイコンの下地は`playlist-tile`（オートプレイリストは、`smart`を足して色を変える）
+- アイコンは、`#lib/components/ui`の`Icon`で描く（ADR-170）。2か所以上で使う形は、`#lib/utils/icons`の表（`ICONS`）に名前で置き、`<Icon name="play" class="w-4 h-4" />`のように使う（同じ形のSVGを、画面ごとに写さない。写すと、テストが落ちる）。1か所だけの形は、その場にSVGで書いてよい
+  - 大きさは`class`（`w-4 h-4`など）か`size`（px）、線の太さは`strokeWidth`（既定は2）で決める。お気に入りのハートのように、オンの時に中を塗る形は`filled`
+  - `Icon`のSVGは子の部品が描くため、コンポーネントの`<style>`の`.foo svg`は当たらない。大きさを親から決める時は、`.foo :global(svg)`と書く（クラスで決める時は、ユーティリティを`class`で渡す）
+  - 飾りとして描く（`aria-hidden`）。意味は、置く側のボタンの`aria-label`・`title`で伝える
 - 右サイドバーのパネルの幅は、`app.css`の`--spacing-side-panel`。パネルを切り替えても幅が変わらないよう、再生キュー・サウンド・アルバム情報・曲情報のパネルのどれも同じ幅にする（ADR-077）。パネルを本文の横に並べる間（`ui.isRightSidebarDocked`: 固定した時）は、レイアウトが本文をその幅だけ寄せる（`.main-container`の`margin-right`）。幅を変える時は変数だけを変える
 - 右サイドバーのパネル（`src/lib/components/rightSidebar/`）は、`SidePanel`の枠に中身を渡して作る（見出しの文字・高さ（48px）・余白・スクロールを、パネルごとに書かない。ADR-079）
   - 見出しのボタンは`actions`のスニペットに`SidePanelButton`（アイコンのボタン。説明は、ツールチップと読み上げに使う）を並べる。常に見せる領域（曲のカード`SidePanelTrack`）は`top`のスニペット、残りは本文に置く
@@ -405,22 +452,36 @@ src-tauri/src/
 ### エラーハンドリング
 
 - Rustコマンドは `AppResult<T>`（`error.rs` の `AppError`）を返す。エラーは `{ code, message }` 形式でシリアライズされ、messageは日本語のユーザー向け文言とする（英語の表示ではcodeごとの汎用メッセージを使う。「多言語化」参照）
-- エラーコード: `LOCK` / `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK`
-- フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない）
+- エラーコード: `DATABASE` / `NOT_FOUND` / `VALIDATION` / `IO` / `METADATA` / `PLAYBACK` / `BUSY` / `UNAVAILABLE`
+  - フロントエンドがmessageをそのまま出すのは、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`（利用者向けに書いた文だけを入れる。OS・SQLiteのエラーの文を入れない）。ほかのコードは、コードごとの汎用の文になる（messageはログに残る）
+  - 英語の表示でも理由を出したい文（利用者が画面で直せる理由）は、文字列を直接書かず、`error.rs`の`translatable_reasons!`に足して、`error::reason::名前`を使う（`AppError::Validation(reason::TEMPLATE_EMPTY.to_string())`）。値を付ける時は、文の後ろに足す（`format!("{}（{}MBまで）", reason::IMAGE_TOO_LARGE, …)`。英語では値は出ない）。足したら、bindingsを作り直し、`en.ts`の`errors.byReason`に英語の文を足す（足りないと型チェックで失敗する）。ほかの文の書き出しになる文は置けない（Rustのテストが確かめる）
+  - 利用者が読んで動ける理由は、`IO`などで返さない（汎用の文に置き換わって、理由が出ない）。アプリのほかの処理が実行中（「形式の変換を実行中です」）は`BUSY`、デバイス・ドライブが使えない状態（外れた・ほかのアプリが使っている）は`UNAVAILABLE`で返す（ADR-150）
+- フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない。例外は、英語の表示で理由を出す文の見分けだけで、Rustから生成した一覧`TRANSLATABLE_ERRORS`の文と、メッセージの書き出しを比べる。ADR-151）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`
   - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・曲とファイルの削除。ADR-143）。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
   - 利用者の操作を待たずに繰り返す処理（AIシャッフル・Auto DJの選曲）の失敗は、続けて失敗している間、最初の1回だけ通知する（曲が変わるたびに同じ通知を出さない。成功したら、次の失敗をまた知らせる）
+- 時間のかかる処理（同時に実行できるのは1つで、途中で中止できるもの）の「実行中・中止」の状態は、`job_state::JobState`を使う（`job_state!`で、処理ごとの状態の型を作る。ADR-158）。自分で`AtomicBool`を並べない
+  - `begin()`が返すガードが、実行中の印を持つ（破棄すると外れる。失敗しても、パニックしても外れる）。実行中なら`None`が返るので、`BUSY`にする
+  - 処理を別のスレッドで行う時は、始めた側が`hand_over()`でガードを手放し、スレッドの中で`take_over()`して、処理を`catch_unwind`で包む（`music_analysis::run_job`が手本）
+  - 中止は、`request_cancel()`（実行中の時だけ、印を付ける）と、処理の区切りで確かめる`cancel_flag()`・`is_cancel_requested()`
+- ファイルを書く時は、書きかけを残さない（`atomic_file`。ADR-158）。利用者が選んだ場所への書き出し（M3U・ライブラリのXMLとCSV）は`write_exported_file`（一時ファイルの名前にUUIDを入れ、利用者のファイルと重ならないようにする）、アプリのデータ（設定・再生状態・ミニプレーヤーの記録・デバイスの管理ファイル）は、決まった名前の一時ファイルで`replace_file`（異常終了で残っても、次の書き込みで消える）。`std::fs::write`で直に書かない（音楽ファイルへの書き込みは、`metadata::write_atomically`。ADR-074）
+- ライブラリを変えた後の後始末は、決まった関数を呼ぶ（ADR-158）: ほかのウィンドウへの通知は`commands::notify_library_changed(app)`（`LibraryChanged`を直に送らない）、アルバムアートのキャッシュは`AppState::clear_album_art_cache()`（ファイル・フォルダの画像が変わりうる操作の後）か`invalidate_album_art(&ids)`（書き換えた曲だけが分かる時）。曲のIDが同じままファイルが変わる操作（結び付け直し・形式の変換の置き換え）でも、キャッシュを消す
+- 状態を`Mutex`で持つ時は、壊れたロック（持ったままパニックしたスレッドがある）を回復して続ける（`.lock().unwrap_or_else(|poisoned| poisoned.into_inner())`。ADR-158）。エラーにしたり、黙って何もしなかったりしない（再起動するまで、その状態を使う操作がすべて失敗する・選んだものが消える）。`LOCK`のエラーコードは、ない
+  - 画面で確かめる間にRust側が預かる値（選んだファイル・フォルダなど。多くても1つ）は、`Mutex<Option<T>>`を自作せず、`held::held_state!`で型を作る（`hold`・`hold_if_empty`・`take`・`get`・`clear`・`read`）
 - DBアクセスはコマンド層で `AppState::with_db` を経由し、ロック取得エラーの処理を一元化する
   - 複数の書き込みを1つのトランザクションにまとめる時は、`AppState::with_transaction`を使う（クロージャが成功したらコミットし、失敗したら何も書き換えない。開始・コミットを自分で書かない）
+  - SQLの層（`repository.rs`・`playlist.rs`など）の関数が、自分の書き込みをまとめる時は、`db::atomically(conn, db_error("操作の名前"), |conn| …)`を使う（セーブポイント。ADR-159）。`conn.transaction()`・`unchecked_transaction()`を直に書かない（トランザクションの中から呼ぶと失敗するため、`with_transaction`の中で使えず、同じ処理を「開く関数」と「開かない関数」に作り分けることになる）。`atomically`は、トランザクションの中からも呼べて、失敗した時に自分の分だけを取り消す。引数は`&Connection`で受ける（`&mut`にしない）
   - SQLの失敗は、`error::db_error("操作の名前")`で`DATABASE`のエラーにする（`.map_err(db_error("曲の取得"))`。メッセージは「{操作}に失敗しました: {SQLiteのエラー}」）。見つからない時を区別する問い合わせは、`optional()`で`Option`にしてから、`NOT_FOUND`にする
-  - DBを使う処理がパニックした後も、`with_db`はロックを回復して続ける（回復しないと、再起動するまですべてのDBの操作が`LOCK`で失敗する）。途中で止まった処理のトランザクションが残っていれば取り消し、ログに残す
+  - DBを使う処理がパニックした後も、`with_db`はロックを回復して続ける（回復しないと、再起動するまですべてのDBの操作が失敗する）。途中で止まった処理のトランザクションが残っていれば取り消し、ログに残す
 - ファイルI/O・タグ解析・大量のDB書き込みなど重い同期処理は `commands::run_blocking` で実行する（asyncコマンド内で直接行うと非同期ランタイムのワーカーを占有する）。状態が必要な場合は `AppHandle` を受け取り、クロージャ内で `app.state::<AppState>()` から取得する
   - 軽いDB操作（1回の問い合わせで終わるもの。全曲の取得でも5万曲で約0.13秒）は、asyncの本体で`with_db`を呼んでよい（`run_blocking`へ移すスレッドの切り替えを省く）。DBのロックを長く持つ処理（バックアップの`VACUUM INTO`・インポートのまとめた書き込み）の間は、`with_db`を呼んだコマンドがロックを待ち、その間ワーカー（CPUのコア数）を1つ塞ぐ。待つ間に画面が取得を続けて呼ぶと、ほかのasyncのコマンドも遅れる。ロックを長く持つ処理を足す時は、画面がその間に取得を繰り返さないか（進捗のイベントのたびに取り直さないか）を確かめる
   - DBを使わない短い処理（`cancel_*`など、預かったものを手放すだけ）は、asyncにしない同期のコマンドにする（メインスレッドで動くため、ワーカーが塞がっていても待たない）。同期のコマンドも、ほかと同じく`AppResult<T>`を返す（バインディングの形をそろえる）
 - トラック関連のSQLは `repository.rs`、プレイリスト関連のSQLは `playlist.rs`、オートプレイリストのSQLは `smart_playlist/`（表の読み書きは`mod.rs`、条件から作るSQLは`rules.rs`）、ライブラリフォルダの記録のSQLは `library_folder.rs`、ライブラリから削除した曲の記録のSQLは `removed_tracks.rs`、転送先デバイスの記録のSQLは `device.rs` に集約する（コマンド層に生SQLを書かない）
 - オートプレイリストの条件からSQLを作る時は、項目・比べ方を列挙型から決まった式へ対応させ、値はすべてプレースホルダーで渡す（入力した文字列をSQLへ埋め込まない）。項目を足す時は、Rustの列挙型（`TextField`など）と、フロントの`#lib/utils/smartPlaylist`の`RULE_FIELDS`、モックの`#lib/mocks/smartPlaylist`に足す
 - ログは `log` クレートのマクロ（`log::info!` / `log::warn!` / `log::error!`）で出力する。`lib.rs` の `log_plugin()` が `tauri-plugin-log` を `log` のロガーとして登録しており、Tauriや依存クレートのログも同じ出力先に記録される
+  - 出すレベルは`Info`まで。このクレートのログだけ、デバッグビルド（`npm run tauri dev`）では`log::debug!`も出す（ADR-167）。握りつぶしてよい失敗の理由など、普段は要らないが開発中に追いたいものは、`log::debug!`にする。リリースビルドでは出ないため、利用者の問い合わせで要るものは`log::info!`以上にする
+  - 標準出力・標準エラーへ直に書かない（`println!`・`eprintln!`・`dbg!`。ログファイルに残らない。clippyが知らせる）
   - プラグインのJS API（`log:default` 等）はcapabilityに追加しない。WebViewからログを書き込ませない（ADR-005）
   - ログの文言は英語で書く（フロントの`console.*`、panicのメッセージ（`expect`など）も同じ）。ログにだけ渡す引数（再スキャンの理由など）も英語にする。`AppError`のメッセージ（利用者に表示する）は日本語のため、ログに埋め込んだエラーの部分は日本語になる
 
@@ -437,7 +498,7 @@ src-tauri/src/
   1. `events.rs` に `#[derive(Serialize, Type, Event)]` の型を定義する（イベント名は型名のケバブケース）
   2. `lib.rs` の `collect_events![]` に追加する（未登録のまま `emit` するとパニックする）
   3. Rust側は `イベント.emit(&app_handle)`、フロントは `events.xxx.listen()` を使う（`@tauri-apps/api/event` の `listen` を文字列で直接呼ばない）
-- 型定義は `src/lib/types/models.ts` が `bindings.ts` を再エクスポートする。TS側で手書きの重複定義を作らない
+- 型定義は `src/lib/types/models.ts` が `bindings.ts` の型をすべて再エクスポートする（`export type *`。Rust側で型を足しても、ここを直す必要はない）。TS側で手書きの重複定義を作らない
 - フロントと共有する定数（設定の値の範囲など）は、`specta_builder()` の `.constant()` で `bindings.ts` にエクスポートし、TS側で同じ値を書かない（例: `MAX_CROSSFADE_SECONDS`・`LIBRARY_SCAN_INTERVALS`）
 - `i64`/`usize` はTypeScriptへ直接エクスポートできない（精度損失防止）。件数は `u32`、`i64` は `#[specta(type = specta_typescript::Number)]` で明示する
 - 省略可能な入力（`Option<T>`）は `#[specta(optional)]` を付け、TS側で `field?: T | null` として扱えるようにする
@@ -463,10 +524,13 @@ npm run lint:md
 npm test
 npm run format
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+- `npm run tauri dev`は、開発用の設定（`src-tauri/tauri.dev.conf.json`）を重ねて起動する（`scripts/tauri.mjs`。ADR-166）。`identifier`が`com.ban367.muspice.dev`になり、アプリのデータ（DB・設定・バックアップ）とログが、普段使いのアプリと別の場所になる。既定の音楽フォルダも`Muspice Dev`になる。普段使いのデータで確かめたい時は、`MUSPICE_REAL_DATA=1 npm run tauri dev`
+  - `tauri.dev.conf.json`に書くのは、`identifier`だけ（ほかの設定は、`tauri.conf.json`のものを使う）。`dev`以外（`build`など）と、`--config`を自分で指定した時は、何も重ねない（見るのは、Tauri CLIの引数だけ。`--`より後ろの、cargoやアプリへ渡す引数の`--config`は、指定とみなさない）
+  - 表の定義の版を上げたブランチを起動しても、普段使いのDBは、退避も書き換えもされない（開発用のDBが退避される。ADR-129）
 - `npm run lint:md`は、Markdownをmarkdownlint（markdownlint-cli。ADR-060）で確かめる。設定は`.markdownlint.jsonc`。対象はリポジトリのすべての`.md`（`.github`などドットで始まるフォルダを含む）で、`.gitignore`のものと`src-tauri/target`は除く
 - `vite.config.js`・`eslint.config.js`も、Prettier・ESLintの対象にする（Node.jsで動くため、ESLintではNode.jsのグローバル変数を使える）
 
@@ -476,26 +540,32 @@ cargo test --manifest-path src-tauri/Cargo.toml
   - `package.json`の`engines`（Node.js 24.15以上・npm 11以上）を、`.npmrc`の`engine-strict=true`で守らせる。npm 10（Node.js 22）では、依存のpeerの食い違いでlockfileを入れられない。24.15は、依存（markdownlint-cliが使う`ini`）が求める最小の版
 - Rust: `rust-toolchain.toml`だけに書く（ほかの所には版を書かない。Dependabotが上げるたびに食い違うため）。CIは`rustup toolchain install`でこの版とコンポーネントを入れ、miseも同じファイルを読む（miseは`RUSTUP_TOOLCHAIN`を設定するため、`mise.toml`や全体の設定の`rust = "stable"`が使われると、`rust-toolchain.toml`より優先される）
   - 新しい版は、Dependabot（`rust-toolchain`）が毎週PRで上げる。新しい版のclippyのlintで落ちたら、そのPRで直す（stableのままだと、コードを変えていないPRでもCIが急に落ちる。ADR-060）
-  - `src-tauri/Cargo.toml`の`rust-version`は、`rust-toolchain.toml`の版以下にする（今は、patchを除いて同じ）。それより新しい標準ライブラリのAPIを使うと、clippy（`incompatible_msrv`）が知らせる
+  - `src-tauri/Cargo.toml`の`rust-version`は、`rust-toolchain.toml`の版以下にする（`rust-version`は、使う標準ライブラリのAPIに合わせて上げる。`rust-toolchain.toml`の版と同じとは限らない）。それより新しい標準ライブラリのAPIを使うと、clippy（`incompatible_msrv`）が知らせる
 
 ## テスト方針
 
 - Rustユニットテストを `cargo test` で実行
+  - テストは、対象のファイルの末尾の`mod tests`に書く。テストが1,000行を超えたら、`<モジュールの名前>/tests.rs`へ出し、元のファイルには`#[cfg(test)] mod tests;`だけを残す（ADR-168。`repository`・`playback/engine`・`metadata`・`device_sync`・`commands/import`・`library_folder`）。出しても、`use super::*;`でモジュールの非公開の関数を呼べる
   - 再生エンジン（`playback/`）は、音声デバイスのない環境でも動かせるよう、出力を`OutputBackend`で差し替えてテストする（エンジンをスレッドなしで動かし、出力のコールバックの代わりにテストから音声を取り出す）
   - 非可逆の形式（MP3・AAC・Opus・Vorbis）の、曲の頭・終わりの余分とシークの位置は、`src-tauri/tests/fixtures/playback/`の短いファイルで確かめる（作り直す手順は`decoder.rs`のテストのコメント）
   - 実際の出力デバイスでの再生は、手動のテストで確かめる（音量を0にするため音は出ない）: `PLAYBACK_TEST_FILES=a.flac:b.mp3 cargo test real_output -- --ignored --nocapture`。再生位置・曲の切り替わりの通知と、かかった時間（実時間で再生されたか）、音切れのログを表示する（`PLAYBACK_TEST_CROSSFADE=2`でクロスフェードの秒数、`PLAYBACK_TEST_PLAIN=1`で途中の操作なしを指定できる）
+  - テストの曲のデータ・一時フォルダ・確認用のファイルの場所は、`test_support`（`#[cfg(test)]`）から作る（ADR-165）。`Track`の全項目を、テストごとに書かない: `Track { title: Some("曲".to_string()), ..test_support::track("t1", "/music/t1.mp3") }`のように、テストが確かめる値だけを書く。DBへの登録は`test_support::insert_track(conn, &track)`（アプリの登録の関数を通す。`INSERT INTO tracks`を直に書かない）。一時フォルダは`TempDir`、再生の確認用のファイルは`playback_fixture(name)`
 - フロントエンドのロジック（ストア・ユーティリティ）は Vitest で単体テストする（`npm test`）
   - テストは対象と同じディレクトリに `*.test.ts` として置き、Node環境で実行する。テスト内で`$state`・`$effect`などのRunesを使う場合は `*.svelte.test.ts` にする
   - テストの環境には`localStorage`がない（Node.js 25以降のグローバルの`localStorage`は、`vite.config.js`の`test.execArgv`の`--no-experimental-webstorage`で無効にする。有効のままだと`undefined`を返して警告を出す）。保存を確かめるテストは、メモリ上の実装に差し替える
   - Svelteはアプリと同じクライアント向けにコンパイルする（`vitest.environment.ts`の環境と、Vitest実行時の`resolve.conditions: ['browser']`）。組み込みの`node`環境ではサーバー向けになり、`$effect`が実行されない
   - コンパイルした`.svelte`は、読み込まれた時にDOMの操作の準備をする（Svelte 5.60から。`svelte/internal/init-operations`が`window`・`document`を使う）。テストにはDOMがなく、コンポーネントを描画もしないため、Vitestの実行時だけ、Svelteがブラウザでない環境に使う「何もしない」モジュールに差し替える（`vite.config.js`の`resolve.alias`。`.svelte`を含む依存（`@tanstack/svelte-query`）を読み込むテストが、`window is not defined`で落ちるのを防ぐ）
   - コンポーネント内の判定ロジックはテストしやすいよう `#lib/utils` の純粋関数へ切り出す（例: `selection.ts`、`listNavigation.ts`）
-- 変更前後で最低限以下を確認する
+  - テストの曲のデータは、`#lib/testing/factories`の`makeTrack(id, overrides)`から作る（ADR-165）。`Track`の全項目を、テストごとに書かない（項目を足した時に直すのは、`factories.ts`だけになる）。テストごとの既定値が要る時は、`makeTrack`を呼ぶ薄い関数にする（`const track = (id: string) => makeTrack(id, { duration: 180 })`）。`#lib/testing`は、アプリのコード（テストでないファイル）からimportしない
+- 変更前後で最低限以下を確認する（`npm run verify`で、CIと同じ並びで、まとめて流せる。失敗した所で止まり、そのチェックの終了コードで終わる。`-- --frontend`・`-- --backend`で、片方だけを流す。先に、`node_modules`が`package-lock.json`と合っているかを確かめ、合っていなければ流さない（古い`node_modules`のままでも、チェックは通ってしまうため）。CIのコマンドを変えたら、`scripts/verify.mjs`も変える（食い違うと、`verify.test.mjs`が落ちる））
   - 型チェック（`npm run check`）: 警告も失敗扱い。Tailwindの`@apply`/`@reference`をCSS言語サービスが解釈できず誤警告になるため、CSS診断は対象外（`--diagnostic-sources js,svelte`）
   - Lint（`npm run lint`）: 警告も失敗扱い（`--max-warnings 0`）
+    - アプリのコード（`src/`）には、型を使うルールもかける（`no-floating-promises`・`no-misused-promises`）。待たないPromiseは、失敗が黙って消える（未処理の拒否になる）ため、待つか、結果を使わないことを`void`で書く
+    - `void`にしてよいのは、失敗を自分で扱う呼び出しだけ: 失敗をトーストにする関数・ミューテーション（`withErrorToast`を通すもの。`mutate()`）、キャッシュの無効化（`queryClient.invalidateQueries`）、画面の移動（`goto`）。結果を待って続きを行う時は、`await`して、`catch`の中に「トーストで知らせ済み」と書く（`console.error`だけにしない。後から調べたい失敗は`reportError`）
   - フロントエンドテスト（`npm test`）
-  - Rust静的検査（`cargo clippy ... -D warnings`）
-  - Rustテスト（`cargo test`）
+  - Rust静的検査（`cargo clippy --all-targets ... -D warnings`。`--all-targets`で、テストのコードも見る。CIは、`--locked`も付ける（`Cargo.toml`だけを変えて`Cargo.lock`を上げ忘れた変更を、黙って解決せずに落とす））
+    - 既定のlintに加えて、`src-tauri/Cargo.toml`の`[lints.clippy]`のlintも見る（ADR-167）: `unwrap`（`expect`に英語の理由を書くか、エラーとして返す）・`dbg!`・`todo!`・`unimplemented!`・`println!`・`eprintln!`・理由（`// SAFETY:`）のない`unsafe`のブロック。テストのコードでは、`unwrap`・`dbg!`・`println!`を使ってよい（`src-tauri/clippy.toml`）
+  - Rustテスト（`cargo test`。CIは、`--locked`を付ける）
 
 ### 長い一覧の描画（仮想スクロール）
 
@@ -521,7 +591,11 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 - 起動: `npm run dev:mock`（Viteの`mock`モード・ポート1430）。Claude Codeでは`.claude/launch.json`の`web-mock`でプレビューを起動する
 - 仕組み: `src/hooks.client.ts`が`mock`モードのときだけ`#lib/mocks/tauri`を読み込み、`@tauri-apps/api/mocks`で`window.__TAURI_INTERNALS__`を差し替える。`tauri dev`・本番ビルドではバンドルに含まれない
 - `src/lib/mocks/`の構成:
-  - `backend.ts`: `commands`の全コマンドをメモリ上で再現するバックエンド。ハンドラ表の型を`bindings.ts`から導出しているため、Rust側でコマンドを追加・変更したら型エラーに従ってここも更新する。送るイベントも、名前（`events`のキー。`importProgress`など）と内容の型を`bindings.ts`の`events`から導出しているため、Rust側でイベントの名前・項目を変えると型エラーになる（IPCで送る名前は`MOCK_EVENT_NAMES`。`bindings.ts`と同じかはテストで確かめる）。進み具合のイベント（インポート・再スキャン・場所の付け替え・変換・音量の解析・ファイルの整理・デバイスの同期）は、待ち時間を挟んで送るため、進捗の表示を確かめられる
+  - `backend.ts`: `commands`の全コマンドをメモリ上で再現するバックエンドの入口（状態を作り、領域ごとのコマンドを1つの表にまとめる。テストや開発者ツールから状態を切り替える関数も、ここに置く）。ハンドラ表の型を`bindings.ts`から導出しているため、Rust側でコマンドを追加・変更したら型エラーに従ってここも更新する。送るイベントも、名前（`events`のキー。`importProgress`など）と内容の型を`bindings.ts`の`events`から導出しているため、Rust側でイベントの名前・項目を変えると型エラーになる（IPCで送る名前は`MOCK_EVENT_NAMES`。`bindings.ts`と同じかはテストで確かめる）。進み具合のイベント（インポート・再スキャン・場所の付け替え・変換・音量の解析・ファイルの整理・デバイスの同期）は、待ち時間を挟んで送るため、進捗の表示を確かめられる
+  - `backend/`: バックエンドの中身（ADR-169）
+    - コマンドは、Rustの`commands/`のモジュールと同じ分け方で置く（`commands/tracks.rs`のコマンドは`backend/tracks.ts`の`tracksHandlers`。名前を言い換えているのは3つ: `metadata_cmd` → `metadata`・`playlist_cmd` → `playlists`・`smart_playlist_cmd` → `smartPlaylists`）。Rust側でコマンドを足したら、同じ名前のファイルに足す（置き場所が食い違うと、テストが落ちる）。モジュールを足したら、ファイルを足して、`backend.ts`の表に加える
+    - 状態は、`state.ts`の`MockState`（1つのオブジェクト）に持つ。コマンドと、その中で使う関数は、最初の引数`s`で受け取る（モジュールの変数に状態を持たない。テストごとに`createMockBackend`で作り直すため）
+    - 複数の領域で使う関数は、持ち主の領域のファイルから`export`する（曲を探す`findTrack`は`tracks.ts`、プレイリストの曲は`playlists.ts`）。状態に触れない共通の関数（エラー・IDの確認・並べ替え・パス）は`shared.ts`、コマンドの表・イベント・作る時の設定の型は`types.ts`
   - `fixtures.ts`: 初期データ。状態はメモリ上のみで、リロードすると初期状態に戻る
   - `media.ts`: アルバムアート（SVGのdata URL）の生成。`albumart`プロトコルの代わりに`convertFileSrc(id, 'albumart')`がdata URLを返す
   - `smartPlaylist.ts`: オートプレイリストの条件に合う曲を、Rust側と同じ規則で求める
@@ -559,7 +633,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 4. Backend Check (macOS, Xcode 27)（`xcode-27`のイメージ。macOS 27・Xcode 27のプレビュー。clippy, test, Swiftのコードが組み込まれたか, 曲の解析のテスト, `bindings.ts`が最新か）: 曲の解析のSwiftのコード（`swift/music_analysis.swift`）と、それを呼ぶRustのコード（`music_understanding`の印のある側）を確かめる。Xcodeは手元と同じ27.2を`DEVELOPER_DIR`で選ぶ（イメージの既定は27.1で、macOSのSDKは27.0）。build.rsは組み込めない時も警告だけを出してビルドを続けるため、テストの実行ファイルにSwiftの関数（`_muspice_music_analysis_analyze`など）があることを`nm`で確かめる（ないと失敗にする）。ランナーのmacOSは27のため、普段は動かさない実際の解析のテスト（`cargo test music_analysis -- --ignored`）も流す。イメージがプレビューのため、必須のチェックにはしない（ADR-106）。27.2がイメージから外れたら、`DEVELOPER_DIR`を直す
 5. Build Test（PRとmainへのpush。ubuntuでTauri build）
 
-ジョブ名（`name:`）は、mainのルールセット「Main Branch Protection」の必須チェックに登録する（`Frontend Check`・`Backend Check`・`Backend Check (macOS)`・`Build Test (ubuntu-latest)`。`Backend Check (macOS, Xcode 27)`は登録しない）。名前を変える時は、ルールセットも合わせて直す（直さないと、すべてのPRがマージできなくなる）。ルールセットの規則は、削除・force pushの禁止と必須チェックだけ（Copilot code reviewの規則は、2026-02-28を最後に動いていなかったため、2026-11-21に外した。レビューはCodexが行う）。
+ジョブ名（`name:`）は、mainのルールセット「Main Branch Protection」の必須チェックに登録する（`Frontend Check`・`Backend Check`・`Backend Check (macOS)`・`Build Test (ubuntu-latest)`。`Backend Check (macOS, Xcode 27)`は登録しない）。名前を変える時は、ルールセットも合わせて直す（直さないと、すべてのPRがマージできなくなる）。ルールセットの規則は、削除・force pushの禁止と必須チェックだけ（Copilot code reviewの規則は、2026-02-28を最後に動いていなかったため、2026-11-21に外した。Copilot向けの指示のファイル`.github/instructions/general.instructions.md`も、2026-12-24に消した。レビューはCodexが行い、規約は`AGENTS.md`に書く）。
 
 走らせる時と、キャッシュ・時間の制限（ADR-125）:
 
@@ -579,7 +653,7 @@ Linuxでは、Tauriの依存に加えて、再生エンジンの出力（`cpal`�
 
 ## 版とリリース
 
-- アプリの名前は、`tauri.conf.json`の`productName`（`Muspice`）。macOSのアプリの名前（`Muspice.app`）・Dock・メニューバーの左端・通知の送り主に使われる。実行ファイルの名前はクレートの名前（`muspice`）のままで、アプリのデータ・ログの場所は`identifier`（`com.ban367.muspice`）で決まるため、`productName`を変えても変わらない
+- アプリの名前は、`tauri.conf.json`の`productName`（`Muspice`）。macOSのアプリの名前（`Muspice.app`）・Dock・メニューバーの左端・通知の送り主に使われる。実行ファイルの名前はクレートの名前（`muspice`）のままで、アプリのデータ・ログの場所は`identifier`（`com.ban367.muspice`。開発の起動では`com.ban367.muspice.dev`。ADR-166）で決まるため、`productName`を変えても変わらない
 - **アプリの版は`src-tauri/tauri.conf.json`の`version`だけに書く**（ADR-067）。Tauriはこの値を、バンドルの`Info.plist`（`CFBundleShortVersionString`・`CFBundleVersion`）、実行ファイルに埋め込む`Info.plist`、Windowsの実行ファイルの版の情報、`PackageInfo`（`app.package_info().version`）に使う。版を上げる時は、ここだけを書き換える
   - `src-tauri/Cargo.toml`と`package.json`には`version`を書かない。クレートの版は既定の0.0.0になる（`cargo`の表示も0.0.0）。`package.json`は`private`にして、npmへ公開できないようにしている
   - Rust側で版が要る時は、`env!("CARGO_PKG_VERSION")`（0.0.0）ではなく`app.package_info().version`を使う。フロントは`@tauri-apps/api/app`の`getVersion()`で読む（「Muspiceについて」のダイアログ。capabilityの`core:default`に含まれる`core:app:allow-version`で許可されている）。モックのブラウザでは、`tauri.ts`が`tauri.conf.json`の`version`を返す

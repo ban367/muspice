@@ -23,7 +23,6 @@
   import RatingStars from './RatingStars.svelte';
   import FavoriteButton from './FavoriteButton.svelte';
   import ContextMenu from '../ContextMenu.svelte';
-  import DeleteTrackDialog from '../DeleteTrackDialog.svelte';
   import MarqueeText from '../MarqueeText.svelte';
   import AlbumArt from '../AlbumArt.svelte';
   import TrackColumnMenu from './TrackColumnMenu.svelte';
@@ -35,7 +34,7 @@
     trackColumnLabel,
     type TrackColumnId
   } from '#lib/utils/trackColumns.js';
-  import { VirtualList } from '#lib/components/ui/index.js';
+  import { VirtualList, Icon } from '#lib/components/ui/index.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import { moveItems } from '#lib/utils/reorder.js';
@@ -163,7 +162,6 @@
 
   // トラックの選択（クリック・キーボード）
   const selection = new TrackSelection(() => sortedTracks ?? []);
-  let showDeleteDialog = $state(false);
 
   // コンテキストメニュー状態
   let contextMenu = $state<{ x: number; y: number; track: Track } | null>(null);
@@ -319,23 +317,6 @@
 
   function closeContextMenu() {
     contextMenu = null;
-  }
-
-  /**
-   * 削除ダイアログを開く
-   */
-  function openDeleteDialog() {
-    if (selection.size > 0) {
-      showDeleteDialog = true;
-    }
-  }
-
-  /**
-   * 削除ダイアログを閉じる
-   */
-  function closeDeleteDialog() {
-    showDeleteDialog = false;
-    clearSelection();
   }
 
   /** 選択した曲を、この一覧（プレイリスト）から外す */
@@ -681,20 +662,7 @@
       {/if}
     {:else}
       <div class="empty-state">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="w-16 h-16 text-text-dimmed/50 mb-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
-          />
-        </svg>
+        <Icon name="musicNotes" class="w-16 h-16 text-text-dimmed/50 mb-4" />
         <p>{emptyMessage ?? m.library.emptyLibrary}</p>
         <p class="text-sm text-text-dimmed">{emptyHint ?? m.library.emptyLibraryHint}</p>
         {@render emptyActions?.()}
@@ -732,7 +700,7 @@
     tracks={sortedTracks || []}
     selectedTrackIds={selection.ids}
     onClose={closeContextMenu}
-    onDelete={openDeleteDialog}
+    onDeleteClose={clearSelection}
     onRemoveFromList={onRemove ? handleRemove : undefined}
     removeFromListLabel={removeLabel}
   />
@@ -748,13 +716,6 @@
     onClose={() => (columnMenu = null)}
   />
 {/if}
-
-<!-- 削除ダイアログ -->
-<DeleteTrackDialog
-  bind:open={showDeleteDialog}
-  tracks={selectedTracks}
-  onClose={closeDeleteDialog}
-/>
 
 <style>
   @reference "../../../app.css";

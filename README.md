@@ -29,6 +29,7 @@ macOSだけに対応しています。Linuxは、CIでビルドとテストを�
 - Node.js 24.15以上（`.node-version`の26.13.1を使う）
 - npm 11以上（Node.js 26に同梱）
 - Rust（`rust-toolchain.toml`の版。rustupが自動で入れる）
+- 曲の解析（AIシャッフルの「似た曲」）を組み込むには、Xcode 27以降（macOS 27のSDK）。なければ、曲の解析を組み込まずにビルドする（ほかの機能は、そのまま使える）。Xcode 27があっても組み込まない側を確かめる時は、環境変数`MUSPICE_SKIP_MUSIC_ANALYSIS`を付けてビルドする
 - CコンパイラとCMake（Opusのデコーダーの`symphonia-adapter-libopus`が、同梱のlibopusをビルドするため。macOSではXcodeのCommand Line Toolsと、Homebrewなどで入れたCMake）
 - Linux（対応の対象外。ビルドとテストだけを通す）では、Tauri（WebKitGTK・GTK・トレイ）と音声の出力（ALSA）に要るシステムのパッケージ（CIの`.github/workflows/ci.yml`で入れているものと同じ）。Ubuntuの場合（`build-essential`・`cmake`は、上のCコンパイラとCMake）:
 
@@ -71,12 +72,21 @@ npm run preview
 ### Tauriアプリ開発
 
 ```bash
-# Tauriアプリ開発モード
+# Tauriアプリ開発モード（普段使いのアプリとは、別のデータで起動する）
 npm run tauri dev
+
+# 普段使いのデータで起動して確かめる
+MUSPICE_REAL_DATA=1 npm run tauri dev
 
 # Tauriアプリビルド
 npm run tauri build
 ```
+
+開発モードは、普段使いのアプリとは別の`identifier`（`com.ban367.muspice.dev`）で起動します。
+
+- アプリのデータ（ライブラリのDB・設定・バックアップ）は`~/Library/Application Support/com.ban367.muspice.dev`、ログは`~/Library/Logs/com.ban367.muspice.dev`に置きます
+- 既定の音楽フォルダは`~/Music/Muspice Dev`です（普段使いは`~/Music/Muspice`）
+- 開発用のデータを作り直したい時は、アプリを終了してから、上の2つのフォルダを消します
 
 ### コード品質
 
@@ -98,6 +108,13 @@ npm run format:check
 
 # Markdownのlint（markdownlint）
 npm run lint:md
+
+# Rustのフォーマット・チェック
+cargo fmt --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+# 上のチェックとテストを、CIと同じ並びでまとめて流す（失敗した所で止まる）
+npm run verify
 ```
 
 ### テスト

@@ -2,7 +2,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { ui } from '#lib/stores/ui.svelte.js';
   import { useOpenProjectPageMutation } from '#lib/queries/system.js';
-  import { Modal } from '#lib/components/ui/index.js';
+  import { Modal, Icon } from '#lib/components/ui/index.js';
   import ThirdPartyLicensesDialog from '#lib/components/ThirdPartyLicensesDialog.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
@@ -34,18 +34,7 @@
 >
   <!-- ロゴ -->
   <div class="about-logo">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="logo-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      stroke-width="2"
-    >
-      <path d="M9 18V5l12-2v13" />
-      <circle cx="6" cy="18" r="3" />
-      <circle cx="18" cy="16" r="3" />
-    </svg>
+    <Icon name="music" class="w-12 h-12 text-primary" />
   </div>
 
   <!-- アプリ情報 -->
@@ -89,10 +78,6 @@
 
   .about-logo {
     @apply w-20 h-20 mx-auto mb-4 rounded-2xl bg-primary/20 flex items-center justify-center;
-  }
-
-  .logo-icon {
-    @apply w-12 h-12 text-primary;
   }
 
   .about-title {

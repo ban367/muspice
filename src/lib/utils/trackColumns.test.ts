@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { i18n } from '#lib/i18n/i18n.svelte.js';
 import {
@@ -13,18 +14,15 @@ import {
   type TrackColumnId
 } from './trackColumns.js';
 
-const track: Track = {
-  id: 'a',
+const track: Track = makeTrack('a', {
   filePath: '/music/a.flac',
   fileName: 'a.flac',
   title: 'タイトル',
   artist: 'アーティスト',
   album: 'アルバム',
-  albumArtist: null,
   genre: 'Jazz',
   year: 2021,
   trackNumber: 3,
-  discNumber: null,
   duration: 185,
   fileSize: 3 * 1024 * 1024,
   format: 'FLAC',
@@ -33,26 +31,9 @@ const track: Track = {
   isFavorite: true,
   rating: 4,
   playCount: 12,
-  skipCount: 0,
-  lastPlayedAt: null,
   createdAt: '2026-03-05T10:00:00.000Z',
-  updatedAt: '2026-03-05T10:00:00.000Z',
-  replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
-  sortTags: { title: null, artist: null, album: null, albumArtist: null },
-  details: {
-    composer: null,
-    grouping: null,
-    comment: null,
-    bpm: null,
-    bitDepth: null,
-    channels: null,
-    analyzedBpm: null,
-    analyzedKey: null
-  },
-  isMissing: false,
-  cue: null,
-  compilation: false
-};
+  updatedAt: '2026-03-05T10:00:00.000Z'
+});
 
 describe('列の定義', () => {
   it('すべての列に定義があり、既定の幅は下限以上', () => {
@@ -178,6 +159,9 @@ describe('trackCellText', () => {
     expect(trackCellText(track, 'skipCount')).toBe('0');
     expect(trackCellText(track, 'duration')).toBe('3:05');
     expect(trackCellText(track, 'format')).toBe('FLAC');
+    // CUEシートの曲は、形式に印を付ける（編集・整理などに対応していない曲を見分ける）
+    const cueTrack = { ...track, cue: { source: '/music/album.flac' } } as Track;
+    expect(trackCellText(cueTrack, 'format')).toBe('FLAC（CUE）');
     expect(trackCellText(track, 'bitrate')).toBe('1411 kbps');
     expect(trackCellText(track, 'sampleRate')).toBe('44.1 kHz');
     expect(trackCellText(track, 'fileSize')).toBe('3.0 MB');

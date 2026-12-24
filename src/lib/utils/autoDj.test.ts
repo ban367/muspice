@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { makeTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 import { pickAutoDjTracks } from './autoDj.js';
 
 function track(id: string, isMissing = false): Track {
-  return { id, title: id, isMissing } as Track;
+  return makeTrack(id, { isMissing });
 }
 
 const ids = (tracks: readonly Track[]) => tracks.map((t) => t.id);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Icon } from '#lib/components/ui/index.js';
   interface Props {
     src: string | null;
     alt: string;
@@ -38,39 +39,11 @@
   {:else}
     <div class="album-art-placeholder {roundedClass}">
       {#if placeholderType === 'disc'}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
+        <Icon name="disc" strokeWidth={1.5} />
       {:else if placeholderType === 'person'}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
+        <Icon name="person" strokeWidth={1.5} />
       {:else}
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <path d="M9 18V5l12-2v13" />
-          <circle cx="6" cy="18" r="3" />
-          <circle cx="18" cy="16" r="3" />
-        </svg>
+        <Icon name="music" strokeWidth={1.5} />
       {/if}
     </div>
   {/if}
@@ -92,7 +65,7 @@
     background: linear-gradient(135deg, var(--color-base-400), var(--color-base-200));
   }
 
-  .album-art-placeholder svg {
+  .album-art-placeholder :global(svg) {
     @apply w-2/5 h-2/5 text-text-dimmed;
   }
 </style>

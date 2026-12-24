@@ -5,6 +5,7 @@
   結び付け直せない曲は、まとめてライブラリから外せる。
 -->
 <script lang="ts">
+  import { PageHeader } from '#lib/components/ui/index.js';
   import { useTracksQuery } from '#lib/queries/tracks.js';
   import {
     useFindMissingTracksInFolderMutation,
@@ -46,30 +47,13 @@
 
 <div class="missing-page">
   <!-- ヘッダー -->
-  <div class="page-header">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      class="header-icon"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        stroke-width="2"
-        d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
-      />
-    </svg>
-    <div class="min-w-0 flex-1">
-      <h1 class="page-title">{m.library.missing}</h1>
-      <p class="page-description">
-        {#if tracks && tracks.length > 0}
-          {m.library.missingCount(tracks.length)} ·
-        {/if}
-        {m.library.missingDescription}
-      </p>
-    </div>
+  <PageHeader screen="missing">
+    {#snippet description()}
+      {#if tracks && tracks.length > 0}
+        {m.library.missingCount(tracks.length)} ·
+      {/if}
+      {m.library.missingDescription}
+    {/snippet}
     {#if tracks && tracks.length > 0}
       <div class="actions">
         <button type="button" class="btn-secondary" onclick={findInFolder} disabled={isBusy}>
@@ -80,7 +64,7 @@
         </button>
       </div>
     {/if}
-  </div>
+  </PageHeader>
 
   <!-- トラックリスト（元の場所の列を出す） -->
   <div class="track-list-container">
@@ -103,22 +87,6 @@
   @reference "../../../../app.css";
   .missing-page {
     @apply flex flex-col h-full;
-  }
-
-  .page-header {
-    @apply flex items-center gap-3 p-4 border-b border-border;
-  }
-
-  .header-icon {
-    @apply w-6 h-6 text-primary shrink-0;
-  }
-
-  .page-title {
-    @apply text-xl font-bold text-text-primary m-0;
-  }
-
-  .page-description {
-    @apply mt-1 mb-0 text-xs text-text-muted;
   }
 
   .actions {

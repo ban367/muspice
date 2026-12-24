@@ -1,0 +1,5 @@
+# clippyの設定（lintの一覧は、Cargo.tomlの`[lints.clippy]`。ADR-167）
+# テストのコードでは、`unwrap`・`dbg!`・`println!`を使ってよい
+allow-unwrap-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

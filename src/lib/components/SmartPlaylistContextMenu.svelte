@@ -6,23 +6,23 @@
 -->
 <script lang="ts">
   import type { SmartPlaylist } from '#lib/types/models.js';
-  import type { PlaylistExportTarget } from '#lib/queries/playlists.js';
   import {
     BaseContextMenu,
     MenuItem,
     MenuSeparator,
-    QueueMenuItems
+    QueueMenuItems,
+    Icon
   } from '#lib/components/ui/index.js';
   import {
     useDeleteSmartPlaylistMutation,
     useSmartPlaylistTracksQuery
   } from '#lib/queries/smartPlaylists.js';
-  import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
+  import { deleteSmartPlaylistWithConfirm } from '#lib/utils/playlistActions.js';
   import {
     promptSaveAsPlaylistName,
     smartPlaylistDialog
   } from '#lib/stores/smartPlaylist.svelte.js';
-  import { playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
+  import { playlistExportDialog, playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -30,13 +30,11 @@
     y: number;
     smartPlaylist: SmartPlaylist;
     onClose: () => void;
-    /** 「M3U8で書き出す」を選んだ時に呼ぶ（書き方を選ぶダイアログは、呼び出し側が表示する） */
-    onExport: (target: PlaylistExportTarget) => void;
     /** 「プレイリストとして保存...」で、名前を決めた時に呼ぶ */
     onSaveAsPlaylist: (smartPlaylistId: string, name: string) => void;
   }
 
-  let { x, y, smartPlaylist, onClose, onExport, onSaveAsPlaylist }: Props = $props();
+  let { x, y, smartPlaylist, onClose, onSaveAsPlaylist }: Props = $props();
 
   const deleteMutation = useDeleteSmartPlaylistMutation();
 
@@ -64,7 +62,12 @@
   }
 
   function handleExport() {
-    onExport({ kind: 'smartPlaylist', id: smartPlaylist.id, name: smartPlaylist.name });
+    // 書き方を選ぶダイアログは、`(app)/+layout.svelte`が表示する
+    playlistExportDialog.open({
+      kind: 'smartPlaylist',
+      id: smartPlaylist.id,
+      name: smartPlaylist.name
+    });
     onClose();
   }
 
@@ -72,9 +75,10 @@
     const { id, name } = smartPlaylist;
     onClose();
 
-    if (await confirmDestructive(m.smartPlaylist.confirmDelete(name))) {
-      deleteMutation.mutate(id);
-    }
+    // オートプレイリストの画面の削除と同じ操作（開いていたら、一覧へ移る）
+    await deleteSmartPlaylistWithConfirm({ id, name }, (smartPlaylistId) =>
+      deleteMutation.mutateAsync(smartPlaylistId)
+    );
   }
 </script>
 
@@ -109,60 +113,21 @@
 
   <MenuItem onSelect={handleEditInfo}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-        />
-      </svg>
+      <Icon name="edit" class="menu-icon" />
     {/snippet}
     {m.playlists.editInfoEllipsis}
   </MenuItem>
 
   <MenuItem onSelect={handleSaveAsPlaylist}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M4 6h16M4 10h16M4 14h10m4 0v6m-3-3h6"
-        />
-      </svg>
+      <Icon name="playlistAdd" class="menu-icon" />
     {/snippet}
     {m.smartPlaylist.saveAsPlaylist}
   </MenuItem>
 
   <MenuItem onSelect={handleExport}>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-        />
-      </svg>
+      <Icon name="export" class="menu-icon" />
     {/snippet}
     {m.playlists.exportM3u}
   </MenuItem>
@@ -171,20 +136,7 @@
 
   <MenuItem onSelect={handleDelete} danger>
     {#snippet icon()}
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        class="menu-icon"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-      >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-        />
-      </svg>
+      <Icon name="trash" class="menu-icon" />
     {/snippet}
     {m.common.delete}
   </MenuItem>

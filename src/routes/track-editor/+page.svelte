@@ -12,7 +12,7 @@
     useTrackEditorPositionQuery,
     useTrackEditorTracksQuery
   } from '#lib/queries/trackEditor.js';
-  import { toErrorMessage } from '#lib/stores/error.svelte.js';
+  import { showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   const queryClient = useQueryClient();
@@ -28,7 +28,10 @@
 
   async function move(offset: number): Promise<void> {
     try {
-      await moveTrackEditor(queryClient, offset);
+      // 押せたのに移れなかった時（残りが、編集できない曲だけ）は、黙って終わらせない
+      if (!(await moveTrackEditor(queryClient, offset))) {
+        showWarning(m.metadataEditor.cannotMove);
+      }
     } catch {
       // トーストで知らせ済み
     }

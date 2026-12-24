@@ -477,7 +477,7 @@ playlistCount: number } | null>("set_music_folder", { source }),
 	/**
 	 *  デバイスへ同期する（削除 → リネーム → コピー → プレイリストの書き出し）
 	 * 
-	 *  `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`LOCK`。
+	 *  `DeviceSyncProgress`を送る。同時に実行できる同期は1つで、実行中は`BUSY`。
 	 *  同期する対象を選んでいない場合と、空き容量が足りない場合は`VALIDATION`。
 	 *  ファイル単位の失敗は結果の`errors`に入れて続ける。
 	 */
@@ -493,8 +493,9 @@ playlistCount: number } | null>("set_music_folder", { source }),
 	/**
 	 *  デバイスのドライブを取り出す（macOS。同期の後に使う。ADR-113）
 	 * 
-	 *  転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。同期の
-	 *  実行中は`LOCK`。ほかのアプリがファイルを開いているなどで取り出せない時は`IO`。
+	 *  転送先のフォルダが`/Volumes`の下のドライブにある時だけ使える（ほかは`VALIDATION`）。フォルダの
+	 *  管理ファイルが、このデバイスのものでなければ`NOT_FOUND`（同じ名前の別のドライブを取り出さない）。
+	 *  同期の実行中は`BUSY`。ほかのアプリがファイルを開いているなどで取り出せない時は`UNAVAILABLE`。
 	 */
 	ejectSyncDevice: (deviceId: string) => __TAURI_INVOKE<null>("eject_sync_device", { deviceId }),
 	/**  現在の設定を取得 */
@@ -669,7 +670,7 @@ includesSettings: boolean } |
 	 *  計画は呼ばれた時点で立て直し、動かせる曲だけを移す（移動先がふさがっている曲などは動かさない）。
 	 *  トラックのID・お気に入り・再生回数・プレイリストへの登録は、変えない。
 	 *  移せなかった曲は、結果の`errors`へ理由を入れて残りを続ける。曲ごとに`OrganizeProgress`を送り、
-	 *  `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`LOCK`。
+	 *  `cancel_file_organize`で、次の曲の前で中止する。ほかの整理が実行中なら`BUSY`。
 	 */
 	organizeFiles: (trackIds: string[], template: string, destination: OrganizeDestination) => __TAURI_INVOKE<OrganizeResult>("organize_files", { trackIds, template, destination }),
 	/**
@@ -698,7 +699,7 @@ includesSettings: boolean } |
 	 *  置き換えでは、元のファイルと同じ場所に変換後のファイルを作り、曲のIDを保ったまま入れ替えて、
 	 *  元のファイルをOSのゴミ箱へ移す。
 	 * 
-	 *  終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`LOCK`。
+	 *  終わるまで返らない（`ConvertProgress`を送る）。同時に実行できる変換は1つで、実行中は`BUSY`。
 	 *  変換できなかった曲は、結果の`errors`へ理由を入れて残りを続ける。
 	 */
 	convertTracks: (trackIds: string[], options: ConvertOptions) => __TAURI_INVOKE<{
@@ -729,7 +730,7 @@ includesSettings: boolean } |
 	 *  全曲に書く（アルバムのほかの曲も読む）。
 	 * 
 	 *  終わるまで返らない（`LoudnessScanProgress`を送り、終わると`LoudnessScanFinished`を送る）。
-	 *  同時に実行できる解析は1つで、実行中は`LOCK`。解析できなかった・書き込めなかった曲は、
+	 *  同時に実行できる解析は1つで、実行中は`BUSY`。解析できなかった・書き込めなかった曲は、
 	 *  結果の`errors`へ理由を入れて残りを続ける。
 	 */
 	startLoudnessScan: (trackIds: string[] | null) => __TAURI_INVOKE<LoudnessScanResult>("start_loudness_scan", { trackIds }),
@@ -750,7 +751,7 @@ includesSettings: boolean } |
 	startMusicAnalysis: () => __TAURI_INVOKE<null>("start_music_analysis"),
 	/**  実行中の曲の解析を止める（解析中の曲が終わってから止まる）。次の起動でも再開しない */
 	stopMusicAnalysis: () => __TAURI_INVOKE<null>("stop_music_analysis"),
-	/**  曲の解析の結果をすべて消す（実行中は`LOCK`） */
+	/**  曲の解析の結果をすべて消す（実行中は`BUSY`） */
 	deleteMusicAnalysis: () => __TAURI_INVOKE<MusicAnalysisStatus>("delete_music_analysis"),
 	/**
 	 *  AIシャッフルで、今の曲の次に足す曲を選ぶ（選び方は設定の`aiShuffleMode`）
@@ -939,6 +940,13 @@ includesSettings: boolean } |
 	 *  入っていないトラックは飛ばし、外したトラック数を返す。
 	 */
 	removeTracksFromPlaylist: (playlistId: string, trackIds: string[]) => __TAURI_INVOKE<number>("remove_tracks_from_playlist", { playlistId, trackIds }),
+	/**
+	 *  外した曲を、プレイリストの元の位置へ戻す（「元に戻す」）
+	 * 
+	 *  `tracks`は、外す前の位置と追加日時。すでに入っている曲と、ライブラリにもうない曲は飛ばし、
+	 *  戻した曲数を返す。
+	 */
+	restorePlaylistTracks: (playlistId: string, tracks: PlaylistTrack[]) => __TAURI_INVOKE<number>("restore_playlist_tracks", { playlistId, tracks }),
 	/**  プレイリスト内のトラックを並び替え */
 	reorderPlaylistTracks: (playlistId: string, trackIds: string[]) => __TAURI_INVOKE<null>("reorder_playlist_tracks", { playlistId, trackIds }),
 	/**
@@ -1258,6 +1266,8 @@ export const MAX_NORMALIZATION_PREAMP_DB = 12 as const;
 
 export const MIN_CROSSFADE_SECONDS = 1 as const;
 
+export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
+
 /* Types */
 /**  AIシャッフルの選び方 */
 export type AiShuffleMode = 
@@ -1326,13 +1336,11 @@ export type AlbumSummary = {
 /**
  *  アプリケーション全体で使用するエラー型
  * 
- *  serdeのadjacently tagged表現により `{ "code": "LOCK", "message": "..." }`
+ *  serdeのadjacently tagged表現により `{ "code": "DATABASE", "message": "..." }`
  *  形式でシリアライズされる。specta::Typeによりコードのリテラル型union
  *  としてTypeScriptへエクスポートされる。
  */
 export type AppError = 
-/**  ロック取得の失敗（DBロック・ステートロック） */
-{ code: "LOCK"; message: string } | 
 /**  データベース操作の失敗 */
 { code: "DATABASE"; message: string } | 
 /**  対象（トラック・プレイリスト・ファイル等）が見つからない */
@@ -1344,7 +1352,21 @@ export type AppError =
 /**  メタデータの抽出・書き込みエラー */
 { code: "METADATA"; message: string } | 
 /**  再生エンジンのエラー（デコードできない・出力デバイスを使えない） */
-{ code: "PLAYBACK"; message: string };
+{ code: "PLAYBACK"; message: string } | 
+/**
+ *  アプリのほかの処理が実行中のため、今はできない
+ * 
+ *  messageは、何が実行中かを書いた利用者向けの文で、フロントエンドはそのまま出す
+ *  （`Database`・`Io`は、技術的な失敗で、汎用の文になる）。
+ */
+{ code: "BUSY"; message: string } | 
+/**
+ *  デバイス・ドライブが、今は使えない状態にある（外れた・ほかのアプリが使っている）
+ * 
+ *  messageは、理由を書いた利用者向けの文で、フロントエンドはそのまま出す
+ *  （`Io`は、OSのエラーを含む技術的な失敗で、汎用の文になる）。
+ */
+{ code: "UNAVAILABLE"; message: string };
 
 /**
  *  アーティストの一覧の1件（アルバムと曲は含めない。`get_artist_albums`で取得する）

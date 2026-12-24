@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenedFiles } from '#lib/bindings.js';
+import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
 import type { Track } from '#lib/types/models.js';
 
 /** 「開かれた」の知らせを聞いている関数 */
 const listeners = new Set<() => void>();
 
 vi.mock('#lib/bindings.js', () => ({
+  // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
+  TRANSLATABLE_ERRORS: {},
   commands: {
     takeOpenedFiles: vi.fn()
   },
@@ -27,7 +30,7 @@ import { player, resetPlayer } from './player.svelte.js';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function makeTrack(id: string): Track {
-  return { id, title: id, duration: 180 } as Track;
+  return makeSharedTrack(id, { duration: 180 });
 }
 
 function opened(overrides: Partial<OpenedFiles> = {}): OpenedFiles {
@@ -120,7 +123,7 @@ describe('watchOpenedFiles', () => {
   });
 
   it('受け取りに失敗したら、エラーとして知らせる', async () => {
-    vi.mocked(commands.takeOpenedFiles).mockRejectedValueOnce({ code: 'LOCK', message: '失敗' });
+    vi.mocked(commands.takeOpenedFiles).mockRejectedValueOnce({ code: 'IO', message: '失敗' });
 
     const stop = watchOpenedFiles();
     await flush();
