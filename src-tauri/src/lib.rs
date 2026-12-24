@@ -330,10 +330,23 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .constant("AI_SHUFFLE_EXCLUSION_WINDOW", ai_shuffle::EXCLUSION_WINDOW)
 }
 
+/// このクレートのログの対象（target）の先頭（クレートの名前。`Cargo.toml`の`[lib] name`）
+const OWN_LOG_TARGET: &str = env!("CARGO_CRATE_NAME");
+
 /// ログファイル1つあたりの上限（超えたら日時付きの名前に変えて新しいファイルに切り替える）
 const LOG_MAX_FILE_SIZE: u128 = 5 * 1024 * 1024;
 /// 切り替えた古いログファイルを残す数
 const LOG_KEEP_ROTATED_FILES: usize = 4;
+
+/// このクレートのログを出すレベル
+///
+/// デバッグビルドでは`log::debug!`も出す（開発中に、握りつぶした失敗の理由などを追えるようにする）。
+/// リリースビルドは、依存クレートと同じ`Info`まで（ADR-167）
+const OWN_LOG_LEVEL: log::LevelFilter = if cfg!(debug_assertions) {
+    log::LevelFilter::Debug
+} else {
+    log::LevelFilter::Info
+};
 
 /// ログプラグインを構築する
 ///
@@ -344,7 +357,10 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
     tauri_plugin_log::Builder::new()
+        // 依存クレートのdebugのログは量が多いため、どのビルドでも出さない
         .level(log::LevelFilter::Info)
+        // ログの対象（target）の既定はモジュールのパス（`muspice_lib::…`）。このクレートだけレベルを変える
+        .level_for(OWN_LOG_TARGET, OWN_LOG_LEVEL)
         .targets([
             Target::new(TargetKind::Stdout),
             Target::new(TargetKind::LogDir { file_name: None }),
@@ -732,5 +748,15 @@ mod tests {
         super::specta_builder()
             .export(super::typescript_exporter(), super::bindings_path())
             .expect("Failed to export TypeScript bindings");
+    }
+
+    /// ログのレベルを変える対象が、このクレートのログの対象（モジュールのパスの先頭）と同じ
+    ///
+    /// 食い違うと、デバッグビルドでも`log::debug!`が出ない。
+    #[test]
+    fn own_log_target_is_this_crate() {
+        let crate_name = module_path!().split("::").next();
+
+        assert_eq!(crate_name, Some(super::OWN_LOG_TARGET));
     }
 }
