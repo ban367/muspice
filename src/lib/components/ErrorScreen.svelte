@@ -28,7 +28,7 @@
   const hasError = $derived(error !== undefined);
 </script>
 
-<div class="error-screen" class:full-window={fullWindow} role="alert">
+<div class={['error-screen', { 'full-window': fullWindow }]} role="alert">
   <h1 class="error-title">{title ?? m.errors.screen.title}</h1>
   {#if hasError}
     <p class="error-detail">{toErrorMessage(error)}</p>

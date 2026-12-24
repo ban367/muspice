@@ -139,8 +139,7 @@
       {/if}
       <button
         type="button"
-        class="browser-toggle"
-        class:active={libraryBrowser.isVisible}
+        class={['browser-toggle', { active: libraryBrowser.isVisible }]}
         onclick={() => (libraryBrowser.isVisible = !libraryBrowser.isVisible)}
         aria-pressed={libraryBrowser.isVisible}
         title={m.library.columnBrowser}

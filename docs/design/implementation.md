@@ -190,6 +190,8 @@ src-tauri/src/
 ### Svelte 5
 
 - Runes構文（`$props`, `$state`, `$derived`, `$effect`）を使用
+  - クラスの出し分けは、`class`に配列・オブジェクトで書く（`class={['track-row', { selected: isSelected, 'drop-target': isTarget }]}`）。`class:selected={…}`は使わない（Svelte 5.63で非推奨。型チェックが警告で落ちる）
+  - テンプレートの中で値に名前を付ける時は、宣言のタグと`$derived`で書く（`{const isPlaying = $derived(current.id === track.id)}`）。`{@const …}`は使わない（同じく非推奨）
 - UIローカル状態は`stores`に集約し、データ取得状態はQueryに分離する
 - 複数コンポーネントで使うSvelteアクション（`use:`）は`#lib/utils`に置く
 

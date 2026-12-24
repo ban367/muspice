@@ -70,7 +70,7 @@
       {@render toast(notification)}
     {/each}
   </div>
-  <div class="flex flex-col gap-2" class:mt-2={errors.length > 0} role="status">
+  <div class={['flex flex-col gap-2', { 'mt-2': errors.length > 0 }]} role="status">
     {#each others as notification (notification.id)}
       {@render toast(notification)}
     {/each}

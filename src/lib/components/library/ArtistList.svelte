@@ -86,8 +86,7 @@
 >
   {#snippet row(artist)}
     <button
-      class="artist-item"
-      class:active={getKey(artist) === selectedKey}
+      class={['artist-item', { active: getKey(artist) === selectedKey }]}
       onclick={() => onSelect(artist)}
       role="option"
       aria-selected={getKey(artist) === selectedKey}

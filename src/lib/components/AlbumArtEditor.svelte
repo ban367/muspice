@@ -97,7 +97,7 @@
 </script>
 
 <div class="layout">
-  <div class="preview" class:pending={change.kind !== 'none'}>
+  <div class={['preview', { pending: change.kind !== 'none' }]}>
     {#if change.kind === 'set'}
       <img src={change.picked.dataUrl} alt={m.albumArtEditor.picked} class="picked" />
     {:else if change.kind === 'remove'}

@@ -13,7 +13,7 @@
   let { label, checked, disabled = false, onchange }: Props = $props();
 </script>
 
-<label class="checkbox-field" class:disabled>
+<label class={['checkbox-field', { disabled }]}>
   <input
     type="checkbox"
     class="checkbox"

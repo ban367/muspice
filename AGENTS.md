@@ -46,7 +46,7 @@ npm run tauri build           # 本番ビルド
 - **再生**: 再生はRust側の再生エンジン（`src-tauri/src/playback/`。symphonia + cpal）で行う。フロントは再生キューを持ち、再生コントローラー（`src/lib/stores/playback.svelte.ts`）がコマンドでエンジンを操作して、通知（`PlaybackEvent`）を再生状態へ反映する。WebViewは音声ファイルを読まない（audio要素・Web Audioは使わない）。OSのメディアキー・Now Playing（macOSのみ）は`src-tauri/src/media_controls/`がOSのAPIを直接呼び、OSからの操作とメニューバーの「再生」メニューは`PlaybackControl`イベントでフロントへ届く
 - **型共有**: Rust⇔TSの型とコマンド呼び出しはtauri-spectaが`src/lib/bindings.ts`へ自動生成（`npm run tauri dev`または`cargo test export_typescript_bindings`）。手動で編集せず、Rust側を変更して再生成する。フロントは`commands.xxx()`経由で呼び出す
 - **命名**: Svelte=PascalCase、TypeScript=camelCase、Rust=snake_case。型=PascalCase、定数=UPPER_SNAKE_CASE
-- **Svelte 5**: Runes構文（`$props()`, `$state()`, `$derived()`, `$effect()`）を使用
+- **Svelte 5**: Runes構文（`$props()`, `$state()`, `$derived()`, `$effect()`）を使用。クラスの出し分けは`class={['a', { b: cond }]}`（`class:`は使わない）、テンプレートの中の値は`{const x = $derived(…)}`（`{@const}`は使わない）
 - **TailwindCSS**: カスタムクラスを`@apply`で使わない。スタイルブロック先頭に`@reference`を追加
 - **UI部品**: 見た目はTailwindと`app.css`の独自クラスで作る（DaisyUIなどのクラス集は入れない）。メニューは`#lib/components/ui`の`BaseContextMenu`と`Menu*`、ボタンから開くパネルは`Popover`、タブは`Tabs` / `TabPanel`（どれもBits UI）を使い、開閉やキー操作を自作しない
 - **セキュリティ**: WebViewの権限（capability）は最小限にし（assetプロトコルは無効）、ファイルアクセスはRust側のコマンドで行う。WebViewからパスを受け取らずトラックID等で解決する。ファイル・フォルダを選ぶダイアログもRust側のコマンドで開く（フロントからdialogプラグインの`open` / `save`を使わない）。ローカルデータのみ。外部通信なし
