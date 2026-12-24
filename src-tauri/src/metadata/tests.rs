@@ -1558,6 +1558,52 @@ fn test_lyrics3_tags_are_left_untouched() {
     assert_eq!(mpeg.id3v1().unwrap().title().as_deref(), Some("New Title"));
 }
 
+/// 既定のタグ（ID3v2）がないMP3でも、Lyrics3からは、曲名・歌詞を読まない
+///
+/// 既定のタグがない時は、ファイルのほかのタグを代わりに読む。lofty 0.26から、Lyrics3がその
+/// 候補に入るため、外している（Lyrics3は、仕様でID3v1と組になっており、loftyも、ID3v1のない
+/// ファイルへは書けない）。
+#[test]
+fn test_lyrics3_is_not_read_in_place_of_the_primary_tag() {
+    use lofty::id3::lyrics3::v2::Lyrics3v2Tag;
+    use lofty::id3::v1::Id3v1Tag;
+
+    let dir = temp_dir();
+    let file = copy_fixture(&dir, "lame.mp3");
+    let mut mpeg = read_mpeg(&file);
+    mpeg.remove_id3v2();
+    mpeg.remove_id3v1();
+    let mut id3v1 = Id3v1Tag::new();
+    id3v1.set_title("V1 Title".to_string());
+    mpeg.set_id3v1(id3v1);
+    let mut lyrics3 = Lyrics3v2Tag::new();
+    lyrics3.lyrics = Some("Only in Lyrics3".to_string());
+    lyrics3.extended_track_title = Some("Lyrics3 Title".to_string());
+    mpeg.set_lyrics3v2(lyrics3.clone());
+    mpeg.save_to_path(&file, WriteOptions::default()).unwrap();
+    // 保存は、持っているタグを書くだけで、ファイルにあったID3v2は消さない
+    lofty::tag::TagType::Id3v2
+        .remove_from_path(&file, WriteOptions::default())
+        .unwrap();
+    let written = read_mpeg(&file);
+    assert!(written.id3v2().is_none());
+    assert_eq!(written.lyrics3v2(), Some(&lyrics3));
+
+    // 曲名は、ID3v1から読む。歌詞は、ない
+    assert_eq!(
+        read_file_tags(&file).unwrap().title.as_deref(),
+        Some("V1 Title")
+    );
+    assert_eq!(read_file_lyrics(&file).unwrap(), None);
+
+    // 書く時も、新しく作る既定のタグへ、Lyrics3の内容を引き継がない
+    update_file_rating(&file, 4).unwrap();
+    let mpeg = read_mpeg(&file);
+    assert_eq!(mpeg.id3v2().unwrap().title().as_deref(), Some("V1 Title"));
+    assert_eq!(read_file_lyrics(&file).unwrap(), None);
+    assert_eq!(mpeg.lyrics3v2(), Some(&lyrics3));
+}
+
 /// MP4のタグが、どの長さだけ縮んでも書ける
 ///
 /// lofty 0.25.5は、タグ（`ilst`）がちょうど8バイト縮むと、空きを埋めるatomを書く所でpanicした
