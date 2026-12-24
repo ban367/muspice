@@ -205,8 +205,8 @@
 
     <ul class="rules">
       {#each drafts as draft, index (draft.key)}
-        {@const definition = RULE_FIELDS[draft.field]}
-        <li class="rule" class:invalid={invalidRuleKey === draft.key}>
+        {const definition = $derived(RULE_FIELDS[draft.field])}
+        <li class={['rule', { invalid: invalidRuleKey === draft.key }]}>
           <select
             class="form-input rule-field"
             value={draft.field}
@@ -233,7 +233,7 @@
             {#if !needsValue(draft)}
               <!-- 値のいらない比べ方（空かどうか・お気に入りかどうか） -->
             {:else if definition.kind === 'playlist' || definition.kind === 'smartPlaylist'}
-              {@const isPlaylist = definition.kind === 'playlist'}
+              {const isPlaylist = $derived(definition.kind === 'playlist')}
               <select
                 class="form-input"
                 bind:value={draft.value}

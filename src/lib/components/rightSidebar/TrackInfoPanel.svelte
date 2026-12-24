@@ -132,7 +132,7 @@
         <dl class="field-list">
           {#each section.fields as field (field)}
             <dt>{trackColumnLabel(field)}</dt>
-            <dd class:path={field === 'filePath'}>
+            <dd class={{ path: field === 'filePath' }}>
               <span class="field-value">{fieldText(track, field)}</span>
               {#if field === 'filePath'}
                 <button

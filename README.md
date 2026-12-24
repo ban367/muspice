@@ -26,7 +26,7 @@ macOSだけに対応しています。Linuxは、CIでビルドとテストを�
 
 ### 必要なツール
 
-- Node.js 24.15以上（`.node-version`の26.13.1を使う）
+- Node.js 24.15以上（`.node-version`の26.15.1を使う）
 - npm 11以上（Node.js 26に同梱）
 - Rust（`rust-toolchain.toml`の版。rustupが自動で入れる）
 - 曲の解析（AIシャッフルの「似た曲」）を組み込むには、Xcode 27以降（macOS 27のSDK）。なければ、曲の解析を組み込まずにビルドする（ほかの機能は、そのまま使える）。Xcode 27があっても組み込まない側を確かめる時は、環境変数`MUSPICE_SKIP_MUSIC_ANALYSIS`を付けてビルドする

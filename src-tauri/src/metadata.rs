@@ -442,7 +442,7 @@ pub fn read_file_tags(file_path: &Path) -> AppResult<Metadata> {
 
     Ok(tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag())
+        .or_else(|| fallback_tag(&tagged_file))
         .map(editor_metadata)
         .unwrap_or_default())
 }
@@ -456,7 +456,7 @@ pub fn read_file_lyrics(file_path: &Path) -> AppResult<Option<String>> {
     let tagged_file = read_tagged_file(file_path, ParseOptions::new().read_properties(false))?;
     let Some(tag) = tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag())
+        .or_else(|| fallback_tag(&tagged_file))
     else {
         return Ok(None);
     };
@@ -529,7 +529,7 @@ pub fn extract_all_file_info(file_path: &Path) -> AppResult<FileInfo> {
     // メタデータ抽出
     let tag = tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag());
+        .or_else(|| fallback_tag(&tagged_file));
 
     let metadata = tag.map(library_metadata).unwrap_or_default();
 
@@ -624,7 +624,7 @@ pub fn extract_album_art(file_path: &Path) -> AppResult<Option<EmbeddedPicture>>
 
     let tag = tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag());
+        .or_else(|| fallback_tag(&tagged_file));
 
     Ok(tag.and_then(|tag| {
         let pictures = tag.pictures();
@@ -805,8 +805,7 @@ fn modify_file_tag_of_type(
             // （読み取りでは既定のタグを優先するため、引き継がないと、評価だけを書いた後に
             // タイトル・アーティストなどが読めなくなる）
             let tag_type = tagged_file.primary_tag_type();
-            let mut tag = tagged_file
-                .first_tag()
+            let mut tag = fallback_tag(&tagged_file)
                 .cloned()
                 .unwrap_or_else(|| Tag::new(tag_type));
             tag.re_map(tag_type);
@@ -833,6 +832,17 @@ fn modify_file_tag_of_type(
 /// Lyrics3にだけ入っている歌詞・情報が消えるため、ファイルにあるままにする（ADR-172）。
 fn is_left_untouched(tag_type: TagType) -> bool {
     matches!(tag_type, TagType::Lyrics3 | TagType::Lyrics3v2)
+}
+
+/// 既定のタグがない時に、代わりに読むタグ（ファイルの最初のタグ）
+///
+/// Lyrics3は使わない（`is_left_untouched`。Lyrics3だけを持つMP3は、0.25までと同じく、タグのない
+/// ファイルとして扱う。歌詞だけを、Lyrics3から出すことはしない）。
+fn fallback_tag(tagged_file: &TaggedFile) -> Option<&Tag> {
+    tagged_file
+        .tags()
+        .iter()
+        .find(|tag| !is_left_untouched(tag.tag_type()))
 }
 
 /// 既定のタグの内容を、ファイルにあるほかの書き込めるタグへ写す
@@ -1008,7 +1018,7 @@ pub fn copy_file_tags(source: &Path, destination: &Path) -> AppResult<()> {
     let tagged_file = read_tagged_file(source, ParseOptions::new().read_properties(false))?;
     let Some(tag) = tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag())
+        .or_else(|| fallback_tag(&tagged_file))
     else {
         return Ok(());
     };
@@ -1035,7 +1045,7 @@ pub fn read_file_replay_gain(file_path: &Path) -> AppResult<ReplayGain> {
     let tagged_file = read_tagged_file(file_path, ParseOptions::new().read_cover_art(false))?;
     let tag = tagged_file
         .primary_tag()
-        .or_else(|| tagged_file.first_tag());
+        .or_else(|| fallback_tag(&tagged_file));
     Ok(tag.map(extract_replay_gain).unwrap_or_default())
 }
 

@@ -32,8 +32,7 @@
     <button
       {...props}
       type="button"
-      class="filter-button"
-      class:active={activeCount > 0}
+      class={['filter-button', { active: activeCount > 0 }]}
       title={m.library.filters.button}
     >
       <svg

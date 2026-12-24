@@ -260,14 +260,14 @@
             <div class="section-heading" title={section.heading}>{section.heading}</div>
           {/if}
           {#each section.tracks as track (track.id)}
-            {@const isPlaying = current.id === track.id}
+            {const isPlaying = $derived(current.id === track.id)}
             <!-- キー操作は一覧（listbox）で受けるため、行はフォーカスを受けない -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
             <div
-              class="track-row"
-              class:selected={selection.has(track.id)}
-              class:missing={track.isMissing}
-              class:playing={isPlaying}
+              class={[
+                'track-row',
+                { selected: selection.has(track.id), missing: track.isMissing, playing: isPlaying }
+              ]}
               title={track.isMissing ? m.common.fileMissing : undefined}
               draggable="true"
               ondragstart={(e) => handleDragStart(e, track.id)}

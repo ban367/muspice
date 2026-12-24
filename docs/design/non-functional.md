@@ -76,6 +76,7 @@
 - Dependabotはminor/patchをエコシステムごとに1つのPRへまとめる（メジャー更新は個別PR）。GitHub Actionsだけは、メジャー更新も含めてすべてを1つのPRへまとめる（`dependabot.yml`の`github-actions`のグループに`update-types`を書かない。Actionsのメジャー更新は、使い方が変わらないことが多いため）。毎週月曜 09:00（Asia/Tokyo）に実行し、PRにはban367をアサインして `dependencies` とエコシステムのラベル（`npm`・`rust`・`ci`）を付ける。Rustのツールチェーン（`rust-toolchain.toml`）も、同じ曜日・時刻に上げる（ラベルは `rust`。ADR-060）
 - cargoのminor/patchのうち、Tauriとその土台（`tauri`・`tauri-*`・`wry`・`tao`・`muda`・`tray-icon`）は、別のグループ（別のPR）にする。Tauriの更新で非推奨になったAPIがclippyで落ちると、同じPRのほかの更新（yankedの版の解消を含む）も止まるため（#535）
 - Dependabotは、公開から7日たった版だけを上げる（`dependabot.yml`の`cooldown`。公開の直後に乗っ取りが見つかる版を取り込まない。セキュリティの更新には掛からない）。コミットとPRの題名は、規約の形（`build(deps): …`）にする（`commit-message`）
+  - 手で上げる時も、同じ待ち時間を守る。npmは`npm update --save --package-lock-only --before=<7日前の日付>`（間接の依存にも掛かる）。cargoは日付で絞れないため、上げる版と、新しく入る間接のクレートの公開日を確かめる（範囲の中の更新は、Dependabotに任せる）
 - ワークフローが立てるIssue（Node.jsの版・監査の失敗）は、開いているIssueを題名で探す時に、作者がGitHub Actionsのものだけを対象にする（`scripts/github-issues.mjs`の`isWorkflowIssue`。公開のリポジトリでは誰でも同じ題名のIssueを立てられるため、他人のIssueを書き換えたり、追跡済みとみなしたりしない）
 - ワークフローの`actions/checkout`は、`persist-credentials: false`にする（チェックアウトの後にgitで通信しないため、トークンを残さない）
 - cargoは、間接の依存（`Cargo.lock`にだけあるクレート）も上げる（`dependabot.yml`の`allow`に`dependency-type: all`。既定は`Cargo.toml`に書いた直接の依存だけで、yankedの版や古い版が`Cargo.lock`に残り続けた。ADR-124）。yankedの版はアドバイザリのIDがなく`--ignore`で除けないため、`cargo-audit`で落ちたら`Cargo.lock`を上げて直す。npmは、Dependabotが間接の依存に対応していないため、直接の依存だけを上げる（間接の依存の脆弱性は、`npm audit`と`overrides`で扱う）

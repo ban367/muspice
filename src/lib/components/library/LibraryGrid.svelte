@@ -271,8 +271,7 @@
             {#snippet row(item)}
               <!-- svelte-ignore a11y_interactive_supports_focus -->
               <div
-                class="grid-item"
-                class:active={getKey(item) === activeKey}
+                class={['grid-item', { active: getKey(item) === activeKey }]}
                 role="option"
                 aria-selected={getKey(item) === activeKey}
                 draggable="true"
@@ -302,8 +301,7 @@
         {#snippet row(item)}
           <!-- svelte-ignore a11y_interactive_supports_focus -->
           <div
-            class="list-item"
-            class:active={getKey(item) === activeKey}
+            class={['list-item', { active: getKey(item) === activeKey }]}
             role="option"
             aria-selected={getKey(item) === activeKey}
             draggable="true"
