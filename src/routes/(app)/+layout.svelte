@@ -200,12 +200,12 @@
     {/if}
 
     <!-- サイドバー -->
-    <div class="sidebar-container" class:open={ui.isSidebarOpen}>
+    <div class={['sidebar-container', { open: ui.isSidebarOpen }]}>
       <Sidebar />
     </div>
 
     <!-- メインコンテンツ（右サイドバーのパネルを横に並べる間は、パネルの幅だけ寄せる） -->
-    <div class="main-container" class:sidebar-docked={ui.isRightSidebarDocked}>
+    <div class={['main-container', { 'sidebar-docked': ui.isRightSidebarDocked }]}>
       <!-- モバイル用ヘッダー -->
       <header class="mobile-header">
         <button class="menu-button" aria-label={m.sidebar.openMenu} onclick={toggleSidebar}>

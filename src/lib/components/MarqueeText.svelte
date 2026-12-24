@@ -56,7 +56,7 @@
   title={isOverflowing ? text : undefined}
   style={isOverflowing ? `--overflow-amount: -${overflowAmount}px` : ''}
 >
-  <span bind:this={textRef} class="marquee-text" class:overflowing={isOverflowing}>
+  <span bind:this={textRef} class={['marquee-text', { overflowing: isOverflowing }]}>
     {text}
   </span>
 </div>

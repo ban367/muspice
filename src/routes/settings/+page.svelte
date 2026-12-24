@@ -271,8 +271,7 @@
       {#each sections as section (section)}
         <li>
           <button
-            class="nav-item-base settings-nav-item"
-            class:active={activeSection === section}
+            class={['nav-item-base settings-nav-item', { active: activeSection === section }]}
             onclick={() => (activeSection = section)}
           >
             {#if section === 'general'}
@@ -525,7 +524,7 @@
             <p class="setting-description">{m.settings.globalShortcutsHint}</p>
             <ul class="shortcut-list">
               {#each globalShortcuts as info (info.action)}
-                {@const shortcut = pendingShortcut(info.action)}
+                {const shortcut = $derived(pendingShortcut(info.action))}
                 <li class="shortcut-item">
                   <span class="shortcut-action">
                     {m.settings.globalShortcutActions[info.action]}

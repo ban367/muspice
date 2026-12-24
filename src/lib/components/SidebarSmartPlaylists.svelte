@@ -143,8 +143,10 @@
         <li>
           <a
             href={resolve(`smart-playlists/${smartPlaylist.id}`)}
-            class="nav-item-base relative"
-            class:active={currentPath === `/smart-playlists/${smartPlaylist.id}`}
+            class={[
+              'nav-item-base relative',
+              { active: currentPath === `/smart-playlists/${smartPlaylist.id}` }
+            ]}
             data-drop={dropWhere(smartPlaylist.id)}
             draggable={isManual}
             ondragstart={(e) => handleDragStart(e, smartPlaylist)}

@@ -30,8 +30,7 @@
 <!-- 続けて押しても、行のダブルクリック（再生）として扱わせない -->
 <button
   type="button"
-  class="favorite-button {size}"
-  class:active={isFavorite}
+  class={[`favorite-button ${size}`, { active: isFavorite }]}
   onclick={toggle}
   ondblclick={(event) => event.stopPropagation()}
   title={label}

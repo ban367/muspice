@@ -64,7 +64,7 @@
 
 <div class="column-browser">
   {#each BROWSER_COLUMNS as column (column)}
-    {@const selected = result.selection[column]}
+    {const selected = $derived(result.selection[column])}
     <section class="browser-column" aria-label={titles[column]}>
       <h3 class="column-title">{titles[column]}</h3>
       <div class="column-list">
@@ -77,12 +77,12 @@
           aria-label={titles[column]}
         >
           {#snippet row(item)}
-            {@const isSelected = item === ALL ? selected.length === 0 : selected.includes(item.key)}
+            {const isSelected = $derived(
+              item === ALL ? selected.length === 0 : selected.includes(item.key)
+            )}
             <button
               type="button"
-              class="browser-row"
-              class:selected={isSelected}
-              class:all={item === ALL}
+              class={['browser-row', { selected: isSelected, all: item === ALL }]}
               style="height: {ROW_HEIGHT}px;"
               role="option"
               aria-selected={isSelected}
@@ -91,7 +91,7 @@
               {#if item === ALL}
                 <span class="row-name">{m.library.browserAll(result[column].length)}</span>
               {:else}
-                <span class="row-name" class:unknown={item.name === null}>
+                <span class={['row-name', { unknown: item.name === null }]}>
                   {item.name ?? unknownNames[column]}
                   <!-- 同じ名前のアルバムが複数ある場合は、見分けるためにアーティストも出す -->
                   {#if item.hasSameName}

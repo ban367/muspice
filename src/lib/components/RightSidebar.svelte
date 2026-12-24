@@ -39,8 +39,10 @@
   <div class="icon-bar-top">
     <!-- 再生キューボタン -->
     <button
-      class="icon-button"
-      class:active={ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'queue'}
+      class={[
+        'icon-button',
+        { active: ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'queue' }
+      ]}
       onclick={() => openPanel('queue')}
       title={m.rightSidebar.queueTitle}
       aria-label={m.rightSidebar.openQueue}
@@ -60,8 +62,10 @@
 
     <!-- サウンドボタン（イコライザなど、音の加工の設定） -->
     <button
-      class="icon-button"
-      class:active={ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'sound'}
+      class={[
+        'icon-button',
+        { active: ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'sound' }
+      ]}
       onclick={() => openPanel('sound')}
       title={m.rightSidebar.soundTitle}
       aria-label={m.rightSidebar.openSound}
@@ -89,8 +93,10 @@
 
     <!-- アルバム情報ボタン（再生中の曲と、その曲のアルバム。アルバムの画面と同じディスクの絵） -->
     <button
-      class="icon-button"
-      class:active={ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'album'}
+      class={[
+        'icon-button',
+        { active: ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'album' }
+      ]}
       onclick={() => openPanel('album')}
       title={m.rightSidebar.albumInfoTitle}
       aria-label={m.rightSidebar.openAlbumInfo}
@@ -100,8 +106,10 @@
 
     <!-- 選択中の曲ボタン（一覧で選んだ曲の情報。音符に「i」を添えた絵） -->
     <button
-      class="icon-button"
-      class:active={ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'track'}
+      class={[
+        'icon-button',
+        { active: ui.isRightSidebarExpanded && ui.activeRightSidebarPanel === 'track' }
+      ]}
       onclick={() => openPanel('track')}
       title={m.rightSidebar.trackInfoTitle}
       aria-label={m.rightSidebar.openTrackInfo}
@@ -128,8 +136,7 @@
   <!-- 下部アイコン（ピンボタン） -->
   <div class="icon-bar-bottom">
     <button
-      class="icon-button"
-      class:active={ui.isRightSidebarPinned}
+      class={['icon-button', { active: ui.isRightSidebarPinned }]}
       onclick={togglePin}
       title={ui.isRightSidebarPinned ? m.rightSidebar.unpin : m.rightSidebar.pin}
       aria-label={ui.isRightSidebarPinned ? m.rightSidebar.unpin : m.rightSidebar.pin}
@@ -165,8 +172,7 @@
 <!-- パネル（展開時のみ表示、横に並べる時（固定時）はアニメーションなし） -->
 {#if ui.isRightSidebarExpanded}
   <aside
-    class="side-panel"
-    class:pinned={ui.isRightSidebarPinned}
+    class={['side-panel', { pinned: ui.isRightSidebarPinned }]}
     transition:fly={{ x: 200, duration: ui.isRightSidebarDocked ? 0 : 200 }}
   >
     <!-- 中身は、どのパネルも共通の枠（`rightSidebar/SidePanel`）で作る -->
