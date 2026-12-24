@@ -276,7 +276,6 @@ fn ensure_music_folder_in(state: &AppState, folder: &Path) -> AppResult<Option<S
 /// フォルダの存在確認は、外れたネットワークドライブなどで時間がかかることがあるため、
 /// ブロッキング処理用スレッドで行う。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_music_folder(app_handle: AppHandle) -> AppResult<MusicFolderInfo> {
     run_blocking(move || {
         let record = app_handle
@@ -310,7 +309,6 @@ pub async fn get_music_folder(app_handle: AppHandle) -> AppResult<MusicFolderInf
 ///
 /// @returns 結果（ダイアログで選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn set_music_folder(
     source: MusicFolderSource,
     window: WebviewWindow,
@@ -374,7 +372,6 @@ pub async fn set_music_folder(
 ///
 /// @returns 選んだフォルダ（画面に出す。ダイアログで選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_music_folder(
     window: WebviewWindow,
     app_handle: AppHandle,
@@ -428,7 +425,6 @@ fn pick_folder_with_dialog(
 /// （設定の「バックアップ」の復元で戻せる）。新しいフォルダの外の曲・ほかのライブラリフォルダの記録・
 /// 通常のプレイリストを外し、新しいフォルダを音楽フォルダにして中の曲を読み込む。
 #[tauri::command]
-#[specta::specta]
 pub async fn confirm_music_folder_change(
     backup: bool,
     app_handle: AppHandle,
@@ -483,7 +479,6 @@ fn clear_play_queue(app: &AppHandle) {
 
 /// 預かっている音楽フォルダを手放す（置き換えをやめた）
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_music_folder_change(pending: tauri::State<'_, PendingMusicFolder>) -> AppResult<()> {
     pending.take();
     Ok(())
@@ -493,7 +488,6 @@ pub fn cancel_music_folder_change(pending: tauri::State<'_, PendingMusicFolder>)
 ///
 /// 書式が読めない場合は`VALIDATION`。ライブラリに曲がなければ空。
 #[tauri::command]
-#[specta::specta]
 pub async fn preview_music_folder_template(
     template: String,
     app_handle: AppHandle,

@@ -10,7 +10,6 @@ use tauri::{AppHandle, Manager, State};
 
 /// すべてのトラックを取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_all_tracks(state: State<'_, AppState>) -> AppResult<Vec<Track>> {
     state.with_db(|db| crate::repository::find_all_tracks(db))
 }
@@ -20,7 +19,6 @@ pub async fn get_all_tracks(state: State<'_, AppState>) -> AppResult<Vec<Track>>
 /// 検索語の記号（`'`・`"`・`%`など）は取り除かず、文字として探す（`Don't`のような曲名も探せる）。
 /// 値はプレースホルダーで渡すため、SQLとして解釈されることはない（`repository::search_tracks_by_query`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn search_tracks(query: String, state: State<'_, AppState>) -> AppResult<Vec<Track>> {
     if query.trim().is_empty() {
         return Ok(Vec::new());
@@ -31,28 +29,24 @@ pub async fn search_tracks(query: String, state: State<'_, AppState>) -> AppResu
 
 /// ユニークなアーティスト一覧を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_unique_artists(state: State<'_, AppState>) -> AppResult<Vec<String>> {
     state.with_db(|db| crate::repository::find_unique_artists(db))
 }
 
 /// ユニークなアルバム一覧を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_unique_albums(state: State<'_, AppState>) -> AppResult<Vec<String>> {
     state.with_db(|db| crate::repository::find_unique_albums(db))
 }
 
 /// ユニークなジャンル一覧を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_unique_genres(state: State<'_, AppState>) -> AppResult<Vec<String>> {
     state.with_db(|db| crate::repository::find_unique_genres(db))
 }
 
 /// アルバムの一覧を取得（曲は含めない）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_albums(state: State<'_, AppState>) -> AppResult<Vec<AlbumSummary>> {
     state.with_db(|db| crate::repository::find_album_summaries(db))
 }
@@ -61,7 +55,6 @@ pub async fn get_albums(state: State<'_, AppState>) -> AppResult<Vec<AlbumSummar
 ///
 /// `artist`は、アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_album_tracks(
     album: String,
     artist: Option<String>,
@@ -72,14 +65,12 @@ pub async fn get_album_tracks(
 
 /// アーティストの一覧を取得（アルバムと曲は含めない）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_artists(state: State<'_, AppState>) -> AppResult<Vec<ArtistSummary>> {
     state.with_db(|db| crate::repository::find_artist_summaries(db))
 }
 
 /// アーティストのアルバムと曲を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_artist_albums(
     artist: String,
     state: State<'_, AppState>,
@@ -91,7 +82,6 @@ pub async fn get_artist_albums(
 ///
 /// `artist`は、アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_album_artist_albums(
     artist: Option<String>,
     state: State<'_, AppState>,
@@ -101,14 +91,12 @@ pub async fn get_album_artist_albums(
 
 /// ジャンルの一覧を取得（曲は含めない）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_genres(state: State<'_, AppState>) -> AppResult<Vec<GenreSummary>> {
     state.with_db(|db| crate::repository::find_genre_summaries(db))
 }
 
 /// ジャンルの曲を取得
 #[tauri::command]
-#[specta::specta]
 pub async fn get_genre_tracks(genre: String, state: State<'_, AppState>) -> AppResult<Vec<Track>> {
     state.with_db(|db| crate::repository::find_genre_tracks(db, &genre))
 }
@@ -118,7 +106,6 @@ pub async fn get_genre_tracks(genre: String, state: State<'_, AppState>) -> AppR
 /// ファイルは削除せず、データベースからのみ削除する。削除した曲の場所は記録し、再スキャン・フォルダの
 /// 取り込みで読み込み直さない（`get_removed_tracks`の一覧から、`restore_removed_tracks`で戻せる。ADR-141）。
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_tracks_command(
     track_ids: Vec<String>,
     state: State<'_, AppState>,
@@ -141,7 +128,6 @@ pub async fn delete_tracks_command(
 ///
 /// 画面は、削除の確認の文言を合わせる。
 #[tauri::command]
-#[specta::specta]
 pub async fn can_move_to_trash() -> AppResult<bool> {
     Ok(crate::trash::is_available())
 }
@@ -150,7 +136,6 @@ pub async fn can_move_to_trash() -> AppResult<bool> {
 ///
 /// ファイルは、macOSではゴミ箱へ移し、ほかのOSでは完全に削除する（`can_move_to_trash`）。
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_tracks_with_files_command(
     track_ids: Vec<String>,
     app: AppHandle,

@@ -9,7 +9,7 @@ import {
   MAX_NORMALIZATION_PREAMP_DB,
   MIN_CROSSFADE_SECONDS
 } from '#lib/bindings.js';
-import type { GlobalShortcutAction } from '#lib/types/models.js';
+import type { GlobalShortcutAction, Settings } from '#lib/types/models.js';
 import { shortcutKeyNames } from '#lib/utils/globalShortcut.js';
 import { parseOrganizeTemplate } from '../fileOrganize';
 import { fail } from './shared.js';
@@ -54,7 +54,13 @@ export function settingsHandlers(
       s.miniPlayerWindow = { enabled, alwaysOnTop: enabled && alwaysOnTop };
       return null;
     },
-    saveSettings: (next) => {
+    saveSettings: (received) => {
+      // 省かれた項目は、Rustと同じく、値なしにする
+      const next: Settings = {
+        ...received,
+        outputDeviceId: received.outputDeviceId ?? null,
+        autoDjPlaylistId: received.autoDjPlaylistId ?? null
+      };
       // ホットキーの割り当て（Rustの`global_shortcuts::validate_keys`）
       const shortcuts = next.globalShortcutKeys.map((key) => key.shortcut);
       const actions = next.globalShortcutKeys.map((key) => key.action);

@@ -95,7 +95,8 @@ export function playbackHandlers(
           fail('NOT_FOUND', '指定されたトラックが見つかりません');
         }
       }
-      s.nowPlaying = update;
+      // 省かれた項目は、Rustと同じく、値なしにする
+      s.nowPlaying = update ? { ...update, duration: update.duration ?? null } : null;
       return null;
     }
   };

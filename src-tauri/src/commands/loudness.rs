@@ -29,7 +29,6 @@ pub struct LoudnessScanStatus {
 
 /// 音量の解析の状態を取得する（設定の画面を開いた時と、解析が終わった時に読む）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_loudness_scan_status(
     state: State<'_, AppState>,
     scan: State<'_, LoudnessScanState>,
@@ -55,7 +54,6 @@ pub async fn get_loudness_scan_status(
 /// 同時に実行できる解析は1つで、実行中は`BUSY`。解析できなかった・書き込めなかった曲は、
 /// 結果の`errors`へ理由を入れて残りを続ける。
 #[tauri::command]
-#[specta::specta]
 pub async fn start_loudness_scan(
     track_ids: Option<Vec<String>>,
     app: AppHandle,
@@ -121,7 +119,6 @@ pub async fn start_loudness_scan(
 ///
 /// 解析の途中のアルバムには何も書かずに終わる。次に解析すると、残りの曲から続く。
 #[tauri::command]
-#[specta::specta]
 pub async fn cancel_loudness_scan(scan: State<'_, LoudnessScanState>) -> AppResult<()> {
     scan.request_cancel();
     Ok(())

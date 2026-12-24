@@ -23,7 +23,6 @@ use tauri_plugin_dialog::DialogExt;
 /// XMLでお気に入りの曲は、お気に入りにする。`include_playlists`がtrueなら、プレイリストも作る
 /// （同じ名前があれば、番号を付けた名前にする）。ファイルを選ばなかった場合はnullを返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn import_library_xml(
     include_playlists: bool,
     window: WebviewWindow,

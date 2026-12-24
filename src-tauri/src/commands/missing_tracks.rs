@@ -67,7 +67,6 @@ pub struct MissingTrackSearchResult {
 /// ダイアログは、曲の元の場所に近い、今あるフォルダから開く。結び付けた曲を返す（選ばずに閉じた
 /// 場合はNone）。見つかっている曲・選んだファイルがほかの曲として登録済みの場合は`VALIDATION`。
 #[tauri::command]
-#[specta::specta]
 pub async fn locate_track_file(track_id: String, app: AppHandle) -> AppResult<Option<Track>> {
     validate_track_id(&track_id)?;
     run_blocking(move || {
@@ -116,7 +115,6 @@ pub async fn locate_track_file(track_id: String, app: AppHandle) -> AppResult<Op
 ///
 /// フォルダを選ばずに閉じた場合はNone。
 #[tauri::command]
-#[specta::specta]
 pub async fn find_missing_tracks_in_folder(
     app: AppHandle,
 ) -> AppResult<Option<MissingTrackSearchResult>> {

@@ -91,7 +91,8 @@ function lastPlayToken(): number {
 
 /** 直近の`playbackSetNext`に渡した、トラックIDと番号 */
 function lastNext(): [string | null, number] {
-  return vi.mocked(commands.playbackSetNext).mock.lastCall!;
+  const [trackId, token] = vi.mocked(commands.playbackSetNext).mock.lastCall!;
+  return [trackId, token];
 }
 
 let controller: PlaybackController;

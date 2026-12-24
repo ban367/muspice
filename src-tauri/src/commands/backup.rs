@@ -117,7 +117,6 @@ fn current_settings_json(app: &AppHandle) -> AppResult<String> {
 /// 拡張子がなければ`.muspicebackup`を付ける。曲のファイルは含まない。
 /// @returns 保存した結果（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn export_library_backup(
     window: WebviewWindow,
     app_handle: AppHandle,
@@ -186,7 +185,6 @@ fn with_backup_extension(path: PathBuf) -> PathBuf {
 /// 選べる（設定は含まない）。復元できるファイルなら預かる（`Ready`）。
 /// @returns 選んだ結果（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn plan_library_restore(
     window: WebviewWindow,
     app_handle: AppHandle,
@@ -256,7 +254,6 @@ fn plan_restore(path: &Path) -> RestorePlan {
 /// 再起動を求める（DBは、次の起動で開く前に置き換える）。インポート・再スキャンが終わるのを待ってから行う。
 /// 預かっているファイルがなければ`NOT_FOUND`。
 #[tauri::command]
-#[specta::specta]
 pub async fn restore_library_backup(app_handle: AppHandle) -> AppResult<()> {
     run_blocking(move || {
         let source = app_handle
@@ -312,7 +309,6 @@ fn stage_restore_keeping_current(
 
 /// 預かっている復元するファイルを手放す（預かっていなければ、何もしない）
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_library_restore(pending: tauri::State<'_, PendingRestore>) -> AppResult<()> {
     pending.take();
     Ok(())

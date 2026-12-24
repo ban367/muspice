@@ -62,7 +62,6 @@ fn labels(language: Language, format: LibraryExportFormat) -> (&'static str, &'s
 /// CSVは、曲の一覧（見出しはアプリの言語）。同じ名前のファイルを選んだ場合は置き換える（一時ファイルに
 /// 書いてから置き換える）。
 #[tauri::command]
-#[specta::specta]
 pub async fn export_library(
     format: LibraryExportFormat,
     window: WebviewWindow,

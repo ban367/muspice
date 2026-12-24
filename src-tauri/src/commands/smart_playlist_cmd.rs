@@ -14,14 +14,12 @@ use tauri::State;
 
 /// すべてのオートプレイリストを取得（手動の並び順）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_smart_playlists(state: State<'_, AppState>) -> AppResult<Vec<SmartPlaylist>> {
     state.with_db(|db| crate::smart_playlist::get_all_smart_playlists(db))
 }
 
 /// オートプレイリストを作成
 #[tauri::command]
-#[specta::specta]
 pub async fn create_smart_playlist(
     name: String,
     rules: SmartRules,
@@ -36,7 +34,6 @@ pub async fn create_smart_playlist(
 
 /// オートプレイリストの名前と条件を変更（条件の編集画面の保存）
 #[tauri::command]
-#[specta::specta]
 pub async fn update_smart_playlist(
     smart_playlist_id: String,
     name: String,
@@ -55,7 +52,6 @@ pub async fn update_smart_playlist(
 
 /// オートプレイリストの名前と説明を変更（`description`がnull・空なら、説明を消す）
 #[tauri::command]
-#[specta::specta]
 pub async fn update_smart_playlist_info(
     smart_playlist_id: String,
     name: String,
@@ -81,7 +77,6 @@ pub async fn update_smart_playlist_info(
 
 /// オートプレイリストを、渡した順に並べる（サイドバーの手動の並び順）
 #[tauri::command]
-#[specta::specta]
 pub async fn reorder_smart_playlists(
     smart_playlist_ids: Vec<String>,
     state: State<'_, AppState>,
@@ -95,7 +90,6 @@ pub async fn reorder_smart_playlists(
 
 /// オートプレイリストを削除
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_smart_playlist(
     smart_playlist_id: String,
     state: State<'_, AppState>,
@@ -107,7 +101,6 @@ pub async fn delete_smart_playlist(
 
 /// オートプレイリストの曲を取得（条件に合う曲を、条件の並び順で）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_smart_playlist_tracks(
     smart_playlist_id: String,
     state: State<'_, AppState>,
@@ -122,7 +115,6 @@ pub async fn get_smart_playlist_tracks(
 
 /// 条件に合う曲数を数える（条件の編集画面で、保存する前に出す。上限があれば、それを超えない）
 #[tauri::command]
-#[specta::specta]
 pub async fn count_smart_playlist_tracks(
     rules: SmartRules,
     state: State<'_, AppState>,
@@ -138,7 +130,6 @@ pub async fn count_smart_playlist_tracks(
 /// ランダムな並びは、一覧を取り直しても変わらない（聴いている途中で並びが変わらないようにするため）。
 /// 別の曲・別の順にしたい時に呼ぶ（すべてのオートプレイリストの並びが変わる）。
 #[tauri::command]
-#[specta::specta]
 pub async fn reshuffle_smart_playlists(state: State<'_, AppState>) -> AppResult<()> {
     state.reshuffle_smart_playlists();
     Ok(())
@@ -148,7 +139,6 @@ pub async fn reshuffle_smart_playlists(state: State<'_, AppState>) -> AppResult<
 ///
 /// 作ったプレイリストは、その後の条件・曲の変更に追随しない。
 #[tauri::command]
-#[specta::specta]
 pub async fn save_smart_playlist_as_playlist(
     smart_playlist_id: String,
     name: String,

@@ -28,7 +28,6 @@ pub struct RestoreRemovedResult {
 
 /// ライブラリから削除した曲の一覧（新しく削除した順）
 #[tauri::command]
-#[specta::specta]
 pub async fn get_removed_tracks(state: State<'_, AppState>) -> AppResult<Vec<RemovedTrack>> {
     state.with_db(|db| crate::removed_tracks::find_all(db))
 }
@@ -39,7 +38,6 @@ pub async fn get_removed_tracks(state: State<'_, AppState>) -> AppResult<Vec<Rem
 /// 登録は、削除した時に失われている）。ファイルが見つからない曲は、記録だけを外す。戻した曲があれば
 /// `LibraryChanged`を送る。
 #[tauri::command]
-#[specta::specta]
 pub async fn restore_removed_tracks(
     ids: Vec<String>,
     app: AppHandle,

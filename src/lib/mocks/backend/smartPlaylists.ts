@@ -3,7 +3,12 @@
  *
  * Rustの`commands/smart_playlist_cmd.rs`のコマンドと、その中で使う関数。
  */
-import type { SmartPlaylist, SmartRules, Track } from '#lib/types/models.js';
+import type {
+  SmartPlaylist,
+  SmartRules,
+  SmartRules_Deserialize,
+  Track
+} from '#lib/types/models.js';
 import {
   countSmartPlaylistTracks,
   findSmartPlaylistTracks,
@@ -102,6 +107,21 @@ function validatePlaylistReferences(
 export const smartPlaylistTracks = (s: MockState, smartPlaylist: SmartPlaylist): Track[] =>
   findSmartPlaylistTracks(s.tracks, smartPlaylist.rules, smartContext(s));
 
+/**
+ * 受け取った条件を、持っておく形にする（省かれた項目は、Rustと同じく、値なしにする）
+ *
+ * コマンドの引数は、Rustが読み込む形（`…_Deserialize`。`Option`の項目は省ける）で届く。
+ */
+function receivedRules(rules: SmartRules_Deserialize): SmartRules {
+  return {
+    ...rules,
+    limit: rules.limit ?? null,
+    rules: rules.rules.map((rule) =>
+      rule.kind === 'number' ? { ...rule, valueTo: rule.valueTo ?? null } : rule
+    )
+  };
+}
+
 /** `commands/smart_playlist_cmd.rs`のコマンド */
 export function smartPlaylistsHandlers(
   s: MockState
@@ -123,7 +143,8 @@ export function smartPlaylistsHandlers(
       [...s.smartPlaylists]
         .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
         .map((smartPlaylist) => ({ ...smartPlaylist })),
-    createSmartPlaylist: (name, rules) => {
+    createSmartPlaylist: (name, received) => {
+      const rules = receivedRules(received);
       const trimmed = name.trim();
       validatePlaylistName(trimmed);
       validateSmartRules(rules);
@@ -141,7 +162,8 @@ export function smartPlaylistsHandlers(
       s.smartPlaylists.push(smartPlaylist);
       return { ...smartPlaylist };
     },
-    updateSmartPlaylist: (smartPlaylistId, name, rules) => {
+    updateSmartPlaylist: (smartPlaylistId, name, received) => {
+      const rules = receivedRules(received);
       const smartPlaylist = findSmartPlaylist(s, smartPlaylistId);
       const trimmed = name.trim();
       validatePlaylistName(trimmed);
@@ -194,7 +216,8 @@ export function smartPlaylistsHandlers(
         smartPlaylistTracks(s, smartPlaylist).map((track) => track.id)
       );
     },
-    countSmartPlaylistTracks: (rules) => {
+    countSmartPlaylistTracks: (received) => {
+      const rules = receivedRules(received);
       validateSmartRules(rules);
       return countSmartPlaylistTracks(s.tracks, rules, smartContext(s));
     },

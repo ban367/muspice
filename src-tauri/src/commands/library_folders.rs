@@ -50,7 +50,6 @@ fn validate_exclusion_id(id: &str) -> AppResult<()> {
 /// フォルダの存在確認は、外れたネットワークドライブなどで時間がかかることがあるため、
 /// ブロッキング処理用スレッドで行う。
 #[tauri::command]
-#[specta::specta]
 pub async fn get_library_folders(app_handle: AppHandle) -> AppResult<LibraryFolderList> {
     run_blocking(move || list_folders(app_handle.state::<AppState>().inner())).await
 }
@@ -118,7 +117,6 @@ fn list_folders(state: &AppState) -> AppResult<LibraryFolderList> {
 /// 外したトラック数を返す。音楽フォルダのライブラリフォルダは、削除できない（`VALIDATION`。音楽フォルダを
 /// ない状態にしない。ほかのフォルダに変えるには、設定の音楽フォルダを変える。ADR-139）。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_library_folder(
     folder_id: String,
     remove_tracks: bool,
@@ -247,7 +245,6 @@ pub struct HeldRelocation {
 ///
 /// @returns 付け替え先を選んだ結果（選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn plan_library_folder_relocation(
     folder_id: String,
     window: WebviewWindow,
@@ -302,7 +299,6 @@ pub async fn plan_library_folder_relocation(
 /// 預かっている場所がない（別のフォルダの場所を含む）場合は`NOT_FOUND`、選んだ後にほかのフォルダの登録などで
 /// 付け替えられなくなった場合は`VALIDATION`。
 #[tauri::command]
-#[specta::specta]
 pub async fn relocate_library_folder(
     folder_id: String,
     app_handle: AppHandle,
@@ -350,7 +346,6 @@ pub async fn relocate_library_folder(
 
 /// 預かっている付け替え先を手放す（預かっていなければ、何もしない）
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_library_folder_relocation(
     pending: tauri::State<'_, PendingRelocation>,
 ) -> AppResult<()> {
@@ -494,7 +489,6 @@ fn to_folder_exclusion(
 ///
 /// @returns 足した除外（中にある曲の数を含む。選ばずに閉じた場合はnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn add_library_folder_exclusion(
     folder_id: String,
     window: WebviewWindow,
@@ -542,7 +536,6 @@ pub async fn add_library_folder_exclusion(
 ///
 /// 外したトラック数を返す。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_excluded_tracks(exclusion_id: String, app_handle: AppHandle) -> AppResult<u32> {
     validate_exclusion_id(&exclusion_id)?;
 
@@ -572,7 +565,6 @@ pub async fn remove_excluded_tracks(exclusion_id: String, app_handle: AppHandle)
 ///
 /// @returns 再スキャンの結果（フォルダが見つからない場合は、再スキャンせずにnull）
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_library_folder_exclusion(
     exclusion_id: String,
     app_handle: AppHandle,
@@ -598,7 +590,6 @@ pub async fn remove_library_folder_exclusion(
 ///
 /// 外したトラック数を返す。ファイルには触れない。
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_missing_tracks(app_handle: AppHandle) -> AppResult<u32> {
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
@@ -621,7 +612,6 @@ pub async fn remove_missing_tracks(app_handle: AppHandle) -> AppResult<u32> {
 ///
 /// フォルダが見つからない場合はエラーにする（トラックは見つからない曲にしない）。
 #[tauri::command]
-#[specta::specta]
 pub async fn rescan_library_folder(
     folder_id: String,
     app_handle: AppHandle,
@@ -649,7 +639,6 @@ pub struct RescanCancel(CancelFlag);
 /// 次のファイルの前で止まる（それまでに読み込んだ曲は残る）。結果の`cancelled`がtrueになり、スキャンの
 /// 日時は記録しない（残りは、次の再スキャンで読み込む）。実行中でなければ、何もしない。
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_library_rescan(cancel: tauri::State<'_, RescanCancel>) -> AppResult<()> {
     cancel.0.request();
     Ok(())
@@ -660,7 +649,6 @@ pub fn cancel_library_rescan(cancel: tauri::State<'_, RescanCancel>) -> AppResul
 /// 登録済みの曲だけを確かめる（そのフォルダの新しいファイルは追加しない）。消えたファイルの曲は
 /// 見つからない曲にし、変わったファイルは読み直す。曲のフォルダが見つからない曲は、そのままにする。
 #[tauri::command]
-#[specta::specta]
 pub async fn rescan_outside_tracks(app_handle: AppHandle) -> AppResult<RescanResult> {
     run_blocking(move || {
         let state = app_handle.state::<AppState>();

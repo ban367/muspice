@@ -33,18 +33,19 @@ export function playerHandlers(
       }
       const trackIds = queue?.trackIds ?? s.playbackState.trackIds;
       const volume = cursor.volume;
+      // 省かれた項目は、Rustと同じく、値なしにする
+      const currentIndex = cursor.currentIndex ?? null;
       s.playbackState = {
         volume: volume !== null && Number.isFinite(volume) ? Math.max(0, Math.min(volume, 1)) : 1,
         shuffle: cursor.shuffle,
         aiShuffle: cursor.aiShuffle,
         repeat: cursor.repeat,
         // キューの外を指す位置は「何も再生していない」にする
-        currentIndex:
-          cursor.currentIndex !== null && cursor.currentIndex < trackIds.length
-            ? cursor.currentIndex
-            : null,
+        currentIndex: currentIndex !== null && currentIndex < trackIds.length ? currentIndex : null,
         trackIds,
-        originalTrackIds: queue ? queue.originalTrackIds : s.playbackState.originalTrackIds
+        originalTrackIds: queue
+          ? (queue.originalTrackIds ?? null)
+          : s.playbackState.originalTrackIds
       };
       s.options.storage?.setItem(PLAYBACK_STATE_KEY, JSON.stringify(s.playbackState));
       return null;

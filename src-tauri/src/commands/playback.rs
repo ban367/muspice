@@ -54,7 +54,6 @@ fn play_request(state: &AppState, track_id: &str, token: u32) -> AppResult<PlayR
 ///
 /// `token`は、フロントエンドが再生ごとに振る番号。この曲についての`PlaybackEvent`に付いて返る。
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_play(
     track_id: String,
     token: u32,
@@ -73,7 +72,6 @@ pub async fn playback_play(
 /// 用意しておくと、再生中の曲の終わりから切れ目なく続けて再生し（ギャップレス再生）、
 /// 切り替わった時点で`PlaybackEvent`の`advanced`が届く。
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_set_next(
     track_id: Option<String>,
     token: u32,
@@ -90,21 +88,18 @@ pub async fn playback_set_next(
 
 /// 再生を一時停止する
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_pause(engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     engine.pause()
 }
 
 /// 一時停止した再生を再開する
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_resume(engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     engine.resume()
 }
 
 /// 再生中の曲の、指定した位置（秒）へ移動する
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_seek(position: f64, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     if !position.is_finite() || position < 0.0 {
         return Err(AppError::Validation(
@@ -116,7 +111,6 @@ pub async fn playback_seek(position: f64, engine: State<'_, PlaybackEngine>) -> 
 
 /// 音量（0.0〜1.0）を設定する
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_set_volume(volume: f32, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     if !volume.is_finite() {
         return Err(AppError::Validation("音量が正しくありません".to_string()));
@@ -129,7 +123,6 @@ pub async fn playback_set_volume(volume: f32, engine: State<'_, PlaybackEngine>)
 /// 再生位置・曲の長さ・シークは、速度を変えても元の曲の時間のまま。速度は保存しない
 /// （起動のたびに1倍。ADR-049）。
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_set_speed(speed: f32, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     if !speed.is_finite() || !(MIN_SPEED..=MAX_SPEED).contains(&speed) {
         return Err(AppError::Validation(format!(
@@ -142,7 +135,6 @@ pub async fn playback_set_speed(speed: f32, engine: State<'_, PlaybackEngine>) -
 
 /// 再生を止める（再生中の曲・続けて再生する曲を手放す）
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_stop(engine: State<'_, PlaybackEngine>) -> AppResult<()> {
     engine.stop()
 }
@@ -151,7 +143,6 @@ pub async fn playback_stop(engine: State<'_, PlaybackEngine>) -> AppResult<()> {
 ///
 /// シャッフルモードはフロントエンドが持っており、起動時と切り替えのたびに送る。
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_set_shuffle(
     shuffle: bool,
     engine: State<'_, PlaybackEngine>,
@@ -165,7 +156,6 @@ pub async fn playback_set_shuffle(
 /// `preamp`は、全体の音量（dB。範囲外の値は-12〜12に収める）。
 /// 設定はフロントエンドが保存しており（`equalizer.svelte.ts`）、起動時と変更のたびに送る。
 #[tauri::command]
-#[specta::specta]
 pub async fn playback_set_equalizer(
     enabled: bool,
     gains: Vec<f32>,
@@ -184,7 +174,6 @@ pub async fn playback_set_equalizer(
 
 /// 出力デバイスの一覧を取得する
 #[tauri::command]
-#[specta::specta]
 pub async fn get_output_devices() -> AppResult<Vec<OutputDevice>> {
     run_blocking(crate::playback::list_output_devices).await
 }
@@ -195,7 +184,6 @@ pub async fn get_output_devices() -> AppResult<Vec<OutputDevice>> {
 /// このアプリへ届くようになる。対応していないOSでは何もしない。
 /// フロントエンドは、前の呼び出しの結果を待ってから次を呼ぶ（順番が入れ替わらないようにする）。
 #[tauri::command]
-#[specta::specta]
 pub async fn set_now_playing(update: Option<NowPlayingUpdate>, app: AppHandle) -> AppResult<()> {
     // 曲の情報をDBから読み、曲が変わったときはアルバムアートをファイルから読む
     run_blocking(move || {
