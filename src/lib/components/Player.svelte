@@ -382,8 +382,7 @@
       <div class="controls-row">
         <div class="controls-side justify-end">
           <button
-            class="control-button"
-            class:active={player.isAiShuffleEnabled}
+            class={['control-button', { active: player.isAiShuffleEnabled }]}
             onclick={toggleAiShuffle}
             title={m.player.aiShuffleTitle}
             aria-label={m.player.aiShuffle}
@@ -393,8 +392,7 @@
           </button>
 
           <button
-            class="control-button"
-            class:active={player.isShuffleEnabled}
+            class={['control-button', { active: player.isShuffleEnabled }]}
             onclick={toggleShuffle}
             title={m.player.shuffleTitle}
             aria-label={m.player.shuffle}
@@ -458,8 +456,7 @@
           </button>
 
           <button
-            class="control-button"
-            class:active={player.repeatMode !== 'off'}
+            class={['control-button', { active: player.repeatMode !== 'off' }]}
             onclick={toggleRepeat}
             title={m.player.repeatTitle(m.player.repeatModes[player.repeatMode])}
             aria-label={m.player.repeat(m.player.repeatModes[player.repeatMode])}

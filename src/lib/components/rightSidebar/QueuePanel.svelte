@@ -244,15 +244,19 @@
         onkeydown={handleQueueKeydown}
       >
         {#snippet row({ entryId, track, autoAddedAfter }, index)}
-          {@const isPlaying = entryId === playingEntryId}
+          {const isPlaying = $derived(entryId === playingEntryId)}
           <!-- 行のドラッグで、キューの中の順を入れ替えられる -->
           <!-- キー操作は一覧（listbox）で受けるため、行はフォーカスを受けない -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
           <div
-            class="queue-track"
-            class:active={activeEntryId === entryId}
-            class:playing={isPlaying}
-            class:dragging={draggedEntryId === entryId}
+            class={[
+              'queue-track',
+              {
+                active: activeEntryId === entryId,
+                playing: isPlaying,
+                dragging: draggedEntryId === entryId
+              }
+            ]}
             data-drop={dropWhere(entryId, index)}
             draggable="true"
             ondragstart={(e) => handleQueueDragStart(e, entryId)}

@@ -133,7 +133,7 @@
 <Modal {open} {onClose} title={messages.title(device.name)} dismissible={!isSyncing}>
   {#if result}
     <!-- 結果 -->
-    <h4 class="result-title" class:cancelled={result.cancelled}>
+    <h4 class={['result-title', { cancelled: result.cancelled }]}>
       {result.cancelled ? messages.cancelled : messages.completed}
     </h4>
     {#if result.cancelled}

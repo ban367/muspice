@@ -140,13 +140,13 @@
     {:else}
       <div class="device-header">
         <div class="device-info">
-          <div class="device-icon" class:connected={device.connected}>
+          <div class={['device-icon', { connected: device.connected }]}>
             <Icon name="device" class="w-10 h-10" strokeWidth={1.5} />
           </div>
           <div class="device-details">
             <h1 class="device-name">{device.name}</h1>
             <p class="device-meta">
-              <span class="connection" class:connected={device.connected}>
+              <span class={['connection', { connected: device.connected }]}>
                 {device.connected ? m.devices.connected : m.devices.disconnected}
               </span>
               {#if device.freeBytes !== null && device.totalBytes !== null}

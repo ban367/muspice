@@ -339,8 +339,7 @@
   <li>
     <a
       href={resolve(`playlists/${playlist.id}`)}
-      class="nav-item-base relative"
-      class:active={currentPath === `/playlists/${playlist.id}`}
+      class={['nav-item-base relative', { active: currentPath === `/playlists/${playlist.id}` }]}
       data-drop={dropWhere(playlist.id)}
       draggable="true"
       ondragstart={(e) => startDrag(e, PLAYLIST_DRAG_TYPE, playlist.id)}
@@ -394,8 +393,7 @@
 
   <!-- 一覧の空いているところへ落とすと、フォルダの外へ出る -->
   <ul
-    class="playlist-list"
-    class:drop-root={isOverRoot}
+    class={['playlist-list', { 'drop-root': isOverRoot }]}
     ondragover={handleRootDragOver}
     ondragleave={() => (isOverRoot = false)}
     ondrop={handleRootDrop}
@@ -406,7 +404,7 @@
       <li class="nav-message text-error-light">{m.common.errorOccurred}</li>
     {:else}
       {#each tree.folders as node (node.folder.id)}
-        {@const isCollapsed = playlistSidebar.isCollapsed(node.folder.id)}
+        {const isCollapsed = $derived(playlistSidebar.isCollapsed(node.folder.id))}
         <li>
           <button
             type="button"
@@ -479,7 +477,7 @@
 
 <!-- フォルダのメニュー -->
 {#if folderMenu}
-  {@const folder = folderMenu.folder}
+  {const folder = $derived(folderMenu.folder)}
   <BaseContextMenu x={folderMenu.x} y={folderMenu.y} onClose={() => (folderMenu = null)}>
     <div class="menu-title">{folder.name}</div>
     <MenuSeparator />

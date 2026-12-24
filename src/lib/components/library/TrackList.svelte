@@ -482,9 +482,13 @@
               {#each columns as column (column)}
                 <!-- 見出しは、ドラッグで列を入れ替えられる -->
                 <div
-                  class="header-cell align-{TRACK_COLUMNS[column].align}"
-                  class:dragging={draggingColumn === column}
-                  class:drop-target={dropTargetColumn === column && draggingColumn !== column}
+                  class={[
+                    `header-cell align-${TRACK_COLUMNS[column].align}`,
+                    {
+                      dragging: draggingColumn === column,
+                      'drop-target': dropTargetColumn === column && draggingColumn !== column
+                    }
+                  ]}
                   draggable="true"
                   ondragstart={(e) => handleColumnDragStart(e, column)}
                   ondragover={(e) => handleColumnDragOver(e, column)}
@@ -526,15 +530,19 @@
             <!-- キー操作は一覧（listbox）で受けるため、行はフォーカスを受けない -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
             <div
-              class="track-row"
-              class:selected={selection.has(track.id)}
-              class:missing={track.isMissing}
-              class:group-start={isGroupStart(track, index)}
+              class={[
+                'track-row',
+                {
+                  selected: selection.has(track.id),
+                  missing: track.isMissing,
+                  'group-start': isGroupStart(track, index),
+                  playing: player.currentTrack?.id === track.id,
+                  dragging: isDragging && selection.has(track.id),
+                  'drop-target': dropTargetId === track.id,
+                  'drop-after': dropTargetId === track.id && dropAfter
+                }
+              ]}
               title={track.isMissing ? m.common.fileMissing : undefined}
-              class:playing={player.currentTrack?.id === track.id}
-              class:dragging={isDragging && selection.has(track.id)}
-              class:drop-target={dropTargetId === track.id}
-              class:drop-after={dropTargetId === track.id && dropAfter}
               style="grid-template-columns: {gridTemplateColumns};"
               draggable="true"
               ondragstart={(e) => handleDragStart(e, track)}
@@ -618,11 +626,15 @@
             <!-- キー操作は一覧（listbox）で受けるため、カードはフォーカスを受けない -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
             <div
-              class="track-card"
-              class:selected={selection.has(track.id)}
-              class:missing={track.isMissing}
+              class={[
+                'track-card',
+                {
+                  selected: selection.has(track.id),
+                  missing: track.isMissing,
+                  playing: player.currentTrack?.id === track.id
+                }
+              ]}
               title={track.isMissing ? m.common.fileMissing : undefined}
-              class:playing={player.currentTrack?.id === track.id}
               style="width: {ui.gridCardWidth}px;"
               draggable="true"
               ondragstart={(e) => handleDragStart(e, track)}

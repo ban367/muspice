@@ -83,8 +83,7 @@
     <!-- キー操作は一覧（tree）で受ける。行のEnter・Spaceも`treeKeyAction`が扱う -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
-      class="tree-row"
-      class:selected={item.node.key === selectedKey}
+      class={['tree-row', { selected: item.node.key === selectedKey }]}
       style="height: {ROW_HEIGHT}px; padding-left: {8 + item.depth * INDENT}px;"
       role="treeitem"
       tabindex={item.node.key === focusKey ? 0 : -1}
@@ -97,8 +96,7 @@
     >
       <!-- 開閉はキーボードでは→←で行うため、三角はポインタだけで押す（フォーカスを受けない） -->
       <span
-        class="toggle"
-        class:invisible={!item.hasChildren}
+        class={['toggle', { invisible: !item.hasChildren }]}
         onclick={(event) => {
           // 行のクリック（選ぶ）にしない
           event.stopPropagation();

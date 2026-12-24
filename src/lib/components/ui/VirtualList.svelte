@@ -192,8 +192,7 @@
          そろえようとして、その分だけスクロールしてしまう -->
     <div
       {...listAttributes}
-      class="virtual-items {listClass}"
-      class:is-grid={isGrid}
+      class={[`virtual-items ${listClass}`, { 'is-grid': isGrid }]}
       style="transform: translateY({range.offsetTop}px); gap: {gap}px; scroll-margin: {headerHeight +
         paddingTop}px 0 {paddingBottom}px; {isGrid
         ? `grid-template-columns: repeat(${columns}, minmax(0, 1fr));`

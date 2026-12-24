@@ -200,9 +200,10 @@
                 <li>
                   <button
                     type="button"
-                    class="lyrics-line"
-                    class:current={index === currentLine}
-                    class:past={index < currentLine}
+                    class={[
+                      'lyrics-line',
+                      { current: index === currentLine, past: index < currentLine }
+                    ]}
                     data-line={index}
                     aria-current={index === currentLine ? 'true' : undefined}
                     onclick={() => line.time !== null && seekPlayback(line.time)}

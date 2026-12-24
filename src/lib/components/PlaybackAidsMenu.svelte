@@ -86,8 +86,7 @@
       <button
         {...props}
         type="button"
-        class="aids-button"
-        class:active={isActive}
+        class={['aids-button', { active: isActive }]}
         title={m.playbackAids.title}
         aria-label={m.playbackAids.title}
       >
@@ -107,8 +106,7 @@
         {#each PLAYBACK_SPEED_PRESETS as speed (speed)}
           <button
             type="button"
-            class="option-button"
-            class:selected={playbackAids.speed === speed}
+            class={['option-button', { selected: playbackAids.speed === speed }]}
             aria-pressed={playbackAids.speed === speed}
             onclick={() => playbackAids.setSpeed(speed)}
           >
@@ -163,8 +161,7 @@
         {#each SLEEP_TIMER_MINUTES as minutes (minutes)}
           <button
             type="button"
-            class="option-button"
-            class:selected={playbackAids.sleepTimer?.minutes === minutes}
+            class={['option-button', { selected: playbackAids.sleepTimer?.minutes === minutes }]}
             aria-pressed={playbackAids.sleepTimer?.minutes === minutes}
             onclick={() => playbackAids.startSleepTimer(minutes, waitForTrackEnd)}
           >

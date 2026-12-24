@@ -167,7 +167,7 @@
   <div class="music-folder-row">
     <div class="music-folder-info">
       {#if folder}
-        <p class="folder-path" class:replaced={choice !== null} title={folder.path}>
+        <p class={['folder-path', { replaced: choice !== null }]} title={folder.path}>
           {folder.path}
         </p>
         {#if !folder.exists}

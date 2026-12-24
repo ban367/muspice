@@ -62,8 +62,7 @@
       <div class="window-buttons">
         <button
           type="button"
-          class="icon-button"
-          class:active={miniPlayer.alwaysOnTop}
+          class={['icon-button', { active: miniPlayer.alwaysOnTop }]}
           onclick={() => miniPlayer.setAlwaysOnTop(!miniPlayer.alwaysOnTop)}
           title={m.miniPlayer.alwaysOnTop}
           aria-label={m.miniPlayer.alwaysOnTop}

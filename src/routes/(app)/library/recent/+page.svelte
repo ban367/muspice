@@ -175,8 +175,7 @@
             {#snippet row(item)}
               <!-- svelte-ignore a11y_interactive_supports_focus -->
               <div
-                class="grid-item"
-                class:active={item.key === activeKey}
+                class={['grid-item', { active: item.key === activeKey }]}
                 role="option"
                 aria-selected={item.key === activeKey}
                 draggable="true"
