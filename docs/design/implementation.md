@@ -617,7 +617,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 4. Backend Check (macOS, Xcode 27)（`xcode-27`のイメージ。macOS 27・Xcode 27のプレビュー。clippy, test, Swiftのコードが組み込まれたか, 曲の解析のテスト, `bindings.ts`が最新か）: 曲の解析のSwiftのコード（`swift/music_analysis.swift`）と、それを呼ぶRustのコード（`music_understanding`の印のある側）を確かめる。Xcodeは手元と同じ27.2を`DEVELOPER_DIR`で選ぶ（イメージの既定は27.1で、macOSのSDKは27.0）。build.rsは組み込めない時も警告だけを出してビルドを続けるため、テストの実行ファイルにSwiftの関数（`_muspice_music_analysis_analyze`など）があることを`nm`で確かめる（ないと失敗にする）。ランナーのmacOSは27のため、普段は動かさない実際の解析のテスト（`cargo test music_analysis -- --ignored`）も流す。イメージがプレビューのため、必須のチェックにはしない（ADR-106）。27.2がイメージから外れたら、`DEVELOPER_DIR`を直す
 5. Build Test（PRとmainへのpush。ubuntuでTauri build）
 
-ジョブ名（`name:`）は、mainのルールセット「Main Branch Protection」の必須チェックに登録する（`Frontend Check`・`Backend Check`・`Backend Check (macOS)`・`Build Test (ubuntu-latest)`。`Backend Check (macOS, Xcode 27)`は登録しない）。名前を変える時は、ルールセットも合わせて直す（直さないと、すべてのPRがマージできなくなる）。ルールセットの規則は、削除・force pushの禁止と必須チェックだけ（Copilot code reviewの規則は、2026-02-28を最後に動いていなかったため、2026-11-21に外した。レビューはCodexが行う）。
+ジョブ名（`name:`）は、mainのルールセット「Main Branch Protection」の必須チェックに登録する（`Frontend Check`・`Backend Check`・`Backend Check (macOS)`・`Build Test (ubuntu-latest)`。`Backend Check (macOS, Xcode 27)`は登録しない）。名前を変える時は、ルールセットも合わせて直す（直さないと、すべてのPRがマージできなくなる）。ルールセットの規則は、削除・force pushの禁止と必須チェックだけ（Copilot code reviewの規則は、2026-02-28を最後に動いていなかったため、2026-11-21に外した。Copilot向けの指示のファイル`.github/instructions/general.instructions.md`も、2026-12-24に消した。レビューはCodexが行い、規約は`AGENTS.md`に書く）。
 
 走らせる時と、キャッシュ・時間の制限（ADR-125）:
 
