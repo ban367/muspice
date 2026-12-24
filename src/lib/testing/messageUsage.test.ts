@@ -43,6 +43,17 @@ describe('findUnusedMessageKeys', () => {
     ).toEqual(['devices.syncDialog.title']);
   });
 
+  it('別名からキーを式で選ぶ所・別名を関数へ渡す所は、グループの下のキーをすべて使っているとみなす', () => {
+    const keys = ['fields.title', 'fields.artist', 'common.cancel'];
+
+    expect(
+      findUnusedMessageKeys(keys, ['const fields = m.fields;\nreturn fields[field];'])
+    ).toEqual(['common.cancel']);
+    expect(
+      findUnusedMessageKeys(keys, ['const fields = $derived(m.fields);\nlabelOf(fields, id)'])
+    ).toEqual(['common.cancel']);
+  });
+
   it('キーそのものを変数で受けた所は、使っている', () => {
     const unused = findUnusedMessageKeys(KEYS, ['const label = m.common.cancel;']);
 
