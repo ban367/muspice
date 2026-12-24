@@ -16,6 +16,7 @@ mod diagnostics;
 mod dropped_files;
 mod error;
 mod events;
+mod fd_limit;
 mod file_organize;
 mod global_shortcuts;
 mod held;
@@ -458,6 +459,15 @@ pub fn run() {
             builder.mount_events(app);
 
             log::info!("Application started");
+
+            // フォルダの監視が、監視できるフォルダの数を上限から決めるため、監視を始める前に引き上げる
+            match fd_limit::raise() {
+                Ok(Some((from, to))) => {
+                    log::info!("Raised the open file limit from {} to {}", from, to)
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("Failed to raise the open file limit: {}", e),
+            }
 
             // アプリケーションデータディレクトリを用意する（なければ作る）。用意できない・DBを
             // 開けない時は、落とさずに、理由をダイアログで知らせて終了する（ADR-088）

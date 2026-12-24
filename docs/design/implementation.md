@@ -15,7 +15,7 @@
 | バックエンド           | Rust                                                                            | `rust-toolchain.toml`の版（edition 2024）                      | コアロジック/DBアクセス。版は`rust-toolchain.toml`で固定する（「ツールチェーンの版」）                                                                                                                                       |
 | DB                     | SQLite + FTS5                                                                   | rusqlite 0.44（bundled）                                       | 全文検索・ローカル保存                                                                                                                                                                                                       |
 | メタデータ             | lofty                                                                           | 0.25                                                           | タグ読み書き/アルバムアート抽出                                                                                                                                                                                              |
-| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.7（notify 8）                                                | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
+| フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.8（notify 9）                                                | ライブラリフォルダの変更の自動反映                                                                                                                                                                                           |
 | ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                                          | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                           |
 | 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.8.x                                              | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                  |
 | デバイスへの転送       | fs4 / unicode-normalization / libc                                              | 1.1 / 0.1 / 0.2                                                | 転送先の空き容量の取得 / ファイル名のNFC正規化 / 管理ファイルをリンクをたどらず・待たずに開くフラグの値                                                                                                                      |
@@ -113,6 +113,7 @@ src-tauri/src/
 ├── dropped_files.rs       # ウィンドウへドロップされたファイルのパスの受け取り（OSのドラッグ用のペーストボードから読む。macOS。ADR-050）
 ├── error.rs
 ├── events.rs
+├── fd_limit.rs            # 開けるファイルの数の上限の引き上げ（フォルダの監視が、監視できる数を上限から決めるため。ADR-171）
 ├── file_organize.rs       # ファイルの整理（書式の解釈・計画・上書きしない移動とコピー・フォルダの片付け。ADR-052・音楽フォルダへ集める。ADR-070）
 ├── removed_tracks.rs      # ライブラリから削除した曲の記録（SQL。再スキャン・フォルダの取り込みで読み込み直さない。ADR-141）
 ├── repository.rs
