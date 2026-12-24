@@ -584,7 +584,11 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 - 起動: `npm run dev:mock`（Viteの`mock`モード・ポート1430）。Claude Codeでは`.claude/launch.json`の`web-mock`でプレビューを起動する
 - 仕組み: `src/hooks.client.ts`が`mock`モードのときだけ`#lib/mocks/tauri`を読み込み、`@tauri-apps/api/mocks`で`window.__TAURI_INTERNALS__`を差し替える。`tauri dev`・本番ビルドではバンドルに含まれない
 - `src/lib/mocks/`の構成:
-  - `backend.ts`: `commands`の全コマンドをメモリ上で再現するバックエンド。ハンドラ表の型を`bindings.ts`から導出しているため、Rust側でコマンドを追加・変更したら型エラーに従ってここも更新する。送るイベントも、名前（`events`のキー。`importProgress`など）と内容の型を`bindings.ts`の`events`から導出しているため、Rust側でイベントの名前・項目を変えると型エラーになる（IPCで送る名前は`MOCK_EVENT_NAMES`。`bindings.ts`と同じかはテストで確かめる）。進み具合のイベント（インポート・再スキャン・場所の付け替え・変換・音量の解析・ファイルの整理・デバイスの同期）は、待ち時間を挟んで送るため、進捗の表示を確かめられる
+  - `backend.ts`: `commands`の全コマンドをメモリ上で再現するバックエンドの入口（状態を作り、領域ごとのコマンドを1つの表にまとめる。テストや開発者ツールから状態を切り替える関数も、ここに置く）。ハンドラ表の型を`bindings.ts`から導出しているため、Rust側でコマンドを追加・変更したら型エラーに従ってここも更新する。送るイベントも、名前（`events`のキー。`importProgress`など）と内容の型を`bindings.ts`の`events`から導出しているため、Rust側でイベントの名前・項目を変えると型エラーになる（IPCで送る名前は`MOCK_EVENT_NAMES`。`bindings.ts`と同じかはテストで確かめる）。進み具合のイベント（インポート・再スキャン・場所の付け替え・変換・音量の解析・ファイルの整理・デバイスの同期）は、待ち時間を挟んで送るため、進捗の表示を確かめられる
+  - `backend/`: バックエンドの中身（ADR-169）
+    - コマンドは、Rustの`commands/`のモジュールと同じ分け方で置く（`commands/tracks.rs`のコマンドは`backend/tracks.ts`の`tracksHandlers`。名前を言い換えているのは3つ: `metadata_cmd` → `metadata`・`playlist_cmd` → `playlists`・`smart_playlist_cmd` → `smartPlaylists`）。Rust側でコマンドを足したら、同じ名前のファイルに足す（置き場所が食い違うと、テストが落ちる）。モジュールを足したら、ファイルを足して、`backend.ts`の表に加える
+    - 状態は、`state.ts`の`MockState`（1つのオブジェクト）に持つ。コマンドと、その中で使う関数は、最初の引数`s`で受け取る（モジュールの変数に状態を持たない。テストごとに`createMockBackend`で作り直すため）
+    - 複数の領域で使う関数は、持ち主の領域のファイルから`export`する（曲を探す`findTrack`は`tracks.ts`、プレイリストの曲は`playlists.ts`）。状態に触れない共通の関数（エラー・IDの確認・並べ替え・パス）は`shared.ts`、コマンドの表・イベント・作る時の設定の型は`types.ts`
   - `fixtures.ts`: 初期データ。状態はメモリ上のみで、リロードすると初期状態に戻る
   - `media.ts`: アルバムアート（SVGのdata URL）の生成。`albumart`プロトコルの代わりに`convertFileSrc(id, 'albumart')`がdata URLを返す
   - `smartPlaylist.ts`: オートプレイリストの条件に合う曲を、Rust側と同じ規則で求める
