@@ -258,7 +258,12 @@ export const ja = {
         : `${count}曲を削除し、ファイルをゴミ箱へ移しました`,
     tracksPartiallyDeleted: (deleted: number, failed: number) =>
       `${deleted}曲を削除しました（${failed}曲は削除に失敗）`,
-    allTracksDeleteFailed: 'すべての曲の削除に失敗しました'
+    allTracksDeleteFailed: 'すべての曲の削除に失敗しました',
+    /** 選んだ曲に、まとめて評価を付けた（評価を外した時も） */
+    tracksRated: (count: number) => `${count}曲の評価を変更しました`,
+    tracksPartiallyRated: (rated: number, failed: number) =>
+      `${rated}曲の評価を変更しました（${failed}曲は変更に失敗）`,
+    allTracksRatingFailed: '評価の変更に失敗しました'
   },
 
   validation: {
@@ -942,6 +947,10 @@ export const ja = {
       'CUEシートの曲は、ファイルの場所を指定できません。「見つからない曲」の「フォルダから探す...」で結び付け直してください',
     goToAlbum: 'アルバムへ移動',
     goToArtist: 'アーティストへ移動',
+    /** 「評価」のサブメニューの、評価を外す項目 */
+    noRating: 'なし',
+    /** 評価を付けられなかった曲がある結果の画面 */
+    ratingResultTitle: '評価の結果',
     deleteEllipsis: '削除...',
     addToPlaylist: 'プレイリストに追加',
     noPlaylists: 'プレイリストがありません',
@@ -969,7 +978,7 @@ export const ja = {
     restoreErrors: (count: number) => `${count}曲はファイルを読み込めませんでした。`
   },
 
-  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除） */
+  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除・評価） */
   operationFailures: {
     listLabel: (count: number) => `できなかった曲と理由（${count}件）`
   },

@@ -314,7 +314,11 @@ export const en: Messages = {
         : `Deleted ${count} tracks and moved their files to the Trash`,
     tracksPartiallyDeleted: (deleted, failed) =>
       `Deleted ${plural(deleted, 'track', 'tracks')} (${failed} could not be deleted)`,
-    allTracksDeleteFailed: 'Failed to delete all of the tracks'
+    allTracksDeleteFailed: 'Failed to delete all of the tracks',
+    tracksRated: (count) => `Changed the rating of ${plural(count, 'track', 'tracks')}`,
+    tracksPartiallyRated: (rated, failed) =>
+      `Changed the rating of ${plural(rated, 'track', 'tracks')} (${failed} could not be changed)`,
+    allTracksRatingFailed: 'Failed to change the rating'
   },
 
   validation: {
@@ -947,6 +951,8 @@ export const en: Messages = {
       'A file location can\'t be set for a cue sheet track. Relink it with "Search in Folder..." on the Missing Songs page.',
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
+    noRating: 'None',
+    ratingResultTitle: 'Rating Result',
     deleteEllipsis: 'Delete...',
     addToPlaylist: 'Add to Playlist',
     noPlaylists: 'No playlists',
