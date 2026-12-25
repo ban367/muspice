@@ -1153,6 +1153,9 @@ fn test_find_album_summaries() {
     set_track_position(&conn, "t1", Some(1), Some(2), Some(100));
     set_track_position(&conn, "t2", Some(1), Some(1), Some(50));
     set_track_position(&conn, "t3", None, None, None);
+    set_year_and_added_at(&conn, "t1", Some(2019), "2026-10-02T00:00:00+00:00");
+    set_year_and_added_at(&conn, "t2", Some(2019), "2026-10-01T00:00:00+00:00");
+    set_year_and_added_at(&conn, "t3", None, "2026-10-03T00:00:00+00:00");
     // アルバムのない曲は一覧に含めない
     conn.execute(
             "INSERT INTO tracks (id, file_path, file_name, format, file_size) VALUES ('t4', '/test/t4.mp3', 't4.mp3', 'mp3', 1)",
@@ -1171,6 +1174,8 @@ fn test_find_album_summaries() {
                 sort_name: None,
                 artist: Some("アーティストY".to_string()),
                 artist_sort_name: None,
+                year: None,
+                added_at: "2026-10-03T00:00:00+00:00".to_string(),
                 track_count: 1,
                 total_duration: 0,
                 representative_track_id: "t3".to_string(),
@@ -1181,12 +1186,57 @@ fn test_find_album_summaries() {
                 sort_name: None,
                 artist: Some("アーティストY".to_string()),
                 artist_sort_name: None,
+                year: Some(2019),
+                // 追加した日時は、アルバムの曲のうち最も新しいもの
+                added_at: "2026-10-02T00:00:00+00:00".to_string(),
                 track_count: 2,
                 total_duration: 150,
                 representative_track_id: "t2".to_string(),
             },
         ]
     );
+}
+
+/// アルバムの並び順のテスト用に、年と追加した日時を設定する
+fn set_year_and_added_at(conn: &Connection, id: &str, year: Option<i32>, created_at: &str) {
+    conn.execute(
+        "UPDATE tracks SET year = ?2, created_at = ?3 WHERE id = ?1",
+        rusqlite::params![id, year, created_at],
+    )
+    .unwrap();
+}
+
+/// アルバムの年は、曲の年のうち最も多いもの（同じ数なら古い方。年のない曲は数えない。ADR-177）
+#[test]
+fn test_album_year_is_the_most_common_year_of_its_tracks() {
+    let conn = setup_test_db();
+    let albums = [
+        // 後から足した曲の年が違っても、多い方の年になる
+        ("多数", vec![Some(2001), Some(1999), Some(2001)]),
+        ("同数", vec![Some(2005), Some(1998), Some(1998), Some(2005)]),
+        ("年のない曲あり", vec![None, None, Some(2010)]),
+        ("年なし", vec![None, None]),
+    ];
+    for (album, years) in &albums {
+        for (index, year) in years.iter().enumerate() {
+            let id = format!("{album}-{index}");
+            insert_test_track(&conn, &id, "曲", "アーティスト", album, "ロック");
+            set_year_and_added_at(&conn, &id, *year, "2026-10-01T00:00:00+00:00");
+        }
+    }
+
+    let summaries = find_album_summaries(&conn).unwrap();
+    let year_of = |name: &str| {
+        summaries
+            .iter()
+            .find(|album| album.name == name)
+            .unwrap()
+            .year
+    };
+    assert_eq!(year_of("多数"), Some(2001));
+    assert_eq!(year_of("同数"), Some(1998));
+    assert_eq!(year_of("年のない曲あり"), Some(2010));
+    assert_eq!(year_of("年なし"), None);
 }
 
 fn set_compilation(conn: &Connection, id: &str) {

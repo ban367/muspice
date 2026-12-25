@@ -148,6 +148,8 @@ export const ICONS = {
     ],
     rounded: true
   },
+  /** 入れ替え（上下の矢印。並び順・キューの置き換え） */
+  swap: { paths: ['M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4'], rounded: true },
   /** グリッド（四角4つ） */
   grid: {
     rects: [

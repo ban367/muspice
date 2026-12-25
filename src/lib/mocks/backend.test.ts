@@ -893,6 +893,21 @@ describe('トラック', () => {
     ).not.toContain('City Nights Collection');
     // アルバムの曲の一覧には、まとめたアーティストの読みを含めない（Rustの`AlbumGroup`と同じ）
     expect(various[0]).not.toHaveProperty('artistSortName');
+    expect(various[0]).not.toHaveProperty('year');
+    expect(various[0]).not.toHaveProperty('addedAt');
+  });
+
+  it('アルバムの一覧は、最も多い年と、最も新しい曲の追加した日時を持つ', async () => {
+    const tracks = (await commands.getAllTracks()).filter((t) => t.album === 'Blue Horizon');
+    const album = (await commands.getAlbums()).find((a) => a.name === 'Blue Horizon');
+
+    expect(album?.year).toBe(2021);
+    expect(album?.addedAt).toBe(
+      tracks
+        .map((t) => t.createdAt)
+        .sort()
+        .at(-1)
+    );
   });
 
   it('アーティストのアルバムでは、アルバム未設定のトラックを「不明なアルバム」にまとめる', async () => {

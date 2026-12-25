@@ -1133,6 +1133,14 @@ export const en: Messages = {
     noMatchesHint: 'Change the search, the filters or the column browser selection',
     clearFilters: 'Clear Filters',
     filteredCount: (count, total) => `${count} of ${plural(total, 'song', 'songs')}`,
+    albumSort: {
+      title: 'Sort Albums By',
+      name: 'Name',
+      ascending: 'Ascending',
+      descending: 'Descending',
+      current: (field, descending) =>
+        `Album order: ${field} (${descending ? 'descending' : 'ascending'})`
+    },
     searchAlbums: 'Search albums...',
     searchArtists: 'Search artists...',
     searchGenres: 'Search genres...',
