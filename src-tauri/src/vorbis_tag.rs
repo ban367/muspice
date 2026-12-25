@@ -1,9 +1,12 @@
 //! Vorbisコメント（FLAC・Ogg Vorbis・Opus）の保存
 //!
 //! loftyの汎用タグ（`Tag`）は、Vorbisコメントのうち、対応する項目（`ItemKey`）があるもの
-//! だけを持つ。0.25.4までは、保存するとコメント全体を汎用タグの内容で置き換えたため、汎用タグだけで
-//! 保存すると、ほかのアプリが書いた独自の項目がファイルから消えた（0.26は、独自の項目を残し、
-//! `ENCODER`も勝手に足さない。ここの処理を外せるかは、まだ確かめていない。ADR-172）。
+//! だけを持つ。汎用タグだけで保存すると、次のようになる:
+//!
+//! - 書き手の付いた評価（`RATING:書き手`）が、ファイルから消える（lofty 0.26で確かめた）
+//! - lofty 0.25.4までは、ほかのアプリが書いた独自の項目も消え、ファイルになかった`ENCODER`が
+//!   増えた（0.26は、独自の項目を残し、`ENCODER`も足さない）
+//! - Oggの中のFLACは、loftyが書き込めない
 //!
 //! ここでは、保存する時にファイルのコメントを読み直し、汎用タグが持つ項目だけを差し替える
 //! （ほかの項目は残す。APEv2タグの`ape_tag`と同じ考え方。ADR-047）。読み取りは、汎用タグで
@@ -69,11 +72,6 @@ pub fn save_tag(file_path: &Path, file_type: FileType, tag: &Tag) -> Result<(), 
     let existing = read_comments(&mut reader, file_type, options)?.unwrap_or_default();
     drop(reader);
 
-    // 汎用タグは、エンコーダーの項目（`ENCODER`）がないファイルでは、ベンダーの文字列をその項目
-    // として持つ。そのまま書くと、ファイルになかった`ENCODER`が増えるため、あった場合だけ書く
-    let had_encoder_item = existing.items().any(|(key, _)| {
-        ItemKey::from_key(TagType::VorbisComments, key) == Some(ItemKey::EncoderSoftware)
-    });
     // 汎用タグが持つ項目（今の値）を取り除く。残りが、アプリが扱わない項目
     let (remainder, _) = existing.split_tag();
 
@@ -86,9 +84,6 @@ pub fn save_tag(file_path: &Path, file_type: FileType, tag: &Tag) -> Result<(), 
             continue;
         };
         let key = item.key();
-        if key == ItemKey::EncoderSoftware && !had_encoder_item {
-            continue;
-        }
         if key == ItemKey::Popularimeter && !is_plain_number(value) {
             writer_ratings.push_unchecked(item.clone());
             continue;
@@ -251,7 +246,7 @@ mod tests {
                 ["First", "Second"],
                 "{name}"
             );
-            // `ENCODER`は、ファイルにあったまま（なかったファイルに、ベンダーの文字列から足さない）
+            // `ENCODER`は、ファイルにあったまま（なかったファイルに、足さない）
             assert_eq!(encoder_items(&comments), original_encoder, "{name}");
             // 書き手の付いた評価は、元の形のまま残る
             assert_eq!(
@@ -314,6 +309,49 @@ mod tests {
             assert_eq!(comments.get("RATING"), Some("70"), "{name}");
             assert_eq!(extract_all_file_info(&file).unwrap().rating, 7, "{name}");
             assert_eq!(custom(&comments), expected_custom, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// エンコーダーの項目（`ENCODER`）がないファイルに、その項目を足さない
+    ///
+    /// lofty 0.25.4までは、汎用タグが、ベンダーの文字列をエンコーダーの項目として持っていたため、
+    /// そのまま書くと`ENCODER`が増えた（0.26は、持たない）。
+    #[test]
+    fn test_encoder_item_is_not_added_when_the_file_has_none() {
+        let dir = temp_dir();
+        for (file, file_type) in test_files(&dir) {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let mut comments = read_file_comments(&file, file_type);
+            let vendor = comments.vendor().to_string();
+            assert!(!vendor.is_empty(), "{name}");
+            // 項目の名前は、大文字と小文字を区別しない（ffmpegは`encoder`と書く）。`remove`は区別する
+            let encoder_keys: Vec<String> = comments
+                .items()
+                .map(|(key, _)| key.to_string())
+                .filter(|key| key.eq_ignore_ascii_case("ENCODER"))
+                .collect();
+            for key in encoder_keys {
+                let _ = comments.remove(&key).count();
+            }
+            // コメントが1つもないと、loftyは、FLACのコメントのブロックごと取り除く（ベンダーの文字列も消える）
+            comments.insert("TITLE".to_string(), "Old Title".to_string());
+            save_file_comments(&file, &comments);
+            let saved = read_file_comments(&file, file_type);
+            assert_eq!(saved.get("ENCODER"), None, "{name}");
+            assert_eq!(saved.vendor(), vendor, "{name}");
+
+            let metadata = Metadata {
+                title: Some("New Title".to_string()),
+                ..Default::default()
+            };
+            update_file_metadata(&file, &metadata, false).unwrap();
+            update_file_rating(&file, 6).unwrap();
+
+            let comments = read_file_comments(&file, file_type);
+            assert_eq!(comments.get("TITLE"), Some("New Title"), "{name}");
+            assert_eq!(comments.get("ENCODER"), None, "{name}");
+            assert_eq!(comments.vendor(), vendor, "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
