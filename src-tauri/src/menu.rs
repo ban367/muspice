@@ -45,7 +45,7 @@ const PLAYBACK_GROUP_STARTS: [&str; 2] = ["playback_volume_up", "playback_toggle
 /// キーは、どれも⌘（macOS以外ではCtrl）付きにする。入力欄で使うキー（⌘A・⌘C・⌘Zなど）と重ならず、
 /// 入力中にメニューが受け取っても困らない（ダイアログを開いている間は、フロントエンドが何もしない）。
 /// キーが空の項目には、キーを割り当てない。
-const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 8] = [
+const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 14] = [
     ("new_playlist", "CmdOrCtrl+N", MenuCommand::NewPlaylist),
     (
         "new_smart_playlist",
@@ -61,7 +61,46 @@ const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 8] = [
     ),
     ("go_to_album", "", MenuCommand::GoToAlbum),
     ("go_to_artist", "", MenuCommand::GoToArtist),
+    (
+        "rate_0",
+        "Alt+CmdOrCtrl+0",
+        MenuCommand::SetRating { rating: 0 },
+    ),
+    (
+        "rate_1",
+        "Alt+CmdOrCtrl+1",
+        MenuCommand::SetRating { rating: 2 },
+    ),
+    (
+        "rate_2",
+        "Alt+CmdOrCtrl+2",
+        MenuCommand::SetRating { rating: 4 },
+    ),
+    (
+        "rate_3",
+        "Alt+CmdOrCtrl+3",
+        MenuCommand::SetRating { rating: 6 },
+    ),
+    (
+        "rate_4",
+        "Alt+CmdOrCtrl+4",
+        MenuCommand::SetRating { rating: 8 },
+    ),
+    (
+        "rate_5",
+        "Alt+CmdOrCtrl+5",
+        MenuCommand::SetRating { rating: 10 },
+    ),
     ("reload_library", "", MenuCommand::ReloadLibrary),
+];
+
+/// 「曲」→「評価」の、星の項目（項目のIDと、星の文字。言語によらず同じ）
+const RATING_STAR_ITEMS: [(&str, &str); 5] = [
+    ("rate_1", "★"),
+    ("rate_2", "★★"),
+    ("rate_3", "★★★"),
+    ("rate_4", "★★★★"),
+    ("rate_5", "★★★★★"),
 ];
 
 /// 「再生」メニューの項目のIDから、フロントエンドへ送る操作を決める（ほかの項目は`None`）
@@ -85,8 +124,20 @@ pub fn menu_command(id: &str) -> Option<MenuCommand> {
 /// 曲の情報の編集画面を開いている間は、メインウィンドウが操作を受け付けないため、送らずに編集画面を
 /// 前面に出す（ADR-094）。ほかのウィンドウ（設定など）を前面にしている時・メインウィンドウを隠している時・
 /// 最小化している時は、メインウィンドウを前面に出してから送る。
+///
+/// 評価だけは、メインウィンドウを前面にしていない時は送らない。確かめる画面を挟まずにファイルへ
+/// 書くため、選んでいる曲が見えていない所（設定の入力欄など）で押したキーで、書き換えない（ADR-176）。
 pub fn send_menu_command<R: Runtime>(app: &AppHandle<R>, command: MenuCommand) {
+    if matches!(command, MenuCommand::SetRating { .. }) && !is_main_window_focused(app) {
+        return;
+    }
     send_to_main_window(app, command);
+}
+
+/// メインウィンドウを前面にして、操作しているか
+fn is_main_window_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(tray::MAIN_WINDOW)
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
 }
 
 /// メインウィンドウで画面を開く・表示を切り替えるイベントを、フロントエンドへ送る
@@ -144,6 +195,8 @@ struct MenuLabels {
     show_in_finder: &'static str,
     go_to_album: &'static str,
     go_to_artist: &'static str,
+    rating: &'static str,
+    no_rating: &'static str,
     view: &'static str,
     toggle_fullscreen: &'static str,
     toggle_sidebar: &'static str,
@@ -191,6 +244,8 @@ impl MenuLabels {
                 show_in_finder: "ファイルの場所を開く",
                 go_to_album: "アルバムへ移動",
                 go_to_artist: "アーティストへ移動",
+                rating: "評価",
+                no_rating: "なし",
                 view: "表示",
                 toggle_fullscreen: "フルスクリーン切替",
                 toggle_sidebar: "サイドバーを表示/隠す",
@@ -242,6 +297,8 @@ impl MenuLabels {
                 show_in_finder: "Show in Finder",
                 go_to_album: "Go to Album",
                 go_to_artist: "Go to Artist",
+                rating: "Rating",
+                no_rating: "None",
                 view: "View",
                 toggle_fullscreen: "Toggle Full Screen",
                 toggle_sidebar: "Show/Hide Sidebar",
@@ -360,6 +417,14 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
         .item(&command_item(app, "find", labels.find)?)
         .build()?;
 
+    let mut rating_menu = SubmenuBuilder::new(app, labels.rating)
+        .item(&command_item(app, "rate_0", labels.no_rating)?)
+        .separator();
+    for (id, stars) in RATING_STAR_ITEMS {
+        rating_menu = rating_menu.item(&command_item(app, id, stars)?);
+    }
+    let rating_menu = rating_menu.build()?;
+
     // 一覧で選んでいる曲への操作（右クリックのメニューと同じ。選んでいなければ何もしない）
     let song_menu = SubmenuBuilder::new(app, labels.song)
         .item(&command_item(
@@ -368,6 +433,8 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
             labels.edit_track_info,
         )?)
         .item(&command_item(app, "show_in_finder", labels.show_in_finder)?)
+        .separator()
+        .item(&rating_menu)
         .separator()
         .item(&command_item(app, "go_to_album", labels.go_to_album)?)
         .item(&command_item(app, "go_to_artist", labels.go_to_artist)?)
@@ -505,6 +572,18 @@ mod tests {
             menu_command("reload_library"),
             Some(MenuCommand::ReloadLibrary)
         );
+        // 評価は、半分の星の単位で送る（ADR-082）
+        assert_eq!(
+            menu_command("rate_0"),
+            Some(MenuCommand::SetRating { rating: 0 })
+        );
+        for (stars, (id, label)) in (1..).zip(RATING_STAR_ITEMS) {
+            assert_eq!(
+                menu_command(id),
+                Some(MenuCommand::SetRating { rating: stars * 2 })
+            );
+            assert_eq!(label.chars().count(), stars as usize);
+        }
         // ほかのメニューの項目・「再生」メニューの項目は、メインウィンドウの操作ではない
         assert_eq!(menu_command("import_folder"), None);
         assert_eq!(menu_command("playback_toggle"), None);

@@ -7,6 +7,10 @@ vi.mock('#lib/bindings.js', () => ({
   commands: {
     showInFolder: vi.fn(async () => null),
     locateTrackFile: vi.fn(async () => null),
+    setRating: vi.fn(async (trackIds: string[]) => ({
+      updatedTrackIds: trackIds,
+      failedTracks: []
+    })),
     logFrontendMessage: vi.fn(async () => {})
   },
   events: {}
@@ -16,12 +20,15 @@ vi.mock('#lib/queries/trackEditor.js', () => ({
   openTrackEditor: vi.fn(async () => {})
 }));
 
+import { QueryClient } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
+import { queryKeys } from '#lib/queries/keys.js';
 import { openTrackEditor } from '#lib/queries/trackEditor.js';
 import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { notifications } from '#lib/stores/error.svelte.js';
 import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
 import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
+import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
 import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import {
   canRewrite,
@@ -29,6 +36,7 @@ import {
   fileLocationAction,
   fileLocationLabel,
   openRewriteDialog,
+  rateTracks,
   runFileLocationAction
 } from './trackActions.js';
 
@@ -47,6 +55,7 @@ beforeEach(() => {
   for (const dialog of [tagToolsDialog, fileOrganizeDialog, convertDialog, loudnessScanDialog]) {
     dialog.close();
   }
+  while (ratingFailuresDialog.current) ratingFailuresDialog.close();
 });
 
 describe('ファイルの場所への操作', () => {
@@ -151,5 +160,126 @@ describe('曲の情報の編集', () => {
     vi.mocked(openTrackEditor).mockRejectedValueOnce(new Error('x'));
     await editTracks([plain('a'), cue('c')]);
     expect(messages()).toEqual([]);
+  });
+});
+
+describe('評価', () => {
+  const rated = (id: string, rating = 0) =>
+    ({ id, rating, filePath: `/music/${id}.flac`, cue: null }) as Track;
+
+  /** 全曲の一覧を持つキャッシュと、その評価（取り直しは、呼び出しの数で確かめる） */
+  function setup(tracks: Track[]) {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.tracks.list, tracks);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const ratings = () =>
+      queryClient.getQueryData<Track[]>(queryKeys.tracks.list)?.map((track) => track.rating);
+    return { queryClient, invalidate, ratings };
+  }
+
+  it('選んだ曲すべてに1回のコマンドで付け、キャッシュを書き換えて、曲数を知らせる', async () => {
+    const tracks = [rated('a'), rated('b', 2), rated('c')];
+    const { queryClient, invalidate, ratings } = setup(tracks);
+
+    await rateTracks(queryClient, [tracks[0], tracks[1]], 8);
+
+    expect(commands.setRating).toHaveBeenCalledExactlyOnceWith(['a', 'b'], 8);
+    expect(ratings()).toEqual([8, 8, 0]);
+    // 曲の一覧は取り直さない（デバイスの同期の見通しだけを取り直す）
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([
+      queryKeys.syncSelectionSummaries
+    ]);
+    expect(messages()).toEqual(['2曲の評価を変更しました']);
+    expect(ratingFailuresDialog.current).toBeNull();
+  });
+
+  it('1曲の時は、星を押した時と同じく、知らせない', async () => {
+    const { queryClient, ratings } = setup([rated('a', 6)]);
+    await rateTracks(queryClient, [rated('a', 6)], 0);
+    expect(ratings()).toEqual([0]);
+    expect(messages()).toEqual([]);
+  });
+
+  it('付けられなかった曲は、評価を変えずに、曲と理由の一覧を出す', async () => {
+    vi.mocked(commands.setRating).mockResolvedValueOnce({
+      updatedTrackIds: ['a'],
+      failedTracks: [
+        {
+          trackId: 'b',
+          error: { code: 'NOT_FOUND', message: 'ファイルが見つかりません' },
+          currentRating: null
+        }
+      ]
+    });
+    const tracks = [rated('a'), rated('b', 2)];
+    const { queryClient, ratings } = setup(tracks);
+
+    await rateTracks(queryClient, tracks, 10);
+
+    expect(ratings()).toEqual([10, 2]);
+    expect(ratingFailuresDialog.current).toEqual({
+      summary: '1曲の評価を変更しました（1曲は変更に失敗）',
+      errors: ['/music/b.flac: ファイルが見つかりません']
+    });
+    expect(messages()).toEqual([]);
+  });
+
+  it('付け直しに失敗した曲は、先に付けていた処理が書いた評価へ書き換える', async () => {
+    const error = { code: 'NOT_FOUND', message: 'x' } as const;
+    vi.mocked(commands.setRating).mockResolvedValueOnce({
+      updatedTrackIds: ['a'],
+      failedTracks: [
+        { trackId: 'b', error, currentRating: 6 },
+        { trackId: 'c', error, currentRating: 10 },
+        { trackId: 'd', error, currentRating: null }
+      ]
+    });
+    const tracks = [rated('a'), rated('b', 2), rated('c', 2), rated('d', 2)];
+    const { queryClient, ratings } = setup(tracks);
+
+    await rateTracks(queryClient, tracks, 10);
+
+    expect(ratings()).toEqual([10, 6, 10, 2]);
+  });
+
+  it('ほかの結果を出している間に失敗した分は、閉じた後に出す', async () => {
+    const error = { code: 'NOT_FOUND', message: 'x' } as const;
+    vi.mocked(commands.setRating)
+      .mockResolvedValueOnce({
+        updatedTrackIds: [],
+        failedTracks: [{ trackId: 'a', error, currentRating: null }]
+      })
+      .mockResolvedValueOnce({
+        updatedTrackIds: [],
+        failedTracks: [{ trackId: 'b', error, currentRating: null }]
+      });
+    const { queryClient, invalidate } = setup([]);
+
+    await rateTracks(queryClient, [rated('a')], 2);
+    await rateTracks(queryClient, [rated('b')], 2);
+
+    expect(ratingFailuresDialog.current).toEqual({
+      summary: '評価の変更に失敗しました',
+      errors: ['/music/a.flac: x']
+    });
+    ratingFailuresDialog.close();
+    expect(ratingFailuresDialog.current?.errors).toEqual(['/music/b.flac: x']);
+    ratingFailuresDialog.close();
+    expect(ratingFailuresDialog.current).toBeNull();
+    // 1曲も変わらなければ、何も取り直さない
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('コマンドそのものの失敗は、トーストで知らせて、投げない', async () => {
+    vi.mocked(commands.setRating).mockRejectedValueOnce({ code: 'DATABASE', message: 'x' });
+    const { queryClient, ratings } = setup([rated('a', 4)]);
+    await expect(rateTracks(queryClient, [rated('a', 4)], 2)).resolves.toBeUndefined();
+    expect(ratings()).toEqual([4]);
+    expect(notifications.items.map((item) => item.type)).toEqual(['error']);
+  });
+
+  it('選んでいなければ、何もしない', async () => {
+    await rateTracks(new QueryClient(), [], 2);
+    expect(commands.setRating).not.toHaveBeenCalled();
   });
 });
