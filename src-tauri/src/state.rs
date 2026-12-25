@@ -82,20 +82,24 @@ impl AppState {
     /// アルバムアートのキャッシュを、すべて消す（次に出す時に、ファイルから読み直す）
     ///
     /// 曲のファイル・フォルダの画像が変わりうる操作（取り込み・再スキャン・ファイルの整理・タグの
-    /// 読み直しなど）の後に呼ぶ。キャッシュは、失っても読み直せるだけなので、ロックが壊れていても続ける。
+    /// 読み直しなど）の後に呼ぶ。
     pub fn clear_album_art_cache(&self) {
-        self.album_art_cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        self.lock_album_art_cache().clear();
     }
 
     /// 指定した曲のアルバムアートのキャッシュを消す（ファイルを書き換えた・別のファイルに結び付けた曲）
     pub fn invalidate_album_art(&self, track_ids: &[String]) {
+        self.lock_album_art_cache().invalidate(track_ids);
+    }
+
+    /// アルバムアートのキャッシュを読み書きする
+    ///
+    /// キャッシュは、失っても読み直せるだけなので、途中でパニックしたスレッドがあっても続ける
+    /// （ADR-158）。
+    pub fn lock_album_art_cache(&self) -> MutexGuard<'_, AlbumArtCache> {
         self.album_art_cache
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .invalidate(track_ids);
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// オートプレイリストの条件から曲を求める時の状況（現在の日時と、ランダムな並びの種）

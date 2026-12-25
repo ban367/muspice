@@ -10,7 +10,7 @@
 
 use crate::events::PlaybackControl;
 use crate::settings::{Language, SettingsState};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -103,6 +103,24 @@ impl<R: Runtime> Default for TrayState<R> {
             active: Mutex::new(None),
             now_playing: Mutex::new(None),
         }
+    }
+}
+
+/// ロックを持ったままパニックしたスレッドがあっても、続ける（どちらも、値を丸ごと入れ替えるだけで、
+/// 途中の状態にならない。黙って何もしないと、再起動するまで、アイコンの表示とメニューが変わらない。
+/// ADR-158）
+impl<R: Runtime> TrayState<R> {
+    /// メインスレッドでだけ呼ぶ（`TrayState`の説明を参照）
+    fn lock_active(&self) -> MutexGuard<'_, Option<ActiveTray<R>>> {
+        self.active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn lock_now_playing(&self) -> MutexGuard<'_, Option<TrayNowPlaying>> {
+        self.now_playing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -210,9 +228,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, enabled: bool, language: Language) 
 /// `apply`の本体（メインスレッドで呼ぶ）
 fn apply_on_main_thread<R: Runtime>(app: &AppHandle<R>, enabled: bool, language: Language) {
     let state = app.state::<TrayState<R>>();
-    let Ok(mut active) = state.active.lock() else {
-        return;
-    };
+    let mut active = state.lock_active();
     // 作り直す場合も、いったん消す（メニューの文言を、今の言語にする）
     if active.take().is_some() {
         let _ = app.remove_tray_by_id(TRAY_ID);
@@ -223,11 +239,7 @@ fn apply_on_main_thread<R: Runtime>(app: &AppHandle<R>, enabled: bool, language:
     }
 
     let labels = TrayLabels::for_language(language);
-    let now_playing = state
-        .now_playing
-        .lock()
-        .ok()
-        .and_then(|guard| guard.clone());
+    let now_playing = state.lock_now_playing().clone();
     let built = build_menu(app, &labels, now_playing.as_ref()).and_then(|(menu, now, toggle)| {
         let icon = TrayIconBuilder::with_id(TRAY_ID)
             .icon_templated(tray_icon())
@@ -257,9 +269,7 @@ fn apply_on_main_thread<R: Runtime>(app: &AppHandle<R>, enabled: bool, language:
 pub fn set_now_playing<R: Runtime>(app: &AppHandle<R>, now_playing: Option<TrayNowPlaying>) {
     let state = app.state::<TrayState<R>>();
     {
-        let Ok(mut current) = state.now_playing.lock() else {
-            return;
-        };
+        let mut current = state.lock_now_playing();
         if *current == now_playing {
             return;
         }
@@ -277,14 +287,8 @@ pub fn set_now_playing<R: Runtime>(app: &AppHandle<R>, now_playing: Option<TrayN
 /// 曲は、渡された時の値ではなく、実行する時の最新の値を読む（続けて伝えられた場合も、最後の曲になる）。
 fn refresh_menu_on_main_thread<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<TrayState<R>>();
-    let now_playing = state
-        .now_playing
-        .lock()
-        .ok()
-        .and_then(|guard| guard.clone());
-    let Ok(active) = state.active.lock() else {
-        return;
-    };
+    let now_playing = state.lock_now_playing().clone();
+    let active = state.lock_active();
     if let Some(tray) = active.as_ref() {
         let labels = TrayLabels::for_language(crate::menu::current_language(app));
         let _ = tray
@@ -337,6 +341,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::poison;
 
     fn track(title: &str, artist: Option<&str>, playing: bool) -> TrayNowPlaying {
         TrayNowPlaying {
@@ -387,6 +392,20 @@ mod tests {
         assert_eq!(toggle_text(Some(&track("曲", None, false)), &ja), "再生");
         assert_eq!(toggle_text(Some(&track("曲", None, true)), &ja), "一時停止");
         assert_eq!(toggle_text(Some(&track("曲", None, true)), &en), "Pause");
+    }
+
+    /// ロックを持ったままパニックしたスレッドがあっても、再生中の曲を読み書きでき、アイコンも扱える
+    #[test]
+    fn test_state_recovers_poisoned_locks() {
+        let state = TrayState::<tauri::Wry>::default();
+        *state.lock_now_playing() = Some(track("曲", None, true));
+        poison(&state.now_playing);
+        poison(&state.active);
+
+        assert_eq!(*state.lock_now_playing(), Some(track("曲", None, true)));
+        *state.lock_now_playing() = Some(track("次の曲", None, true));
+        assert_eq!(*state.lock_now_playing(), Some(track("次の曲", None, true)));
+        assert!(state.lock_active().is_none());
     }
 
     #[test]
