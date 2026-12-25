@@ -13,29 +13,39 @@ import { events, type MenuCommand } from '#lib/bindings.js';
 import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
 import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
 import { ui } from '#lib/stores/ui.svelte.js';
+import type { Track } from '#lib/types/models.js';
+import { isGlobalShortcutBlocked } from '#lib/utils/globalShortcuts.js';
 import { editTracks, runFileLocationAction } from '#lib/utils/trackActions.js';
 import { reportError } from '#lib/utils/errorLog.js';
 import { artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
 import { stopListening } from '#lib/utils/listen.js';
 
 /** 画面の部品が受け持つ操作（部品を表示している間だけ、`provideMenuCommand`で登録する） */
-type ProvidedCommand = Extract<MenuCommand['type'], 'newPlaylist' | 'reloadLibrary'>;
+interface ProvidedCommands {
+  newPlaylist: () => unknown;
+  reloadLibrary: () => unknown;
+  /** 選んでいる曲（空でない）に、評価を付ける */
+  setRating: (tracks: readonly Track[], rating: number) => unknown;
+}
 
-const providers = new Map<ProvidedCommand, () => unknown>();
+const providers: Partial<ProvidedCommands> = {};
 
 /** 一覧の検索欄に付ける印（`LibraryHeader`の入力欄） */
 export const LIBRARY_SEARCH_ATTRIBUTE = 'data-library-search';
 
 /**
- * 操作を受け持つ部品を登録する（新規プレイリストはサイドバーのプレイリストの一覧、ライブラリの再読み込みは
- * メインウィンドウのレイアウト（曲のキャッシュを持つ））
+ * 操作を受け持つ部品を登録する（新規プレイリストはサイドバーのプレイリストの一覧、ライブラリの再読み込みと
+ * 評価はメインウィンドウのレイアウト（曲のキャッシュを持つ））
  *
  * @returns 登録を外す関数（部品を閉じる時に呼ぶ）
  */
-export function provideMenuCommand(type: ProvidedCommand, run: () => unknown): () => void {
-  providers.set(type, run);
+export function provideMenuCommand<T extends keyof ProvidedCommands>(
+  type: T,
+  run: ProvidedCommands[T]
+): () => void {
+  providers[type] = run;
   return () => {
-    if (providers.get(type) === run) providers.delete(type);
+    if (providers[type] === run) delete providers[type];
   };
 }
 
@@ -63,7 +73,7 @@ export async function runMenuCommand(command: MenuCommand): Promise<void> {
   switch (command.type) {
     case 'newPlaylist':
       await showNormalView();
-      await providers.get('newPlaylist')?.();
+      await providers.newPlaylist?.();
       break;
     case 'newSmartPlaylist':
       await showNormalView();
@@ -83,8 +93,11 @@ export async function runMenuCommand(command: MenuCommand): Promise<void> {
     case 'goToArtist':
       await goToSelectedTrackGroup(command.type);
       break;
+    case 'setRating':
+      await rateSelectedTracks(command.rating);
+      break;
     case 'reloadLibrary':
-      await providers.get('reloadLibrary')?.();
+      await providers.reloadLibrary?.();
       break;
   }
 }
@@ -99,7 +112,7 @@ async function showNormalView(): Promise<void> {
  *
  * ミニプレーヤーの間は、選んでいる曲が見えないため、空にする。
  */
-function selectedTracks() {
+function selectedTracks(): readonly Track[] {
   const selected = ui.selectedTrack;
   if (miniPlayer.isActive || selected === null || selected.count === 0) return [];
   return selected.tracks ?? [selected.track];
@@ -138,6 +151,27 @@ async function goToSelectedTrackGroup(type: 'goToAlbum' | 'goToArtist'): Promise
   }
   const artist = artistsOf(track)[0];
   if (artist !== undefined) await goToArtist(artist);
+}
+
+/**
+ * 「評価」: 選んでいる曲すべてに、評価を付ける（右クリックのメニューと同じ操作。ADR-176）
+ *
+ * 確かめる画面を挟まずにファイルへ書くため、選んでいる曲が見えていない時（Now Playingの画面を
+ * 重ねている間・ミニプレーヤーの間）と、入力欄にフォーカスがある時（メニューのキーは、入力中でも届く）は、
+ * 何もしない。
+ */
+async function rateSelectedTracks(rating: number): Promise<void> {
+  if (ui.isNowPlayingOpen || isEditingField()) return;
+  const tracks = selectedTracks();
+  if (tracks.length > 0) await providers.setRating?.(tracks, rating);
+}
+
+/** 入力の部品にフォーカスがあるか（プレーヤーのCmd付きのキーと、同じ決まりで見分ける） */
+function isEditingField(): boolean {
+  return isGlobalShortcutBlocked(
+    { defaultPrevented: false, ctrlKey: false, metaKey: true },
+    document.activeElement as HTMLElement | null
+  );
 }
 
 /**

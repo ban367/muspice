@@ -118,6 +118,9 @@ export const queryKeys = {
   /** ライブラリから削除した曲（ファイルは残して、ライブラリからだけ外した曲） */
   removedTracks: ['removedTracks'] as const,
 
+  /** 自動のバックアップの、追加の保存先の状態 */
+  backupFolder: ['backupFolder'] as const,
+
   /** 転送先デバイス（SDカードなどのフォルダ） */
   syncDevices: ['syncDevices'] as const,
   /** 全デバイスの同期する内容の見通し（ライブラリ・プレイリストが変わったら、まとめて無効化する） */

@@ -712,10 +712,31 @@ describe('コマンドの対応付け', () => {
 
   it('複数の引数を宣言順のとおり位置引数として受け取る', async () => {
     const trackId = mockTrackId(2);
-    await commands.setRating(trackId, 3);
+    await commands.setRating([trackId], 3);
 
     const tracks = await commands.getAllTracks();
     expect(tracks.find((track) => track.id === trackId)?.rating).toBe(3);
+  });
+
+  it('評価は、付けられない曲の理由を返して、残りの曲に付ける', async () => {
+    const missing = (await commands.getAllTracks()).find((track) => track.isMissing)!;
+    const result = await commands.setRating(
+      [mockTrackId(1), missing.id, mockTrackId(999), mockTrackId(2), mockTrackId(1)],
+      8
+    );
+
+    // 同じ曲を2回渡しても、1曲として数える
+    expect(result.updatedTrackIds).toEqual([mockTrackId(1), mockTrackId(2)]);
+    expect(result.failedTracks.map(({ trackId, error }) => [trackId, error.code])).toEqual([
+      [missing.id, 'NOT_FOUND'],
+      [mockTrackId(999), 'NOT_FOUND']
+    ]);
+    const ratings = new Map((await commands.getAllTracks()).map((t) => [t.id, t.rating]));
+    expect(ratings.get(mockTrackId(1))).toBe(8);
+    expect(ratings.get(mockTrackId(2))).toBe(8);
+    expect(ratings.get(missing.id)).toBe(missing.rating);
+
+    await expect(commands.setRating([], 8)).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('戻り値は複製され、書き換えてもバックエンドの状態に影響しない', async () => {
@@ -751,7 +772,7 @@ describe('大量のトラック', () => {
 
 describe('エラー', () => {
   it('Rust側と同じ{ code, message }形式でrejectする', async () => {
-    await expect(commands.setRating(mockTrackId(1), 11)).rejects.toEqual({
+    await expect(commands.setRating([mockTrackId(1)], 11)).rejects.toEqual({
       code: 'VALIDATION',
       message: '評価は、星0から5までを0.5刻みで指定してください'
     });
@@ -1265,7 +1286,7 @@ describe('プレイリスト', () => {
     );
 
     // 評価を変えると、次に開いた時の曲が変わる
-    await commands.setRating(tracks[0].id, 1);
+    await commands.setRating([tracks[0].id], 1);
     const after = await commands.getSmartPlaylistTracks(smart.id);
     expect(after.map((track) => track.id)).not.toContain(tracks[0].id);
 
@@ -1330,7 +1351,7 @@ describe('プレイリスト', () => {
     expect(saved.name).toBe('高評価（保存）');
     expect(saved.tracks.map((entry) => entry.trackId)).toEqual(tracks.map((track) => track.id));
 
-    await commands.setRating(tracks[0].id, 1);
+    await commands.setRating([tracks[0].id], 1);
     const stored = (await commands.getPlaylists()).find((p) => p.id === saved.id)!;
     expect(stored.tracks.map((entry) => entry.trackId)).toContain(tracks[0].id);
 
@@ -2939,6 +2960,53 @@ describe('ライブラリのデータのバックアップ', () => {
       await expect(commands.planLibraryRestore()).resolves.toMatchObject({ kind });
       await expect(commands.restoreLibraryBackup()).rejects.toMatchObject({ code: 'NOT_FOUND' });
     }
+  });
+});
+
+describe('自動のバックアップの追加の保存先', () => {
+  const none = { folder: null, lastBackupAt: null, isRunning: false, failure: null };
+
+  it('選ぶとすぐに作り始め、作れた日時を返す。解除すると、選んでいない状態に戻る', async () => {
+    await expect(commands.getBackupFolder()).resolves.toEqual(none);
+    await expect(commands.showBackupFolder()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: true
+    });
+    const status = await commands.getBackupFolder();
+    expect(status).toMatchObject({ isRunning: false, failure: null });
+    expect(status.lastBackupAt).not.toBeNull();
+    await expect(commands.showBackupFolder()).resolves.toBeNull();
+
+    // 選ばずに閉じたら、変えない
+    backend.setBackupFolder({ path: null });
+    await expect(commands.chooseBackupFolder()).resolves.toBeNull();
+    await expect(commands.getBackupFolder()).resolves.toEqual(status);
+
+    await expect(commands.clearBackupFolder()).resolves.toEqual(none);
+  });
+
+  it('作れない間は理由を返し、作れたら消える', async () => {
+    backend.setBackupFolder({ problem: 'notFound' });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({
+      lastBackupAt: null,
+      failure: { problem: 'notFound' }
+    });
+
+    backend.setBackupFolder({ problem: null });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({ failure: null });
+  });
+
+  it('自動のバックアップがオフなら、選んでも作らない', async () => {
+    await commands.saveSettings({ ...(await commands.getSettings()), autoBackup: false });
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: false,
+      lastBackupAt: null
+    });
   });
 });
 

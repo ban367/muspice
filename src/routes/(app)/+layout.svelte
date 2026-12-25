@@ -20,6 +20,7 @@
   import LoudnessScanDialog from '#lib/components/LoudnessScanDialog.svelte';
   import ConvertDialogHost from '#lib/components/ConvertDialogHost.svelte';
   import DeleteTrackDialog from '#lib/components/DeleteTrackDialog.svelte';
+  import OperationFailuresDialog from '#lib/components/OperationFailuresDialog.svelte';
   import SmartPlaylistDialog from '#lib/components/SmartPlaylistDialog.svelte';
   import NowPlayingView from '#lib/components/NowPlayingView.svelte';
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
@@ -48,12 +49,14 @@
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
+  import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
   import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
   import { invalidateLibraryQueries } from '#lib/queries/invalidation.js';
   import { applyTracksEdited } from '#lib/queries/trackEditor.js';
   import { createMainQueryClient } from '#lib/queries/shared.js';
   import { restoreTheme } from '#lib/utils/theme.js';
+  import { rateTracks } from '#lib/utils/trackActions.js';
   import { restoreLanguage } from '#lib/i18n/i18n.svelte.js';
   import '../../app.css';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -109,6 +112,10 @@
     // メニュー「ライブラリの再読み込み...」（読み込んだら、曲のキャッシュを取り直させる。ADR-128）
     const stopProvidingReload = provideMenuCommand('reloadLibrary', () =>
       reloadLibrary(queryClient)
+    );
+    // メニュー「評価」（付けたら、曲のキャッシュの評価を書き換える。ADR-176）
+    const stopProvidingRating = provideMenuCommand('setRating', (tracks, rating) =>
+      rateTracks(queryClient, tracks, rating)
     );
 
     // サイドバー切替イベント
@@ -171,6 +178,7 @@
       stopWatchingOpenedFiles();
       stopWatchingMenuCommands();
       stopProvidingReload();
+      stopProvidingRating();
       stopWatchingLoudnessScan();
       stopWatchingConversion();
     };
@@ -316,6 +324,18 @@
         open
         tracks={deleteTrackDialog.tracks}
         onClose={() => deleteTrackDialog.close()}
+      />
+    {/key}
+  {/if}
+
+  <!-- 評価を付けられなかった曲（曲のメニュー・メニューバーの「評価」の結果。ADR-176） -->
+  {#if ratingFailuresDialog.current}
+    {#key ratingFailuresDialog.current}
+      <OperationFailuresDialog
+        title={m.contextMenu.ratingResultTitle}
+        summary={ratingFailuresDialog.current.summary}
+        errors={ratingFailuresDialog.current.errors}
+        onClose={() => ratingFailuresDialog.close()}
       />
     {/key}
   {/if}

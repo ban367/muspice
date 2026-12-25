@@ -170,8 +170,9 @@ pub use system::{
 
 // ライブラリのデータ（DB・設定）のバックアップと復元
 pub use backup::{
-    PendingRestore, cancel_library_restore, export_library_backup, plan_library_restore,
-    restore_library_backup,
+    PendingRestore, cancel_library_restore, choose_backup_folder, clear_backup_folder,
+    export_library_backup, get_backup_folder, plan_library_restore, restore_library_backup,
+    show_backup_folder,
 };
 
 /// ライブラリが変わったこと（`LibraryChanged`）を、すべてのウィンドウに知らせる
