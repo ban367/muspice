@@ -66,6 +66,7 @@
     bind:this={volumeBar}
     class="volume-bar"
     role="slider"
+    title={m.player.volumeTitle}
     aria-label={m.player.volume}
     aria-valuemin="0"
     aria-valuemax="100"

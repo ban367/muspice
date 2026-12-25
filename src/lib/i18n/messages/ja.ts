@@ -339,6 +339,7 @@ export const ja = {
     unmuteTitle: 'ミュートを解除 (M)',
     unmute: 'ミュートを解除',
     volume: '音量',
+    volumeTitle: '音量 (⌘↑ / ⌘↓)',
     /** イヤホンなどが外れて、再生を一時停止した（ADR-179） */
     outputDeviceLost: '出力デバイスが外れたため、一時停止しました'
   },
@@ -469,7 +470,9 @@ export const ja = {
   miniPlayer: {
     title: 'ミニプレーヤー',
     enter: 'ミニプレーヤーに切り替える',
+    enterTitle: 'ミニプレーヤーに切り替える (⇧⌘M)',
     exit: '通常の表示に戻す',
+    exitTitle: '通常の表示に戻す (⇧⌘M)',
     alwaysOnTop: '常に手前に表示',
     switchFailed: 'ミニプレーヤーの切り替え'
   },
@@ -1150,6 +1153,59 @@ export const ja = {
     /** 起動時に、グローバルホットキーを登録できなかった時の知らせ（操作の名前を「・」でつなぐ） */
     globalShortcutsUnavailable: (actions: string) =>
       `グローバルホットキーを登録できませんでした（${actions}）。ほかのアプリが使っています。設定の「一般」で、別のキーに変えられます`
+  },
+
+  /** キーボードショートカットの一覧（「ヘルプ」メニューから開く。ADR-184） */
+  shortcuts: {
+    title: 'キーボードショートカット',
+    note: '再生のキーは、文字の入力中は使えません',
+    groups: {
+      playback: '再生',
+      navigation: '移動と検索',
+      list: '曲の一覧',
+      editing: 'プレイリストと編集',
+      window: 'ウィンドウ'
+    },
+    items: {
+      toggle: '再生 / 一時停止',
+      previous: '前の曲',
+      next: '次の曲',
+      volumeUp: '音量を上げる',
+      volumeDown: '音量を下げる',
+      toggleMute: 'ミュートの切り替え',
+      toggleShuffle: 'シャッフルの切り替え',
+      toggleRepeat: 'リピートの切り替え',
+      find: '検索欄へ移る',
+      revealCurrentTrack: '再生中の曲を一覧で表示',
+      closeNowPlaying: 'Now Playingを閉じる',
+      expandTree: 'フォルダ・年代の一覧の項目を開く / 閉じる',
+      moveSelection: '選ぶ曲を移す（←→はグリッド表示など）',
+      moveToEnds: '最初 / 最後の曲へ移る',
+      extendSelection: '選ぶ範囲を広げる',
+      selectAll: 'すべて選ぶ',
+      activate: '選んだ曲を再生する / 項目を開く',
+      removeFromList: 'プレイリスト・再生キュー・再生履歴から外す',
+      showInFinder: 'ファイルの場所を開く',
+      rate: '評価を付ける（0は評価なし、1〜5は星の数）',
+      newPlaylist: '新規プレイリスト',
+      newSmartPlaylist: '新規オートプレイリスト',
+      importFolder: 'フォルダをインポート',
+      importFiles: 'ファイルをインポート',
+      editTrackInfo: '曲の情報を編集',
+      editAdjacentTrack: '編集画面で、前 / 次の曲へ移る',
+      toggleSidebar: 'サイドバーを表示 / 隠す',
+      toggleMiniPlayer: 'ミニプレーヤーの切り替え',
+      toggleFullscreen: 'フルスクリーンの切り替え',
+      settings: '設定を開く',
+      showShortcuts: 'キーボードショートカットの一覧'
+    },
+    /** 「または」の意味で、組み合わせの間に置く */
+    or: '/',
+    /** 続きのキー（⌥⌘0〜⌥⌘5）の間に置く */
+    rangeTo: '〜',
+    globalGroup: 'ほかのアプリを使っている間（グローバルホットキー）',
+    globalDisabled: '使っていません。設定の「一般」でオンにできます',
+    globalNone: 'キーを割り当てていません。設定の「一般」で割り当てられます'
   },
 
   about: {
