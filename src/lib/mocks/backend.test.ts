@@ -1165,6 +1165,35 @@ describe('曲のタグ（編集画面）', () => {
     expect((await commands.getTrackTags(ids[1])).compilation).toBeUndefined();
   });
 
+  it('発売日と年は、同じ項目として扱う（年だけを変えた時は、月日を残す。元に戻せる）', async () => {
+    await commands.updateTrackMetadata(trackId, {
+      title: '曲',
+      year: 2020,
+      releaseDate: '1999-05-03',
+      lyricist: '作詞者'
+    });
+    const listed = async () => (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+    expect((await listed()).year).toBe(1999);
+
+    await commands.updateMultipleTracksMetadata([trackId], { year: 2001 });
+    expect(await commands.getTrackTags(trackId)).toMatchObject({
+      year: 2001,
+      releaseDate: '2001-05-03',
+      lyricist: '作詞者'
+    });
+    const [latest] = await commands.getTagWriteHistory();
+    expect(latest.fields).toEqual(['year']);
+    await commands.undoTagWrite(latest.id);
+    expect(await commands.getTrackTags(trackId)).toMatchObject({
+      year: 1999,
+      releaseDate: '1999-05-03'
+    });
+
+    await expect(
+      commands.updateTrackMetadata(trackId, { title: '曲', originalDate: '1999-13' })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
   it('アルバムアーティストのないコンピレーションは「Various Artists」のアルバムにまとめる', async () => {
     const tracks = await commands.getAllTracks();
     // 曲のアーティストが違う2曲を、同じアルバムのコンピレーションにする

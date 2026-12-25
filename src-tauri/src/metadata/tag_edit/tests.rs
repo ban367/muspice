@@ -76,6 +76,15 @@ fn other_metadata() -> Metadata {
         artist_sort: Some("b".to_string()),
         album_sort: Some("c".to_string()),
         album_artist_sort: Some("d".to_string()),
+        release_date: Some("1999-12".to_string()),
+        lyricist: Some("Lyricist".to_string()),
+        conductor: Some("Conductor A; Conductor B".to_string()),
+        remixer: Some("Remixer".to_string()),
+        label: Some("Label".to_string()),
+        original_date: Some("1970".to_string()),
+        copyright: Some("Copyright".to_string()),
+        work: Some("Work".to_string()),
+        movement: Some("Movement".to_string()),
     }
 }
 

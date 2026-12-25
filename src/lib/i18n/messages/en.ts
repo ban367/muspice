@@ -84,7 +84,16 @@ export const en: Messages = {
     titleSort: 'Sort Title',
     artistSort: 'Sort Artist',
     albumArtistSort: 'Sort Album Artist',
-    albumSort: 'Sort Album'
+    albumSort: 'Sort Album',
+    releaseDate: 'Year / Date',
+    originalDate: 'Original Release Date',
+    lyricist: 'Lyricist',
+    conductor: 'Conductor',
+    remixer: 'Remixer',
+    label: 'Label',
+    copyright: 'Copyright',
+    work: 'Work',
+    movement: 'Movement'
   },
 
   format: {
@@ -160,6 +169,8 @@ export const en: Messages = {
       imageNotJpegOrPng: 'Choose a JPEG or PNG image.',
       imageTooLarge: 'The image is too large.',
       yearOutOfRange: 'The year must be between 1000 and 9999.',
+      dateInvalid:
+        'Enter a date as a year, a year and month, or a full date, such as 1999, 1999-05 or 1999-05-03.',
       bpmOutOfRange: 'BPM must be between 1 and 999.',
       ratingInvalid: 'The rating must be between 0 and 5 stars, in steps of 0.5.',
       musicFolderNotRemovable:
@@ -335,6 +346,8 @@ export const en: Messages = {
       `${field} must be ${maxLength} characters or fewer (currently ${length})`,
     numberOutOfRange: (field, min, max) =>
       `${field} must be a whole number between ${min} and ${max}`,
+    dateInvalid: (field) =>
+      `${field} must be a year, a year and month, or a full date, such as 1999, 1999-05 or 1999-05-03`,
     playlistNameRequired: 'Enter a playlist name',
     playlistNameTooLong: 'The playlist name must be 100 characters or fewer',
     playlistNameInvalid: 'The playlist name contains characters that cannot be used',
@@ -610,7 +623,7 @@ export const en: Messages = {
     loadingTracks: 'Loading songs...',
     noTracks: 'The songs to edit were not found. They may have been removed from the library',
     bulkHint:
-      'Empty fields are left unchanged. Fill in only the fields you want to change. The title (and its sort name), track number and lyrics are edited one track at a time.',
+      'Empty fields are left unchanged. Fill in only the fields you want to change. The title (and its sort name), track number, lyrics and movement are edited one track at a time.',
     bulkPartiallyFailed: (updated, failed) =>
       `Updated ${plural(updated, 'track', 'tracks')} (${failed} could not be written to the file)`,
     bulkAllFailed: (reason) => `Could not write to the files: ${reason}`,
@@ -620,11 +633,15 @@ export const en: Messages = {
     albumPlaceholder: 'Album',
     genrePlaceholder: 'Genre',
     multiValueHint: 'Separate multiple artists or genres with ";" (for example: Rock; Pop).',
-    yearPlaceholder: 'e.g. 2023',
+    detailsMultiValueHint: 'Separate multiple lyricists, conductors, remixers or labels with ";".',
+    releaseDatePlaceholder: 'e.g. 2023-04-05',
+    originalDatePlaceholder: 'e.g. 1987 or 1987-06-05',
+    workHeading: 'Work (classical music, etc.)',
     writesToFile: 'Changes are written to the tags of the music files',
     /** タブ */
     tabs: {
       tags: 'Tags',
+      details: 'Details',
       sort: 'Sorting',
       lyrics: 'Lyrics',
       albumArt: 'Album Art',

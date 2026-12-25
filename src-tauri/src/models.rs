@@ -305,6 +305,12 @@ pub struct Metadata {
     pub genre: Option<String>,
     #[specta(optional)]
     pub year: Option<i32>,
+    /// 発売日（`1999`・`1999-05`・`1999-05-03`。`year`と同じタグの項目の、月日まで含む値。ADR-185）
+    ///
+    /// 書き込みでは、値があれば`year`より優先する。値がなく`year`だけがある時は、タグの月日を
+    /// 残して年だけを変える。
+    #[specta(optional)]
+    pub release_date: Option<String>,
     #[specta(optional)]
     pub track_number: Option<i32>,
     #[specta(optional)]
@@ -341,6 +347,27 @@ pub struct Metadata {
     pub album_sort: Option<String>,
     #[specta(optional)]
     pub album_artist_sort: Option<String>,
+    /// 作詞者（`;`で区切ると複数の値。指揮者・リミキサー・レーベルも同じ）
+    #[specta(optional)]
+    pub lyricist: Option<String>,
+    #[specta(optional)]
+    pub conductor: Option<String>,
+    #[specta(optional)]
+    pub remixer: Option<String>,
+    #[specta(optional)]
+    pub label: Option<String>,
+    /// 最初に発売された日（再発・リマスターの元の発売日。形は`release_date`と同じ）
+    #[specta(optional)]
+    pub original_date: Option<String>,
+    /// 著作権の表示
+    #[specta(optional)]
+    pub copyright: Option<String>,
+    /// 作品名（クラシックの曲の、楽章をまとめた作品）
+    #[specta(optional)]
+    pub work: Option<String>,
+    /// 楽章名
+    #[specta(optional)]
+    pub movement: Option<String>,
 }
 
 impl Metadata {

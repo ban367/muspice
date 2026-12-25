@@ -131,6 +131,7 @@ translatable_reasons! {
     IMAGE_NOT_JPEG_OR_PNG = "imageNotJpegOrPng" => "JPEGまたはPNGの画像を選んでください";
     IMAGE_TOO_LARGE = "imageTooLarge" => "画像が大きすぎます";
     YEAR_OUT_OF_RANGE = "yearOutOfRange" => "年は1000から9999の範囲で指定してください";
+    DATE_INVALID = "dateInvalid" => "日付は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください";
     BPM_OUT_OF_RANGE = "bpmOutOfRange" => "BPMは1から999の範囲で指定してください";
     RATING_INVALID = "ratingInvalid" => "評価は、星0から5までを0.5刻みで指定してください";
     MUSIC_FOLDER_NOT_REMOVABLE = "musicFolderNotRemovable" => "音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください";
