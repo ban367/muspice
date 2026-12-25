@@ -13,7 +13,7 @@ Tauri 2 + SvelteKit で構築されたmacOS向けのデスクトップ音楽管�
 
 ## ディレクトリ構造
 
-- `src/` - SvelteKitフロントエンド（`routes/`, `lib/components/`, `lib/queries/`, `lib/stores/`, `lib/types/`, `lib/utils/`, `lib/i18n/`, `lib/mocks/`）
+- `src/` - SvelteKitフロントエンド（`routes/`, `lib/components/`, `lib/queries/`, `lib/stores/`, `lib/types/`, `lib/utils/`, `lib/i18n/`, `lib/mocks/`, `lib/testing/`）
 - `src-tauri/` - Tauri + Rustバックエンド（`src/commands/`, `db.rs`, `repository.rs`, `models.rs`, `library.rs`, `library_folder.rs`, `metadata.rs`, `playlist.rs`, `smart_playlist/`（オートプレイリスト）, `playback/`（再生エンジン）, `media_controls/`（OSのメディアキー・Now Playing）, `music_analysis.rs`・`ai_shuffle.rs`（曲の解析とAIシャッフル。`swift/`のSwiftのコードを`build.rs`がビルドする）, `validation.rs`, `settings.rs`, `state.rs`, `menu.rs` 等）
 - `static/` - 静的アセット
 - `scripts/` - ビルドとCIで使うスクリプト（依存ライブラリのライセンスの一覧・脆弱性の監査・Node.jsの版の確認）と、クラウドのセッションの準備（`cloud-setup.sh`）

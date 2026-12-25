@@ -121,6 +121,6 @@
 
 ## 品質維持の運用
 
-- PR前に `npm run check`, `npm run lint`, `cargo clippy`, `cargo test` を通す
+- PR前に `npm run verify` を通す（型チェック・Lint・フォーマット・Markdownのlint・フロントエンドのテストと、Rustのfmt・clippy・テスト。CIと同じ並び）
 - CI失敗時は再現条件と環境依存差（特にLinux依存パッケージ）を確認する
 - 実装と設計に乖離が見つかった場合はドキュメントを即時更新する
