@@ -1337,8 +1337,21 @@ export const ja = {
     ruleOp: '比べ方',
     ruleValue: '値',
     ruleValueTo: '範囲の上の値',
+    /** 期間の条件の日付（ADR-181） */
+    ruleDateFrom: '期間の最初の日',
+    ruleDateTo: '期間の最後の日',
     addRule: '条件を追加',
     removeRule: '条件を削除',
+    /** 条件のまとまり（「Aかつ（BまたはC）」のように、中の条件の組み合わせ方を別に選ぶ。ADR-181） */
+    addGroup: 'まとまりを追加',
+    addGroupTitle: '条件のまとまりを追加（まとまりごとに、「すべて」か「いずれか」を選べます）',
+    removeGroup: 'まとまりを削除',
+    group: '条件のまとまり',
+    groupMatchModes: {
+      all: '次のすべての条件に合う',
+      any: '次のいずれかの条件に合う'
+    },
+    dateRangeHint: '期間は、片方の日付だけでも指定できます（その日以降・その日以前）。',
     noRules: '条件がない場合は、ライブラリのすべての曲が対象になります。',
     textHint: '大文字と小文字・全角と半角・ひらがなとカタカナは区別しません。',
     limit: '曲数を制限する',
@@ -1381,15 +1394,22 @@ export const ja = {
         isNot: 'と等しくない',
         atLeast: '以上',
         atMost: '以下',
-        between: 'の範囲'
+        between: 'の範囲',
+        isEmpty: 'がない',
+        isNotEmpty: 'がある'
       },
       date: {
         inLast: 'が過去N日以内',
         notInLast: 'が過去N日より前',
+        between: 'が次の期間',
         isEmpty: 'がない（未再生）',
         isNotEmpty: 'がある'
       },
       favorite: {
+        is: 'である',
+        isNot: 'でない'
+      },
+      compilation: {
         is: 'である',
         isNot: 'でない'
       },
@@ -1434,7 +1454,9 @@ export const ja = {
         isNot: (value: string) => `${value}以外`,
         atLeast: (value: string) => `${value}以上`,
         atMost: (value: string) => `${value}以下`,
-        between: (value: string, valueTo: string) => `${value}〜${valueTo}`
+        between: (value: string, valueTo: string) => `${value}〜${valueTo}`,
+        isEmpty: () => 'なし',
+        isNotEmpty: () => 'あり'
       },
       date: {
         inLast: (days: number) => `過去${days}日以内`,
@@ -1442,7 +1464,15 @@ export const ja = {
         isEmpty: () => 'なし',
         isNotEmpty: () => 'あり'
       },
+      /** 期間（片方の日付がなければnull） */
+      dateRange: (from: string | null, to: string | null): string =>
+        to === null ? `${from}以降` : from === null ? `${to}以前` : `${from}〜${to}`,
       favorite: (value: boolean): string => (value ? 'お気に入り' : 'お気に入りではない'),
+      compilation: (value: boolean): string =>
+        value ? 'コンピレーション' : 'コンピレーションではない',
+      /** 条件のまとまり（1つの条件として出すため、つなぐ言葉で組み合わせ方を示す） */
+      group: (rules: string[], matchMode: 'all' | 'any') =>
+        rules.join(matchMode === 'all' ? ' かつ ' : ' または '),
       inMusicFolder: (value: boolean): string =>
         value ? '音楽フォルダの中にある' : '音楽フォルダの外にある',
       key: {
@@ -1469,6 +1499,9 @@ export const ja = {
       ratingInvalid: '評価は、星0から5で指定してください',
       rangeInvalid: '範囲の条件は、小さい値と大きい値の順に入力してください',
       daysInvalid: '日数は、1から36500で入力してください',
+      dateRequired: '期間の最初の日か、最後の日を入力してください',
+      dateInvalid: '期間の日付を正しく入力してください（1900年から2999年まで）',
+      dateRangeInvalid: '期間は、最初の日が最後の日より後にならないように入力してください',
       limitInvalid: '曲数の上限は、1から100000で入力してください',
       tooManyRules: '条件が多すぎます（50個まで）',
       playlistRequired: '条件のプレイリストを選んでください',
