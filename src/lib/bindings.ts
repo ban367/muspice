@@ -450,6 +450,16 @@ export const commands = {
 	 * `update_multiple_tracks_metadata`と同じ。
 	 */
 	applyMetadataChanges: (changes: TrackMetadataChange_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<BulkUpdateResult_Serialize>("apply_metadata_changes", { changes }, options),
+	/** タグの書き込みの記録の一覧（新しい順。直近の10回分。ADR-178） */
+	getTagWriteHistory: (options?: InvokeOptions) => __TAURI_INVOKE<TagWriteSummary[]>("get_tag_write_history", undefined, options),
+	/**
+	 * 記録したタグの書き込みを、元に戻す（ADR-178）
+	 * 
+	 * 今の値が、書き込んだ値と同じ項目だけを戻す。書き込みの後に変わった項目・戻せなかった曲は、
+	 * 結果の`failures`で返し、記録に残す（後から、もう一度戻せる）。元に戻した書き込みも記録する。
+	 * 一覧の更新は、呼び出したメインウィンドウが行う。
+	 */
+	undoTagWrite: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TagUndoResult_Serialize>("undo_tag_write", { id }, options),
 	/**
 	 * 選んだ曲のファイルを、書式に従って整理する計画（今の場所 → 整理後の場所）を取得する
 	 * 
@@ -886,6 +896,7 @@ export const events = {
 	playbackEvent: makeEvent<PlaybackEvent_Serialize, PlaybackEvent_Deserialize>("playback-event"),
 	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
 	showAboutDialog: makeEvent<ShowAboutDialog, ShowAboutDialog>("show-about-dialog"),
+	tagsWritten: makeEvent<TagsWritten, TagsWritten>("tags-written"),
 	toggleMiniPlayer: makeEvent<ToggleMiniPlayer, ToggleMiniPlayer>("toggle-mini-player"),
 	toggleSidebar: makeEvent<ToggleSidebar, ToggleSidebar>("toggle-sidebar"),
 	trackEditorChanged: makeEvent<TrackEditorChanged, TrackEditorChanged>("track-editor-changed"),
@@ -1226,6 +1237,8 @@ export type BulkUpdateResult_Deserialize = {
 	errors: string[],
 	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
 	organized?: KeepOrganizedResult | null,
+	/**  この書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録できなかった時はnull。ADR-178） */
+	undoId?: string | null,
 };
 
 /**  一括編集の結果 */
@@ -1238,6 +1251,8 @@ export type BulkUpdateResult_Serialize = {
 	errors: string[],
 	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
 	organized: KeepOrganizedResult | null,
+	/**  この書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録できなかった時はnull。ADR-178） */
+	undoId: string | null,
 };
 
 /**
@@ -3401,6 +3416,100 @@ export type SyncRename = {
 export type SyncSelectionSummary = {
 	trackCount: number,
 	totalBytes: number,
+};
+
+/**  タグの編集で書き換える項目（`Metadata`の項目と同じ名前。評価・アルバムアートは含まない） */
+export type TagField = "title" | "artist" | "album" | "albumArtist" | "genre" | "year" | "trackNumber" | "trackTotal" | "discNumber" | "discTotal" | "composer" | "grouping" | "bpm" | "compilation" | "comment" | "lyrics" | "titleSort" | "artistSort" | "albumSort" | "albumArtistSort";
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure = TagUndoFailure_Serialize;
+
+/**  タグを元に戻せなかった理由 */
+export type TagUndoFailureReason = 
+/**  書き込みの後に、値が変わっていた（`fields`の項目。ほかの項目は戻した） */
+"changed" | 
+/**  曲がライブラリにない */
+"notInLibrary" | 
+/**  ファイルが見つからない */
+"fileMissing" | 
+/**  ファイルを読めない・書き込めない（`detail`に理由） */
+"writeFailed";
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure_Deserialize = {
+	filePath: string,
+	reason: TagUndoFailureReason,
+	fields: TagField[],
+	detail?: string | null,
+};
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure_Serialize = {
+	filePath: string,
+	reason: TagUndoFailureReason,
+	fields: TagField[],
+	detail: string | null,
+};
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult = TagUndoResult_Serialize;
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult_Deserialize = {
+	/**  1つ以上の項目を元に戻せた曲の数 */
+	restoredCount: number,
+	/**  戻せなかった曲・項目 */
+	failures: TagUndoFailure_Deserialize[],
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized?: KeepOrganizedResult | null,
+};
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult_Serialize = {
+	/**  1つ以上の項目を元に戻せた曲の数 */
+	restoredCount: number,
+	/**  戻せなかった曲・項目 */
+	failures: TagUndoFailure_Serialize[],
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized: KeepOrganizedResult | null,
+};
+
+/**  タグを書き込んだ操作 */
+export type TagWriteKind = 
+/**  1曲の編集 */
+"single" | 
+/**  複数の曲の編集 */
+"bulk" | 
+/**  タグの一括ツール */
+"tools" | 
+/**  前の書き込みを元に戻した */
+"undo";
+
+/**  1回の書き込みの要約（画面の一覧に出す） */
+export type TagWriteSummary = {
+	id: string,
+	/**  書き込んだ日時（RFC 3339） */
+	createdAt: string,
+	kind: TagWriteKind,
+	/**  元に戻せる曲の数 */
+	trackCount: number,
+	/**  書き換えた項目 */
+	fields: TagField[],
+	/**  最初の曲のファイル名（どの書き込みかを見分けるため） */
+	firstFileName: string,
+};
+
+/**
+ *  曲の情報の編集画面（別のウィンドウ）で、タグを書き込んだ（ADR-178）
+ * 
+ *  編集画面は保存すると閉じるため、メインウィンドウが、「元に戻す」の付いた通知を出す。書き込みを
+ *  記録できなかった時（元に戻せない時）は送らない。
+ */
+export type TagsWritten = {
+	/**  元に戻すためのID（`undo_tag_write`に渡す） */
+	undoId: string,
+	/**  書き込んだ曲の数 */
+	trackCount: number,
 };
 
 /**  文字列の項目 */

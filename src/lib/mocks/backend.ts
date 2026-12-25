@@ -100,6 +100,7 @@ export const MOCK_EVENT_NAMES = {
   playbackEvent: 'playback-event',
   settingsChanged: 'settings-changed',
   showAboutDialog: 'show-about-dialog',
+  tagsWritten: 'tags-written',
   toggleMiniPlayer: 'toggle-mini-player',
   toggleSidebar: 'toggle-sidebar',
   trackEditorChanged: 'track-editor-changed',

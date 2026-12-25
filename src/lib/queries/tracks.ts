@@ -460,7 +460,7 @@ export function useUpdateTrackMetadataMutation() {
  * タグを保存した後に、音楽フォルダの書式どおりの場所へ移せなかった曲があれば知らせる
  * （設定「音楽フォルダを整理された状態に保つ」。移した曲の一覧の更新は、`LibraryChanged`で行う）
  */
-function notifyNotOrganized(organized: KeepOrganizedResult | null) {
+export function notifyNotOrganized(organized: KeepOrganizedResult | null) {
   if (organized && organized.notMovedCount > 0) {
     showWarning(m.musicFolder.keepOrganizedNotMoved(organized.notMovedCount));
   }

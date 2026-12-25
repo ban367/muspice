@@ -99,7 +99,7 @@ fn test_apply_metadata_clears_missing_fields_only_when_asked() {
 }
 
 /// 編集画面のすべての項目に値を入れたメタデータ
-fn full_metadata() -> Metadata {
+pub(super) fn full_metadata() -> Metadata {
     Metadata {
         title: Some("タイトル".to_string()),
         artist: Some("アーティスト".to_string()),
@@ -128,7 +128,7 @@ fn full_metadata() -> Metadata {
 ///
 /// WAV（ID3v2）は生成し、MP3（ID3v2）・M4A（MP4）・FLAC / Ogg Vorbis / Opus / Oggの中のFLAC
 /// （Vorbisコメント）・WavPack / APE（APEv2）は、再生エンジンのテスト用のファイルを写す。
-fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
+pub(super) fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
     let fixtures = crate::test_support::playback_fixtures_dir();
     let mut files = vec![dir.join("generated.wav")];
     write_test_wav(&files[0]);
@@ -849,7 +849,7 @@ fn write_album_art_to_real_files() {
 }
 
 /// 最小のWAVファイル（無音）を作る
-fn write_test_wav(path: &Path) {
+pub(super) fn write_test_wav(path: &Path) {
     super::test_images::write_wav(path);
 }
 
@@ -1166,27 +1166,27 @@ fn test_validate_metadata_invalid_track_number() {
 }
 
 /// テスト用の一時フォルダ（消すのは呼び出し側）
-fn temp_dir() -> std::path::PathBuf {
+pub(super) fn temp_dir() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 /// 再生エンジンのテスト用のファイルを、一時フォルダに写す
-fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
+pub(super) fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
     let fixtures = crate::test_support::playback_fixtures_dir();
     let file = dir.join(name);
     std::fs::copy(fixtures.join(name), &file).unwrap();
     file
 }
 
-fn read_mpeg(file: &Path) -> MpegFile {
+pub(super) fn read_mpeg(file: &Path) -> MpegFile {
     let mut reader = BufReader::new(File::open(file).unwrap());
     MpegFile::read_from(&mut reader, ParseOptions::new().read_properties(false)).unwrap()
 }
 
 /// タイトルだけを書いた、ID3v2.3のタグとID3v1のタグを持つMP3を作る
-fn write_mp3_with_id3v23_and_id3v1(dir: &Path) -> std::path::PathBuf {
+pub(super) fn write_mp3_with_id3v23_and_id3v1(dir: &Path) -> std::path::PathBuf {
     use lofty::id3::v1::Id3v1Tag;
 
     let file = copy_fixture(dir, "lame.mp3");
