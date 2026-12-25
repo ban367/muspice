@@ -14,6 +14,7 @@
   import ImportDialog from '#lib/components/ImportDialog.svelte';
   import FileDropZone from '#lib/components/FileDropZone.svelte';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
+  import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
   import TagToolsDialog from '#lib/components/TagToolsDialog.svelte';
   import OperationFailuresDialog from '#lib/components/OperationFailuresDialog.svelte';
   import FileOrganizeDialog from '#lib/components/FileOrganizeDialog.svelte';
@@ -275,6 +276,9 @@
 
   <!-- Aboutダイアログ -->
   <AboutDialog />
+
+  <!-- キーボードショートカットの一覧（メニューバーの「ヘルプ」から開く。ADR-184） -->
+  <ShortcutsDialog />
 
   <!-- タグの一括ツール（曲のメニューから開く。開くたびに作り直す） -->
   {#if tagToolsDialog.tracks}

@@ -137,6 +137,19 @@ describe('runMenuCommand', () => {
     expect(smartPlaylistDialog.target).toEqual({ smartPlaylist: null });
   });
 
+  it('キーボードショートカットの一覧は、通常の表示に戻してから開き、ダイアログを開いている間は開かない', async () => {
+    openDialog = {};
+    await runMenuCommand({ type: 'showShortcuts' });
+    expect(ui.isShortcutsDialogOpen).toBe(false);
+
+    openDialog = null;
+    (miniPlayer as { isActive: boolean }).isActive = true;
+    await runMenuCommand({ type: 'showShortcuts' });
+    expect(miniPlayer.isActive).toBe(false);
+    expect(ui.isShortcutsDialogOpen).toBe(true);
+    ui.isShortcutsDialogOpen = false;
+  });
+
   it('ダイアログ・曲の情報の編集画面を開いている間は、何もしない', async () => {
     const create = vi.fn();
     const release = provideMenuCommand('newPlaylist', create);

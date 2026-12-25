@@ -82,7 +82,7 @@
           type="button"
           class="icon-button"
           onclick={() => miniPlayer.exit()}
-          title={m.miniPlayer.exit}
+          title={m.miniPlayer.exitTitle}
           aria-label={m.miniPlayer.exit}
         >
           <svg

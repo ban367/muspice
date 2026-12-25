@@ -385,7 +385,8 @@ export const en: Messages = {
     mute: 'Mute',
     unmuteTitle: 'Unmute (M)',
     unmute: 'Unmute',
-    volume: 'Volume'
+    volume: 'Volume',
+    volumeTitle: 'Volume (⌘↑ / ⌘↓)'
   },
 
   sidebar: {
@@ -498,7 +499,9 @@ export const en: Messages = {
   miniPlayer: {
     title: 'Mini Player',
     enter: 'Switch to the mini player',
+    enterTitle: 'Switch to the mini player (⇧⌘M)',
     exit: 'Return to the full window',
+    exitTitle: 'Return to the full window (⇧⌘M)',
     alwaysOnTop: 'Always on top',
     switchFailed: 'Switching the mini player'
   },
@@ -1127,6 +1130,56 @@ export const en: Messages = {
       `Restoring from the backup failed. The library is as it was before the restore.\nMuspice will try the restore again the next time it starts.\n\nDetails: ${detail}`,
     globalShortcutsUnavailable: (actions) =>
       `Could not register the global shortcuts (${actions}). Another app is using them. You can assign different keys under General in Settings`
+  },
+
+  shortcuts: {
+    title: 'Keyboard Shortcuts',
+    note: 'Playback keys are not available while typing',
+    groups: {
+      playback: 'Playback',
+      navigation: 'Navigation and Search',
+      list: 'Song Lists',
+      editing: 'Playlists and Editing',
+      window: 'Window'
+    },
+    items: {
+      toggle: 'Play / Pause',
+      previous: 'Previous track',
+      next: 'Next track',
+      volumeUp: 'Increase volume',
+      volumeDown: 'Decrease volume',
+      toggleMute: 'Toggle mute',
+      toggleShuffle: 'Toggle shuffle',
+      toggleRepeat: 'Toggle repeat',
+      find: 'Go to the search field',
+      revealCurrentTrack: 'Show the current track in the list',
+      closeNowPlaying: 'Close Now Playing',
+      expandTree: 'Expand / collapse an item in the folder and year lists',
+      moveSelection: 'Move the selection (← → in grid view and similar)',
+      moveToEnds: 'Go to the first / last song',
+      extendSelection: 'Extend the selection',
+      selectAll: 'Select all',
+      activate: 'Play the selected song / open the item',
+      removeFromList: 'Remove from the playlist or the queue',
+      showInFinder: 'Show in Finder',
+      rate: 'Rate (0 clears the rating, 1–5 set the stars)',
+      newPlaylist: 'New playlist',
+      newSmartPlaylist: 'New auto playlist',
+      importFolder: 'Import a folder',
+      importFiles: 'Import files',
+      editTrackInfo: 'Edit song info',
+      editAdjacentTrack: 'Go to the previous / next song in the editor',
+      toggleSidebar: 'Show / hide the sidebar',
+      toggleMiniPlayer: 'Toggle the mini player',
+      toggleFullscreen: 'Toggle full screen',
+      settings: 'Open Settings',
+      showShortcuts: 'Show keyboard shortcuts'
+    },
+    or: '/',
+    rangeTo: '–',
+    globalGroup: 'While Using Other Apps (Global Shortcuts)',
+    globalDisabled: 'Turned off. You can turn them on under General in Settings',
+    globalNone: 'No keys assigned. You can assign them under General in Settings'
   },
 
   about: {

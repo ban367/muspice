@@ -337,6 +337,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .constant("DEVICE_MUSIC_DIR", device_sync::MUSIC_DIR)
         .constant("DEVICE_PLAYLISTS_DIR", device_sync::PLAYLISTS_DIR)
         .constant("AUTO_BACKUP_KEEP", backup::AUTO_BACKUP_KEEP)
+        // メニューバーの項目のキー（キーボードショートカットの一覧に使う。ADR-184）
+        .constant("MENU_SHORTCUTS", menu::menu_shortcuts())
         // AIシャッフルで避ける曲（キューの今の位置の前後の件数。フロントが渡す）
         .constant("AI_SHUFFLE_EXCLUSION_WINDOW", ai_shuffle::EXCLUSION_WINDOW)
 }
