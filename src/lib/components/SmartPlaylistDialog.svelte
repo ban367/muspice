@@ -3,6 +3,8 @@
   オートプレイリスト（条件で曲を集めるプレイリスト）の編集画面。新しく作る時と、条件を変える時に使う。
 
   - 条件は、項目・比べ方・値の組の一覧。「すべての条件に合う曲」か「いずれかの条件に合う曲」を選ぶ
+  - 条件のまとまり（1段だけ）を足せる。まとまりごとに、中の条件の「すべて」か「いずれか」を選ぶ
+    （「Aかつ（BまたはC）」。ADR-181）
   - 曲数の上限と並び順を付けられる（上限は、並び順の先頭から選ぶ）
   - 入力を変えるたびに、条件に合う曲数を出す（数えるのはバックエンド）
   - 通常のプレイリスト・ほかのオートプレイリストを条件にできる（このオートプレイリスト自身は選べない。
@@ -24,24 +26,34 @@
   import {
     KEY_VALUES,
     MAX_RULES,
+    MAX_RULE_DATE,
+    MIN_RULE_DATE,
     ORDER_FIELDS,
     RULE_FIELDS,
     RULE_FIELD_IDS,
     changeRuleField,
+    changeRuleOp,
+    flatDrafts,
     initialOrder,
     isDirected,
+    isRuleGroup,
     needsValue,
     newRuleDraft,
+    newRuleGroup,
     newSmartRulesForm,
+    nextDraftKey,
     numberUnit,
     opsFor,
     orderFieldLabel,
+    removeEntry,
     ruleFieldLabel,
     ruleOpLabel,
     toSmartRules,
     toSmartRulesForm,
     type RuleDraft,
-    type RuleField
+    type RuleEntryDraft,
+    type RuleField,
+    type RuleOp
   } from '#lib/utils/smartPlaylist.js';
   import { validatePlaylistName, toSafeString } from '#lib/utils/validation.js';
   import { Modal, Icon } from '#lib/components/ui/index.js';
@@ -71,11 +83,12 @@
 
   let name = $state(target?.name ?? '');
   let matchMode = $state(initial.matchMode);
-  let drafts = $state<RuleDraft[]>([...initial.drafts]);
+  let entries = $state<RuleEntryDraft[]>([...initial.drafts]);
+  /** まとまりの中のものも含めた、すべての条件 */
+  const drafts = $derived(flatDrafts(entries));
   let isLimited = $state(initial.isLimited);
   let limit = $state(initial.limit);
   let order = $state(initial.order);
-  let nextKey = initial.drafts.length;
 
   /** 保存しようとしたか（値を入れていない条件の指摘は、保存しようとしてから出す） */
   let hasTriedSaving = $state(false);
@@ -91,12 +104,15 @@
   const isUnknownChoice = (kind: 'playlist' | 'smartPlaylist', id: string) =>
     id !== '' && !choicesByKind[kind].some((choice) => choice.id === id);
 
-  const result = $derived(toSmartRules({ matchMode, drafts, isLimited, limit, order }));
+  const result = $derived(toSmartRules({ matchMode, drafts: entries, isLimited, limit, order }));
   const nameError = $derived(validatePlaylistName(name.trim()).error ?? null);
   const inputError = $derived.by(() => {
     if (result.error === null) return null;
     const isMissingValue =
       result.error === 'valueRequired' ||
+      result.error === 'dateRequired' ||
+      // 日付は、年を打っている途中でも値になる（`0002-01-01`など）
+      result.error === 'dateInvalid' ||
       result.error === 'playlistRequired' ||
       result.error === 'smartPlaylistRequired';
     if (isMissingValue && !hasTriedSaving) return null;
@@ -124,16 +140,25 @@
   const updateMutation = useUpdateSmartPlaylistMutation();
   const isSaving = $derived(createMutation.isPending || updateMutation.isPending);
 
-  function addRule() {
-    drafts.push(newRuleDraft(nextKey++));
+  /** 条件を足す（`list`は、条件の一覧か、まとまりの中の一覧） */
+  function addRule(list: RuleEntryDraft[] | RuleDraft[]) {
+    list.push(newRuleDraft(nextDraftKey(entries)));
   }
 
-  function removeRule(key: number) {
-    drafts = drafts.filter((draft) => draft.key !== key);
+  function addGroup() {
+    entries.push(newRuleGroup(nextDraftKey(entries), matchMode));
   }
 
-  function setField(index: number, field: RuleField) {
-    drafts[index] = changeRuleField(drafts[index], field);
+  function remove(key: number) {
+    entries = removeEntry(entries, key);
+  }
+
+  function setField(draft: RuleDraft, field: RuleField) {
+    Object.assign(draft, changeRuleField(draft, field));
+  }
+
+  function setOp(draft: RuleDraft, op: RuleOp) {
+    Object.assign(draft, changeRuleOp(draft, op));
   }
 
   async function handleSave() {
@@ -159,6 +184,174 @@
     }
   }
 </script>
+
+<!-- 1つの条件の行（まとまりの外と中で、同じものを使う） -->
+{#snippet ruleRow(draft: RuleDraft)}
+  {const definition = $derived(RULE_FIELDS[draft.field])}
+  <li class={['rule', { invalid: invalidRuleKey === draft.key }]}>
+    <select
+      class="form-input rule-field"
+      value={draft.field}
+      onchange={(e) => setField(draft, e.currentTarget.value as RuleField)}
+      aria-label={m.smartPlaylist.ruleField}
+      disabled={isSaving}
+    >
+      {#each RULE_FIELD_IDS as field (field)}
+        <option value={field}>{ruleFieldLabel(field)}</option>
+      {/each}
+    </select>
+    <select
+      class="form-input rule-op"
+      value={draft.op}
+      onchange={(e) => setOp(draft, e.currentTarget.value as RuleOp)}
+      aria-label={m.smartPlaylist.ruleOp}
+      disabled={isSaving}
+    >
+      {#each opsFor(draft.field) as op (op)}
+        <option value={op}>{ruleOpLabel(draft.field, op)}</option>
+      {/each}
+    </select>
+
+    <div class="rule-value">
+      {#if !needsValue(draft)}
+        <!-- 値のいらない比べ方（空かどうか・お気に入りかどうか） -->
+      {:else if definition.kind === 'playlist' || definition.kind === 'smartPlaylist'}
+        {const isPlaylist = $derived(definition.kind === 'playlist')}
+        <select
+          class="form-input"
+          bind:value={draft.value}
+          aria-label={m.smartPlaylist.ruleValue}
+          disabled={isSaving}
+        >
+          <option value="" disabled>
+            {isPlaylist ? m.smartPlaylist.choosePlaylist : m.smartPlaylist.chooseSmartPlaylist}
+          </option>
+          {#if isUnknownChoice(definition.kind, draft.value)}
+            <option value={draft.value}>
+              {isPlaylist ? m.smartPlaylist.deletedPlaylist : m.smartPlaylist.deletedSmartPlaylist}
+            </option>
+          {/if}
+          {#each choicesByKind[definition.kind] as choice (choice.id)}
+            <option value={choice.id}>{choice.name}</option>
+          {/each}
+        </select>
+      {:else if definition.kind === 'key'}
+        <select
+          class="form-input compact"
+          bind:value={draft.value}
+          aria-label={m.smartPlaylist.ruleValue}
+          disabled={isSaving}
+        >
+          {#each KEY_VALUES as key (key)}
+            <option value={String(key)}>{formatMusicKey(key)}</option>
+          {/each}
+        </select>
+      {:else if definition.kind === 'text'}
+        <input
+          type="text"
+          class="form-input"
+          bind:value={draft.value}
+          aria-label={m.smartPlaylist.ruleValue}
+          autocomplete="off"
+          spellcheck="false"
+          disabled={isSaving}
+        />
+      {:else if draft.op === 'between' && definition.kind === 'date'}
+        <input
+          type="date"
+          class="form-input date"
+          bind:value={draft.value}
+          min={MIN_RULE_DATE}
+          max={MAX_RULE_DATE}
+          aria-label={m.smartPlaylist.ruleDateFrom}
+          disabled={isSaving}
+        />
+        <span class="unit">{m.common.rangeSeparator}</span>
+        <input
+          type="date"
+          class="form-input date"
+          bind:value={draft.valueTo}
+          min={MIN_RULE_DATE}
+          max={MAX_RULE_DATE}
+          aria-label={m.smartPlaylist.ruleDateTo}
+          disabled={isSaving}
+        />
+      {:else if definition.input === 'rating'}
+        <select
+          class="form-input compact"
+          bind:value={draft.value}
+          aria-label={m.smartPlaylist.ruleValue}
+          disabled={isSaving}
+        >
+          {#each ratings as rating (rating)}
+            <option value={String(rating)}>
+              {rating === 0 ? m.smartPlaylist.noRating : formatRatingStars(rating)}
+            </option>
+          {/each}
+        </select>
+        {#if draft.op === 'between'}
+          <span class="unit">{m.common.rangeSeparator}</span>
+          <select
+            class="form-input compact"
+            bind:value={draft.valueTo}
+            aria-label={m.smartPlaylist.ruleValueTo}
+            disabled={isSaving}
+          >
+            {#each ratings as rating (rating)}
+              <option value={String(rating)}>
+                {rating === 0 ? m.smartPlaylist.noRating : formatRatingStars(rating)}
+              </option>
+            {/each}
+          </select>
+        {/if}
+      {:else}
+        <input
+          type="text"
+          inputmode={definition.input === 'minutes' || definition.input === 'kilohertz'
+            ? 'decimal'
+            : 'numeric'}
+          class="form-input number"
+          bind:value={draft.value}
+          aria-label={m.smartPlaylist.ruleValue}
+          autocomplete="off"
+          disabled={isSaving}
+        />
+        {#if draft.op === 'between'}
+          <span class="unit">{m.common.rangeSeparator}</span>
+          <input
+            type="text"
+            inputmode={definition.input === 'minutes' || definition.input === 'kilohertz'
+              ? 'decimal'
+              : 'numeric'}
+            class="form-input number"
+            bind:value={draft.valueTo}
+            aria-label={m.smartPlaylist.ruleValueTo}
+            autocomplete="off"
+            disabled={isSaving}
+          />
+        {/if}
+        {#if definition.kind === 'date'}
+          <span class="unit">{m.smartPlaylist.days}</span>
+        {:else if definition.input === 'minutes'}
+          <span class="unit">{m.smartPlaylist.minutesUnit}</span>
+        {:else if numberUnit(draft.field as NumberField)}
+          <span class="unit">{numberUnit(draft.field as NumberField)}</span>
+        {/if}
+      {/if}
+    </div>
+
+    <button
+      type="button"
+      class="btn-icon remove"
+      onclick={() => remove(draft.key)}
+      title={m.smartPlaylist.removeRule}
+      aria-label={m.smartPlaylist.removeRule}
+      disabled={isSaving}
+    >
+      <Icon name="close" class="w-4 h-4" />
+    </button>
+  </li>
+{/snippet}
 
 <Modal
   open
@@ -191,7 +384,7 @@
 
     <div class="section-header">
       <h3 class="section-title">{m.smartPlaylist.rules}</h3>
-      {#if drafts.length > 1}
+      {#if entries.length > 1}
         <label class="inline">
           <span class="sr-only">{m.smartPlaylist.match}</span>
           <select class="form-input compact" bind:value={matchMode} disabled={isSaving}>
@@ -204,154 +397,48 @@
     </div>
 
     <ul class="rules">
-      {#each drafts as draft, index (draft.key)}
-        {const definition = $derived(RULE_FIELDS[draft.field])}
-        <li class={['rule', { invalid: invalidRuleKey === draft.key }]}>
-          <select
-            class="form-input rule-field"
-            value={draft.field}
-            onchange={(e) => setField(index, e.currentTarget.value as RuleField)}
-            aria-label={m.smartPlaylist.ruleField}
-            disabled={isSaving}
-          >
-            {#each RULE_FIELD_IDS as field (field)}
-              <option value={field}>{ruleFieldLabel(field)}</option>
-            {/each}
-          </select>
-          <select
-            class="form-input rule-op"
-            bind:value={draft.op}
-            aria-label={m.smartPlaylist.ruleOp}
-            disabled={isSaving}
-          >
-            {#each opsFor(draft.field) as op (op)}
-              <option value={op}>{ruleOpLabel(draft.field, op)}</option>
-            {/each}
-          </select>
-
-          <div class="rule-value">
-            {#if !needsValue(draft)}
-              <!-- 値のいらない比べ方（空かどうか・お気に入りかどうか） -->
-            {:else if definition.kind === 'playlist' || definition.kind === 'smartPlaylist'}
-              {const isPlaylist = $derived(definition.kind === 'playlist')}
-              <select
-                class="form-input"
-                bind:value={draft.value}
-                aria-label={m.smartPlaylist.ruleValue}
-                disabled={isSaving}
-              >
-                <option value="" disabled>
-                  {isPlaylist
-                    ? m.smartPlaylist.choosePlaylist
-                    : m.smartPlaylist.chooseSmartPlaylist}
-                </option>
-                {#if isUnknownChoice(definition.kind, draft.value)}
-                  <option value={draft.value}>
-                    {isPlaylist
-                      ? m.smartPlaylist.deletedPlaylist
-                      : m.smartPlaylist.deletedSmartPlaylist}
-                  </option>
-                {/if}
-                {#each choicesByKind[definition.kind] as choice (choice.id)}
-                  <option value={choice.id}>{choice.name}</option>
-                {/each}
-              </select>
-            {:else if definition.kind === 'key'}
+      {#each entries as entry (entry.key)}
+        {#if isRuleGroup(entry)}
+          <li class="group">
+            <div class="group-header">
               <select
                 class="form-input compact"
-                bind:value={draft.value}
-                aria-label={m.smartPlaylist.ruleValue}
+                bind:value={entry.matchMode}
+                aria-label={m.smartPlaylist.group}
                 disabled={isSaving}
               >
-                {#each KEY_VALUES as key (key)}
-                  <option value={String(key)}>{formatMusicKey(key)}</option>
+                {#each matchModes as mode (mode)}
+                  <option value={mode}>{m.smartPlaylist.groupMatchModes[mode]}</option>
                 {/each}
               </select>
-            {:else if definition.kind === 'text'}
-              <input
-                type="text"
-                class="form-input"
-                bind:value={draft.value}
-                aria-label={m.smartPlaylist.ruleValue}
-                autocomplete="off"
-                spellcheck="false"
-                disabled={isSaving}
-              />
-            {:else if definition.input === 'rating'}
-              <select
-                class="form-input compact"
-                bind:value={draft.value}
-                aria-label={m.smartPlaylist.ruleValue}
+              <button
+                type="button"
+                class="btn-icon remove"
+                onclick={() => remove(entry.key)}
+                title={m.smartPlaylist.removeGroup}
+                aria-label={m.smartPlaylist.removeGroup}
                 disabled={isSaving}
               >
-                {#each ratings as rating (rating)}
-                  <option value={String(rating)}>
-                    {rating === 0 ? m.smartPlaylist.noRating : formatRatingStars(rating)}
-                  </option>
-                {/each}
-              </select>
-              {#if draft.op === 'between'}
-                <span class="unit">{m.common.rangeSeparator}</span>
-                <select
-                  class="form-input compact"
-                  bind:value={draft.valueTo}
-                  aria-label={m.smartPlaylist.ruleValueTo}
-                  disabled={isSaving}
-                >
-                  {#each ratings as rating (rating)}
-                    <option value={String(rating)}>
-                      {rating === 0 ? m.smartPlaylist.noRating : formatRatingStars(rating)}
-                    </option>
-                  {/each}
-                </select>
-              {/if}
-            {:else}
-              <input
-                type="text"
-                inputmode={definition.input === 'minutes' || definition.input === 'kilohertz'
-                  ? 'decimal'
-                  : 'numeric'}
-                class="form-input number"
-                bind:value={draft.value}
-                aria-label={m.smartPlaylist.ruleValue}
-                autocomplete="off"
-                disabled={isSaving}
-              />
-              {#if draft.op === 'between'}
-                <span class="unit">{m.common.rangeSeparator}</span>
-                <input
-                  type="text"
-                  inputmode={definition.input === 'minutes' || definition.input === 'kilohertz'
-                    ? 'decimal'
-                    : 'numeric'}
-                  class="form-input number"
-                  bind:value={draft.valueTo}
-                  aria-label={m.smartPlaylist.ruleValueTo}
-                  autocomplete="off"
-                  disabled={isSaving}
-                />
-              {/if}
-              {#if definition.kind === 'date'}
-                <span class="unit">{m.smartPlaylist.days}</span>
-              {:else if definition.input === 'minutes'}
-                <span class="unit">{m.smartPlaylist.minutesUnit}</span>
-              {:else if numberUnit(draft.field as NumberField)}
-                <span class="unit">{numberUnit(draft.field as NumberField)}</span>
-              {/if}
-            {/if}
-          </div>
-
-          <button
-            type="button"
-            class="btn-icon remove"
-            onclick={() => removeRule(draft.key)}
-            title={m.smartPlaylist.removeRule}
-            aria-label={m.smartPlaylist.removeRule}
-            disabled={isSaving}
-          >
-            <Icon name="close" class="w-4 h-4" />
-          </button>
-        </li>
+                <Icon name="close" class="w-4 h-4" />
+              </button>
+            </div>
+            <ul class="rules">
+              {#each entry.drafts as draft (draft.key)}
+                {@render ruleRow(draft)}
+              {/each}
+            </ul>
+            <button
+              type="button"
+              class="btn-secondary add"
+              onclick={() => addRule(entry.drafts)}
+              disabled={isSaving || drafts.length >= MAX_RULES}
+            >
+              {m.smartPlaylist.addRule}
+            </button>
+          </li>
+        {:else}
+          {@render ruleRow(entry)}
+        {/if}
       {/each}
     </ul>
 
@@ -359,16 +446,30 @@
       <p class="hint">{m.smartPlaylist.noRules}</p>
     {/if}
 
-    <button
-      type="button"
-      class="btn-secondary add"
-      onclick={addRule}
-      disabled={isSaving || drafts.length >= MAX_RULES}
-    >
-      {m.smartPlaylist.addRule}
-    </button>
+    <div class="add-buttons">
+      <button
+        type="button"
+        class="btn-secondary add"
+        onclick={() => addRule(entries)}
+        disabled={isSaving || drafts.length >= MAX_RULES}
+      >
+        {m.smartPlaylist.addRule}
+      </button>
+      <button
+        type="button"
+        class="btn-secondary add"
+        onclick={addGroup}
+        title={m.smartPlaylist.addGroupTitle}
+        disabled={isSaving || drafts.length >= MAX_RULES}
+      >
+        {m.smartPlaylist.addGroup}
+      </button>
+    </div>
     {#if drafts.some((draft) => RULE_FIELDS[draft.field].kind === 'text' && needsValue(draft))}
       <p class="hint">{m.smartPlaylist.textHint}</p>
+    {/if}
+    {#if drafts.some((draft) => RULE_FIELDS[draft.field].kind === 'date' && draft.op === 'between')}
+      <p class="hint">{m.smartPlaylist.dateRangeHint}</p>
     {/if}
 
     <div class="section-header">
@@ -486,6 +587,15 @@
     @apply flex items-center gap-2 min-w-0;
   }
 
+  /* 条件のまとまり（中の条件の組み合わせ方・条件の一覧・条件を足すボタン） */
+  .group {
+    @apply p-2 rounded border border-border;
+  }
+
+  .group-header {
+    @apply flex items-center justify-between gap-2 mb-2;
+  }
+
   /* 選ぶ内容に合わせた幅にする（`.form-input`は、既定で幅いっぱいになる） */
   .compact {
     @apply w-auto;
@@ -493,6 +603,10 @@
 
   .number {
     @apply w-24 text-right;
+  }
+
+  .date {
+    @apply flex-1 min-w-0 px-2;
   }
 
   .unit {
@@ -505,6 +619,10 @@
 
   .add {
     @apply mt-2;
+  }
+
+  .add-buttons {
+    @apply flex flex-wrap gap-2;
   }
 
   .options {

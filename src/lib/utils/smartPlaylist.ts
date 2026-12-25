@@ -3,6 +3,9 @@
  *
  * 条件に合う曲はバックエンド（Rustの`smart_playlist/rules.rs`）が求める。ここでは、編集画面の入力
  * （文字列のままの値）と、保存する条件（`SmartRules`）との変換・検証と、条件の説明文を扱う。
+ *
+ * 条件は、1段だけのまとまり（`kind: 'group'`。ADR-181）にできる。条件を1つずつ見て回る時は、まとまりの中の
+ * 条件が抜けないように、`flatRules`・`flatDrafts`を使う。
  */
 import type {
   DateField,
@@ -21,6 +24,15 @@ import type {
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { MAX_RATING, formatRatingStars } from './rating.js';
 import { formatMusicKey } from './musicKey.js';
+import { formatDate } from './format.js';
+
+/** 1つの条件（まとまりではないもの） */
+export type SingleRule = Exclude<SmartRule, { kind: 'group' }>;
+
+/** 条件を、まとまりの中のものも含めて、1つずつ取り出す（まとまり自体は含まない） */
+export function flatRules(rules: readonly SmartRule[]): SingleRule[] {
+  return rules.flatMap((rule) => (rule.kind === 'group' ? flatRules(rule.rules) : [rule]));
+}
 
 /** 条件にできる項目 */
 export type RuleField =
@@ -28,6 +40,7 @@ export type RuleField =
   | NumberField
   | DateField
   | 'favorite'
+  | 'compilation'
   | 'inMusicFolder'
   | 'analyzedKey'
   | 'playlist'
@@ -35,11 +48,11 @@ export type RuleField =
   | 'missing';
 
 /** 項目の種類（比べ方・値の入力の形が決まる） */
-export type RuleKind = SmartRule['kind'];
+export type RuleKind = SingleRule['kind'];
 
 /**
- * お気に入り・音楽フォルダの中にあるか・見つからないか・プレイリスト（オートプレイリスト）に
- * 入っているかの比べ方（保存する条件では、プレイリスト以外は`value`の真偽にする）
+ * お気に入り・コンピレーション・音楽フォルダの中にあるか・見つからないか・プレイリスト
+ * （オートプレイリスト）に入っているかの比べ方（保存する条件では、プレイリスト以外は`value`の真偽にする）
  */
 export type FavoriteOp = 'is' | 'isNot';
 
@@ -67,6 +80,7 @@ export const RULE_FIELDS: Record<RuleField, RuleFieldDefinition> = {
   grouping: { kind: 'text' },
   genre: { kind: 'text' },
   comment: { kind: 'text' },
+  compilation: { kind: 'compilation' },
   year: { kind: 'number', input: 'integer' },
   rating: { kind: 'number', input: 'rating' },
   favorite: { kind: 'favorite' },
@@ -103,10 +117,32 @@ const TEXT_OPS: readonly TextOp[] = [
   'isEmpty',
   'isNotEmpty'
 ];
-const NUMBER_OPS: readonly NumberOp[] = ['is', 'isNot', 'atLeast', 'atMost', 'between'];
-const DATE_OPS: readonly DateOp[] = ['inLast', 'notInLast', 'isEmpty', 'isNotEmpty'];
+const NUMBER_OPS: readonly NumberOp[] = [
+  'is',
+  'isNot',
+  'atLeast',
+  'atMost',
+  'between',
+  'isEmpty',
+  'isNotEmpty'
+];
+const DATE_OPS: readonly DateOp[] = ['inLast', 'notInLast', 'between', 'isEmpty', 'isNotEmpty'];
 const FAVORITE_OPS: readonly FavoriteOp[] = ['is', 'isNot'];
 const KEY_OPS: readonly KeyOp[] = ['is', 'isNot', 'isEmpty', 'isNotEmpty'];
+
+/**
+ * どの曲も必ず値を持つ、数値・日付の項目（「ない・ある」を選べるようにしない）
+ *
+ * 評価は、「評価なし」と等しいかで選べる。
+ */
+const ALWAYS_PRESENT_FIELDS: ReadonlySet<RuleField> = new Set<RuleField>([
+  'rating',
+  'playCount',
+  'skipCount',
+  'createdAt'
+]);
+
+const isEmptyOp = (op: RuleOp) => op === 'isEmpty' || op === 'isNotEmpty';
 
 /**
  * キーの条件で選べる値（主音の音名 + 12 × 調。ハ長調・ハ短調・変ニ長調…の順）
@@ -140,18 +176,23 @@ const MAX_KEY = 23;
 const MAX_NUMBER = 1_000_000;
 const MAX_DAYS = 36_500;
 const MAX_TEXT_LENGTH = 255;
+/** 期間の条件で指定できる、最初の日と最後の日（Rustの`DATE_YEARS`と同じ） */
+export const MIN_RULE_DATE = '1900-01-01';
+export const MAX_RULE_DATE = '2999-12-31';
 
 /** 項目で選べる比べ方 */
 export function opsFor(field: RuleField): readonly RuleOp[] {
+  const withoutEmpty = (ops: readonly RuleOp[]) =>
+    ALWAYS_PRESENT_FIELDS.has(field) ? ops.filter((op) => !isEmptyOp(op)) : ops;
   switch (RULE_FIELDS[field].kind) {
     case 'text':
       return TEXT_OPS;
     case 'number':
-      return NUMBER_OPS;
+      return withoutEmpty(NUMBER_OPS);
     case 'date':
-      // 追加日はどの曲にもあるため、「なし・あり」は出さない
-      return field === 'createdAt' ? DATE_OPS.slice(0, 2) : DATE_OPS;
+      return withoutEmpty(DATE_OPS);
     case 'favorite':
+    case 'compilation':
     case 'inMusicFolder':
     case 'missing':
     case 'playlist':
@@ -168,17 +209,72 @@ export interface RuleDraft {
   key: number;
   field: RuleField;
   op: RuleOp;
-  /** 値（文字列・数値・日数。キーは`KEY_VALUES`の値、プレイリスト・オートプレイリストはID） */
+  /**
+   * 値（文字列・数値・日数。キーは`KEY_VALUES`の値、プレイリスト・オートプレイリストはID。期間の条件は、
+   * 最初の日（`YYYY-MM-DD`））
+   */
   value: string;
-  /** 範囲の条件の、大きい方の値 */
+  /** 範囲の条件の、大きい方の値（期間の条件は、最後の日） */
   valueTo: string;
+}
+
+/** 編集画面の、条件のまとまり（中の条件の組み合わせ方を、まとまりごとに選ぶ。ADR-181） */
+export interface RuleGroupDraft {
+  /** 行を見分ける番号（条件の番号とも重ならない） */
+  key: number;
+  matchMode: MatchMode;
+  drafts: RuleDraft[];
+}
+
+/** 編集画面の条件の一覧に並ぶもの（1つの条件か、まとまり） */
+export type RuleEntryDraft = RuleDraft | RuleGroupDraft;
+
+export const isRuleGroup = (entry: RuleEntryDraft): entry is RuleGroupDraft => 'drafts' in entry;
+
+/** 編集画面の条件を、まとまりの中のものも含めて、1つずつ取り出す（まとまり自体は含まない） */
+export function flatDrafts(entries: readonly RuleEntryDraft[]): RuleDraft[] {
+  return entries.flatMap((entry) => (isRuleGroup(entry) ? entry.drafts : [entry]));
+}
+
+/** まだ使っていない、行を見分ける番号 */
+export const nextDraftKey = (entries: readonly RuleEntryDraft[]): number =>
+  Math.max(-1, ...[...entries, ...flatDrafts(entries)].map((entry) => entry.key)) + 1;
+
+/**
+ * 新しいまとまり（空の条件を1つ持つ）
+ *
+ * 組み合わせ方は、外側と違う方から始める（「すべて」の中なら「いずれか」。同じなら、まとまりにする
+ * 意味がないため）。`key`と、その次の番号を使う。
+ */
+export function newRuleGroup(key: number, outerMode: MatchMode): RuleGroupDraft {
+  return {
+    key,
+    matchMode: outerMode === 'all' ? 'any' : 'all',
+    drafts: [newRuleDraft(key + 1)]
+  };
+}
+
+/** 条件かまとまりを取り除く（最後の条件を取り除いたまとまりは、まとまりごと取り除く） */
+export function removeEntry(entries: readonly RuleEntryDraft[], key: number): RuleEntryDraft[] {
+  return entries.flatMap((entry): RuleEntryDraft[] => {
+    if (entry.key === key) return [];
+    if (!isRuleGroup(entry)) return [entry];
+    const drafts = entry.drafts.filter((draft) => draft.key !== key);
+    return drafts.length === 0 ? [] : [{ ...entry, drafts }];
+  });
 }
 
 /** 値の入力がいる比べ方か（空かどうか・お気に入りかどうかなどは、値がいらない） */
 export function needsValue(draft: Pick<RuleDraft, 'field' | 'op'>): boolean {
-  const kind = RULE_FIELDS[draft.field].kind;
-  if (kind === 'favorite' || kind === 'inMusicFolder' || kind === 'missing') return false;
-  return draft.op !== 'isEmpty' && draft.op !== 'isNotEmpty';
+  switch (RULE_FIELDS[draft.field].kind) {
+    case 'favorite':
+    case 'compilation':
+    case 'inMusicFolder':
+    case 'missing':
+      return false;
+    default:
+      return !isEmptyOp(draft.op);
+  }
 }
 
 /**
@@ -218,7 +314,37 @@ export function changeRuleField(draft: RuleDraft, field: RuleField): RuleDraft {
   if (before.input !== after.input) {
     return { ...draft, field, op, value: initialValue(field), valueTo: initialValue(field) };
   }
-  return { ...draft, field, op };
+  return changeRuleOp({ ...draft, field }, op);
+}
+
+/**
+ * 条件の比べ方を変える（値は残す）
+ *
+ * 日付の項目だけは、値の形が比べ方で変わる（日数か、期間の日付）ため、合わない値を空にする。
+ */
+export function changeRuleOp(draft: RuleDraft, op: RuleOp): RuleDraft {
+  if (RULE_FIELDS[draft.field].kind !== 'date' || isEmptyOp(op)) return { ...draft, op };
+  const isKept = (value: string) => (parseRuleDate(value) !== null) === (op === 'between');
+  return {
+    ...draft,
+    op,
+    value: isKept(draft.value) ? draft.value : '',
+    valueTo: isKept(draft.valueTo) ? draft.valueTo : ''
+  };
+}
+
+/**
+ * 期間の条件の日付（`YYYY-MM-DD`）を、その日の始まりの日時にする（手元の時間帯。読めなければnull）
+ *
+ * ない日付（2月30日など）・範囲の外の年は読まない（Rustの`parse_rule_date`と同じ）。
+ */
+export function parseRuleDate(text: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || text < MIN_RULE_DATE || text > MAX_RULE_DATE)
+    return null;
+  const [year, month, day] = text.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  // ない日付は、`Date`が次の月の日付に直す
+  return date.getMonth() === month - 1 && date.getDate() === day ? date : null;
 }
 
 /** 秒を、分の入力に出す文字列にする（90 → "1.5"） */
@@ -243,53 +369,64 @@ function numberText(field: NumberField, value: number): string {
  *
  * @internal テストのためにexportしている（アプリでは、このモジュールの中だけで使う）
  */
-export function toRuleDrafts(rules: readonly SmartRule[]): RuleDraft[] {
-  return rules.map((rule, key): RuleDraft => {
-    switch (rule.kind) {
-      case 'text':
-        return { key, field: rule.field, op: rule.op, value: rule.value, valueTo: '' };
-      case 'number':
-        return {
-          key,
-          field: rule.field,
-          op: rule.op,
-          value: numberText(rule.field, rule.value),
-          valueTo: rule.valueTo === null ? '' : numberText(rule.field, rule.valueTo)
-        };
-      case 'date':
-        return {
-          key,
-          field: rule.field,
-          op: rule.op,
-          value: rule.days > 0 ? String(rule.days) : '',
-          valueTo: ''
-        };
-      case 'favorite':
-        return { key, field: 'favorite', op: rule.value ? 'is' : 'isNot', value: '', valueTo: '' };
-      case 'inMusicFolder':
-      case 'missing':
-        return {
-          key,
-          field: rule.kind,
-          op: rule.value ? 'is' : 'isNot',
-          value: '',
-          valueTo: ''
-        };
-      case 'key': {
-        const usesValue = rule.op === 'is' || rule.op === 'isNot';
-        return {
-          key,
-          field: 'analyzedKey',
-          op: rule.op,
-          value: usesValue ? String(rule.value) : initialValue('analyzedKey'),
-          valueTo: ''
-        };
-      }
-      case 'playlist':
-      case 'smartPlaylist':
-        return { key, field: rule.kind, op: rule.op, value: rule.playlistId, valueTo: '' };
-    }
+export function toRuleDrafts(rules: readonly SmartRule[]): RuleEntryDraft[] {
+  let nextKey = 0;
+  return rules.map((rule): RuleEntryDraft => {
+    if (rule.kind !== 'group') return toRuleDraft(rule, nextKey++);
+    return {
+      key: nextKey++,
+      matchMode: rule.matchMode,
+      // まとまりの中のまとまりは保存できない（Rust側の検証）ため、ここには来ない
+      drafts: flatRules(rule.rules).map((member) => toRuleDraft(member, nextKey++))
+    };
   });
+}
+
+function toRuleDraft(rule: SingleRule, key: number): RuleDraft {
+  switch (rule.kind) {
+    case 'text':
+      return { key, field: rule.field, op: rule.op, value: rule.value, valueTo: '' };
+    case 'number':
+      return {
+        key,
+        field: rule.field,
+        op: rule.op,
+        value: isEmptyOp(rule.op) ? initialValue(rule.field) : numberText(rule.field, rule.value),
+        valueTo: rule.valueTo === null ? '' : numberText(rule.field, rule.valueTo)
+      };
+    case 'date':
+      return {
+        key,
+        field: rule.field,
+        op: rule.op,
+        value: rule.op === 'between' ? (rule.from ?? '') : rule.days > 0 ? String(rule.days) : '',
+        valueTo: rule.op === 'between' ? (rule.to ?? '') : ''
+      };
+    case 'favorite':
+    case 'compilation':
+    case 'inMusicFolder':
+    case 'missing':
+      return {
+        key,
+        field: rule.kind,
+        op: rule.value ? 'is' : 'isNot',
+        value: '',
+        valueTo: ''
+      };
+    case 'key': {
+      const usesValue = rule.op === 'is' || rule.op === 'isNot';
+      return {
+        key,
+        field: 'analyzedKey',
+        op: rule.op,
+        value: usesValue ? String(rule.value) : initialValue('analyzedKey'),
+        valueTo: ''
+      };
+    }
+    case 'playlist':
+    case 'smartPlaylist':
+      return { key, field: rule.kind, op: rule.op, value: rule.playlistId, valueTo: '' };
+  }
 }
 
 /** 入力の誤りの種類（メッセージは`m.smartPlaylist.errors`） */
@@ -300,6 +437,9 @@ export type SmartRuleError =
   | 'ratingInvalid'
   | 'rangeInvalid'
   | 'daysInvalid'
+  | 'dateRequired'
+  | 'dateInvalid'
+  | 'dateRangeInvalid'
   | 'limitInvalid'
   | 'tooManyRules'
   | 'playlistRequired'
@@ -326,7 +466,7 @@ function parseNumber(field: NumberField, text: string): number | null {
   return Math.round(Number(trimmed) * (input === 'minutes' ? 60 : 1000));
 }
 
-function toRule(draft: RuleDraft): SmartRule | SmartRuleError {
+function toRule(draft: RuleDraft): SingleRule | SmartRuleError {
   const definition = RULE_FIELDS[draft.field];
   switch (definition.kind) {
     case 'text': {
@@ -340,6 +480,7 @@ function toRule(draft: RuleDraft): SmartRule | SmartRuleError {
       const op = draft.op as NumberOp;
       const max = definition.input === 'rating' ? MAX_RATING : MAX_NUMBER;
       const invalid = definition.input === 'rating' ? 'ratingInvalid' : 'numberInvalid';
+      if (!needsValue(draft)) return { kind: 'number', field, op, value: 0, valueTo: null };
       if (draft.value.trim() === '') return 'valueRequired';
       const value = parseNumber(field, draft.value);
       if (value === null || value > max) return invalid;
@@ -354,18 +495,29 @@ function toRule(draft: RuleDraft): SmartRule | SmartRuleError {
     case 'date': {
       const field = draft.field as DateField;
       const op = draft.op as DateOp;
-      if (!needsValue(draft)) return { kind: 'date', field, op, days: 0 };
+      const unused = { days: 0, from: null, to: null };
+      if (!needsValue(draft)) return { kind: 'date', field, op, ...unused };
+      if (op === 'between') {
+        // 片方の日付だけでもよい（その側は限らない）
+        const from = draft.value === '' ? null : draft.value;
+        const to = draft.valueTo === '' ? null : draft.valueTo;
+        if (from === null && to === null) return 'dateRequired';
+        if ([from, to].some((date) => date !== null && parseRuleDate(date) === null)) {
+          return 'dateInvalid';
+        }
+        if (from !== null && to !== null && from > to) return 'dateRangeInvalid';
+        return { kind: 'date', field, op, days: 0, from, to };
+      }
       if (draft.value.trim() === '') return 'valueRequired';
       const days = parseCount(draft.value);
       if (days === null || days < 1 || days > MAX_DAYS) return 'daysInvalid';
-      return { kind: 'date', field, op, days };
+      return { kind: 'date', field, op, ...unused, days };
     }
     case 'favorite':
-      return { kind: 'favorite', value: draft.op === 'is' };
+    case 'compilation':
     case 'inMusicFolder':
-      return { kind: 'inMusicFolder', value: draft.op === 'is' };
     case 'missing':
-      return { kind: 'missing', value: draft.op === 'is' };
+      return { kind: definition.kind, value: draft.op === 'is' };
     case 'key': {
       const op = draft.op as KeyOp;
       if (!needsValue(draft)) return { kind: 'key', op, value: 0 };
@@ -385,7 +537,7 @@ function toRule(draft: RuleDraft): SmartRule | SmartRuleError {
 /** 編集画面の入力 */
 export interface SmartRulesForm {
   matchMode: MatchMode;
-  drafts: readonly RuleDraft[];
+  drafts: readonly RuleEntryDraft[];
   /** 曲数を制限するか */
   isLimited: boolean;
   /** 曲数の上限（入力した文字列） */
@@ -399,13 +551,23 @@ export interface SmartRulesForm {
  * 入力に誤りがある場合は、最初の誤りと、その条件の番号（`RuleDraft.key`）を返す。
  */
 export function toSmartRules(form: SmartRulesForm): SmartRulesResult {
-  if (form.drafts.length > MAX_RULES) return { rules: null, error: 'tooManyRules', ruleKey: null };
+  if (flatDrafts(form.drafts).length > MAX_RULES) {
+    return { rules: null, error: 'tooManyRules', ruleKey: null };
+  }
 
   const rules: SmartRule[] = [];
-  for (const draft of form.drafts) {
-    const rule = toRule(draft);
-    if (typeof rule === 'string') return { rules: null, error: rule, ruleKey: draft.key };
-    rules.push(rule);
+  for (const entry of form.drafts) {
+    const members: SingleRule[] = [];
+    for (const draft of flatDrafts([entry])) {
+      const rule = toRule(draft);
+      if (typeof rule === 'string') return { rules: null, error: rule, ruleKey: draft.key };
+      members.push(rule);
+    }
+    if (isRuleGroup(entry)) {
+      rules.push({ kind: 'group', matchMode: entry.matchMode, rules: members });
+    } else {
+      rules.push(...members);
+    }
   }
 
   let limit: number | null = null;
@@ -534,6 +696,10 @@ export interface RulePlaylistNames {
 
 const NO_NAMES: RulePlaylistNames = { playlist: () => null, smartPlaylist: () => null };
 
+/** 期間の条件の日付を、説明文に出す形にする（一覧の日付の列と同じ形。日付がなければnull） */
+const describeDate = (text: string | null): string | null =>
+  text === null ? null : formatDate(parseRuleDate(text)?.toISOString() ?? null);
+
 /**
  * 条件の説明（オートプレイリストの画面に出す。例: 「ジャンル: 「Jazz」を含む」）
  *
@@ -550,9 +716,16 @@ export function describeRule(rule: SmartRule, names: RulePlaylistNames = NO_NAME
       return describe.rule(ruleFieldLabel(rule.field), describe.number[rule.op](value, valueTo));
     }
     case 'date':
-      return describe.rule(ruleFieldLabel(rule.field), describe.date[rule.op](rule.days));
+      return describe.rule(
+        ruleFieldLabel(rule.field),
+        rule.op === 'between'
+          ? describe.dateRange(describeDate(rule.from), describeDate(rule.to))
+          : describe.date[rule.op](rule.days)
+      );
     case 'favorite':
       return describe.favorite(rule.value);
+    case 'compilation':
+      return describe.compilation(rule.value);
     case 'inMusicFolder':
       return describe.inMusicFolder(rule.value);
     case 'missing':
@@ -571,6 +744,11 @@ export function describeRule(rule: SmartRule, names: RulePlaylistNames = NO_NAME
       return describe.smartPlaylist(
         names.smartPlaylist(rule.playlistId) ?? m.smartPlaylist.deletedSmartPlaylist,
         rule.op === 'is'
+      );
+    case 'group':
+      return describe.group(
+        rule.rules.map((member) => describeRule(member, names)),
+        rule.matchMode
       );
   }
 }

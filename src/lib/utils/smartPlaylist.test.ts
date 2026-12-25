@@ -3,17 +3,25 @@ import type { SmartRule, SmartRules } from '#lib/types/models.js';
 import {
   KEY_VALUES,
   changeRuleField,
+  changeRuleOp,
   describeOrder,
   describeRule,
+  flatDrafts,
+  flatRules,
   initialOrder,
   needsValue,
   newRuleDraft,
+  newRuleGroup,
   newSmartRulesForm,
+  nextDraftKey,
   opsFor,
+  parseRuleDate,
+  removeEntry,
   toRuleDrafts,
   toSmartRules,
   toSmartRulesForm,
   type RuleDraft,
+  type RuleEntryDraft,
   type SmartRulesForm
 } from './smartPlaylist.js';
 
@@ -35,14 +43,35 @@ function form(overrides: Partial<SmartRulesForm> = {}): SmartRulesForm {
 describe('opsFor', () => {
   it('項目の種類に合う比べ方を返す', () => {
     expect(opsFor('artist')).toContain('contains');
-    expect(opsFor('year')).toEqual(['is', 'isNot', 'atLeast', 'atMost', 'between']);
+    expect(opsFor('year')).toEqual([
+      'is',
+      'isNot',
+      'atLeast',
+      'atMost',
+      'between',
+      'isEmpty',
+      'isNotEmpty'
+    ]);
     expect(opsFor('favorite')).toEqual(['is', 'isNot']);
+    expect(opsFor('compilation')).toEqual(['is', 'isNot']);
     expect(opsFor('inMusicFolder')).toEqual(['is', 'isNot']);
-    expect(opsFor('lastPlayedAt')).toEqual(['inLast', 'notInLast', 'isEmpty', 'isNotEmpty']);
+    expect(opsFor('lastPlayedAt')).toEqual([
+      'inLast',
+      'notInLast',
+      'between',
+      'isEmpty',
+      'isNotEmpty'
+    ]);
   });
 
-  it('追加日には「なし・あり」を出さない', () => {
-    expect(opsFor('createdAt')).toEqual(['inLast', 'notInLast']);
+  it('必ず値を持つ項目（評価・再生回数・追加日など）には「ない・ある」を出さない', () => {
+    expect(opsFor('createdAt')).toEqual(['inLast', 'notInLast', 'between']);
+    for (const field of ['rating', 'playCount', 'skipCount'] as const) {
+      expect(opsFor(field)).toEqual(['is', 'isNot', 'atLeast', 'atMost', 'between']);
+    }
+    for (const field of ['trackNumber', 'discNumber', 'bpm', 'analyzedBpm', 'bitrate'] as const) {
+      expect(opsFor(field)).toContain('isEmpty');
+    }
   });
 });
 
@@ -78,6 +107,56 @@ describe('newRuleDraft・changeRuleField', () => {
   it('選べない比べ方は、最初の比べ方にする', () => {
     const before = draft({ field: 'lastPlayedAt', op: 'isEmpty' });
     expect(changeRuleField(before, 'createdAt').op).toBe('inLast');
+    const year = draft({ field: 'year', op: 'isEmpty' });
+    expect(changeRuleField(year, 'playCount').op).toBe('is');
+  });
+});
+
+describe('changeRuleOp', () => {
+  it('値を残して、比べ方だけを変える', () => {
+    const before = draft({ key: 2, field: 'year', op: 'is', value: '1999' });
+    expect(changeRuleOp(before, 'isEmpty')).toEqual({ ...before, op: 'isEmpty' });
+    expect(changeRuleOp(before, 'atLeast')).toEqual({ ...before, op: 'atLeast' });
+  });
+
+  it('日数と期間の日付は形が違うため、合わない値を空にする', () => {
+    const days = draft({ field: 'createdAt', op: 'inLast', value: '30' });
+    expect(changeRuleOp(days, 'notInLast').value).toBe('30');
+    expect(changeRuleOp(days, 'between')).toMatchObject({ value: '', valueTo: '' });
+
+    const range = draft({
+      field: 'lastPlayedAt',
+      op: 'between',
+      value: '2026-01-01',
+      valueTo: '2026-12-31'
+    });
+    // 値のいらない比べ方では残し、戻した時に使う
+    const empty = changeRuleOp(range, 'isEmpty');
+    expect(changeRuleOp(empty, 'between')).toEqual(range);
+    expect(changeRuleOp(empty, 'inLast')).toMatchObject({ value: '', valueTo: '' });
+    // 項目を変えて、比べ方が変わった時も同じ
+    expect(changeRuleField(range, 'createdAt')).toEqual({ ...range, field: 'createdAt' });
+    expect(changeRuleField(empty, 'createdAt')).toMatchObject({ op: 'inLast', value: '' });
+  });
+});
+
+describe('parseRuleDate', () => {
+  it('日付を、手元の時間帯のその日の始まりにする', () => {
+    expect(parseRuleDate('2026-10-01')).toEqual(new Date(2026, 9, 1));
+    expect(parseRuleDate('2028-02-29')).toEqual(new Date(2028, 1, 29));
+  });
+
+  it.each([
+    '',
+    '30',
+    '2026-1-1',
+    '2026-02-29',
+    '2026-13-01',
+    '0002-01-01',
+    '3000-01-01',
+    '2026/01/01'
+  ])('「%s」は読まない', (text) => {
+    expect(parseRuleDate(text)).toBeNull();
   });
 });
 
@@ -87,6 +166,9 @@ describe('needsValue', () => {
     expect(needsValue({ field: 'lastPlayedAt', op: 'isNotEmpty' })).toBe(false);
     expect(needsValue({ field: 'favorite', op: 'is' })).toBe(false);
     expect(needsValue({ field: 'inMusicFolder', op: 'isNot' })).toBe(false);
+    expect(needsValue({ field: 'compilation', op: 'is' })).toBe(false);
+    expect(needsValue({ field: 'year', op: 'isEmpty' })).toBe(false);
+    expect(needsValue({ field: 'createdAt', op: 'between' })).toBe(true);
     expect(needsValue({ field: 'genre', op: 'is' })).toBe(true);
   });
 });
@@ -103,7 +185,17 @@ describe('toSmartRules', () => {
           draft({ key: 3, field: 'lastPlayedAt', op: 'notInLast', value: '90' }),
           draft({ key: 4, field: 'lastPlayedAt', op: 'isEmpty', value: '90' }),
           draft({ key: 5, field: 'favorite', op: 'isNot' }),
-          draft({ key: 6, field: 'genre', op: 'isEmpty', value: '残っていた値' })
+          draft({ key: 6, field: 'genre', op: 'isEmpty', value: '残っていた値' }),
+          draft({ key: 7, field: 'year', op: 'isEmpty', value: '残っていた値' }),
+          draft({
+            key: 8,
+            field: 'createdAt',
+            op: 'between',
+            value: '2026-01-01',
+            valueTo: '2026-12-31'
+          }),
+          draft({ key: 9, field: 'lastPlayedAt', op: 'between', valueTo: '2026-12-31' }),
+          draft({ key: 10, field: 'compilation', op: 'is' })
         ],
         isLimited: true,
         limit: '50',
@@ -120,11 +212,30 @@ describe('toSmartRules', () => {
           { kind: 'number', field: 'year', op: 'between', value: 1990, valueTo: 1999 },
           // 長さは分で入力し、秒で保存する
           { kind: 'number', field: 'duration', op: 'atLeast', value: 450, valueTo: null },
-          { kind: 'date', field: 'lastPlayedAt', op: 'notInLast', days: 90 },
-          { kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0 },
+          { kind: 'date', field: 'lastPlayedAt', op: 'notInLast', days: 90, from: null, to: null },
+          { kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0, from: null, to: null },
           { kind: 'favorite', value: false },
           // 値のいらない比べ方では、残っていた値を保存しない
-          { kind: 'text', field: 'genre', op: 'isEmpty', value: '' }
+          { kind: 'text', field: 'genre', op: 'isEmpty', value: '' },
+          { kind: 'number', field: 'year', op: 'isEmpty', value: 0, valueTo: null },
+          {
+            kind: 'date',
+            field: 'createdAt',
+            op: 'between',
+            days: 0,
+            from: '2026-01-01',
+            to: '2026-12-31'
+          },
+          // 期間は、片方の日付だけでもよい
+          {
+            kind: 'date',
+            field: 'lastPlayedAt',
+            op: 'between',
+            days: 0,
+            from: null,
+            to: '2026-12-31'
+          },
+          { kind: 'compilation', value: true }
         ],
         order: { field: 'playCount', descending: true },
         limit: 50
@@ -154,7 +265,14 @@ describe('toSmartRules', () => {
     ['上の値のない範囲', { field: 'year', op: 'between', value: '1990' }, 'valueRequired'],
     ['逆の範囲', { field: 'year', op: 'between', value: '1999', valueTo: '1990' }, 'rangeInvalid'],
     ['0日', { field: 'createdAt', op: 'inLast', value: '0' }, 'daysInvalid'],
-    ['日数のない条件', { field: 'createdAt', op: 'inLast', value: '' }, 'valueRequired']
+    ['日数のない条件', { field: 'createdAt', op: 'inLast', value: '' }, 'valueRequired'],
+    ['日付のない期間', { field: 'createdAt', op: 'between' }, 'dateRequired'],
+    ['読めない日付', { field: 'createdAt', op: 'between', value: '0002-01-01' }, 'dateInvalid'],
+    [
+      '逆の期間',
+      { field: 'createdAt', op: 'between', value: '2026-12-31', valueTo: '2026-01-01' },
+      'dateRangeInvalid'
+    ]
   ])('%sは、誤りとして条件の番号を返す', (_name, overrides, error) => {
     const result = toSmartRules(
       form({ drafts: [draft({ key: 0, value: 'ok' }), draft({ key: 7, ...overrides })] })
@@ -179,6 +297,107 @@ describe('toSmartRules', () => {
       draft({ key, field: 'favorite', op: 'is' })
     );
     expect(toSmartRules(form({ drafts })).error).toBe('tooManyRules');
+  });
+});
+
+describe('条件のまとまり', () => {
+  const favorite = (key: number) => draft({ key, field: 'favorite', op: 'is' });
+  const grouped: RuleEntryDraft[] = [
+    favorite(0),
+    {
+      key: 1,
+      matchMode: 'any',
+      drafts: [
+        draft({ key: 2, field: 'genre', op: 'is', value: 'Jazz' }),
+        draft({ key: 3, field: 'genre', op: 'is', value: 'Rock' })
+      ]
+    }
+  ];
+  const rules: SmartRule[] = [
+    { kind: 'favorite', value: true },
+    {
+      kind: 'group',
+      matchMode: 'any',
+      rules: [
+        { kind: 'text', field: 'genre', op: 'is', value: 'Jazz' },
+        { kind: 'text', field: 'genre', op: 'is', value: 'Rock' }
+      ]
+    }
+  ];
+
+  it('入力を保存する条件にし、同じ入力に戻せる', () => {
+    expect(toSmartRules(form({ drafts: grouped })).rules?.rules).toEqual(rules);
+    expect(toRuleDrafts(rules)).toEqual(grouped);
+  });
+
+  it('まとまりの中のものも含めて、条件を1つずつ取り出す', () => {
+    expect(flatDrafts(grouped).map((d) => d.key)).toEqual([0, 2, 3]);
+    expect(flatRules(rules).map((rule) => rule.kind)).toEqual(['favorite', 'text', 'text']);
+  });
+
+  it('新しいまとまりは、外側と違う組み合わせ方で、空の条件を1つ持つ', () => {
+    const key = nextDraftKey(grouped);
+    expect(key).toBe(4);
+    expect(newRuleGroup(key, 'all')).toEqual({
+      key: 4,
+      matchMode: 'any',
+      drafts: [newRuleDraft(5)]
+    });
+    expect(newRuleGroup(key, 'any').matchMode).toBe('all');
+    expect(nextDraftKey([...grouped, newRuleGroup(key, 'all')])).toBe(6);
+    expect(nextDraftKey([])).toBe(0);
+  });
+
+  it('条件・まとまりを取り除く（最後の条件を取り除いたまとまりは、まとまりごと取り除く）', () => {
+    expect(removeEntry(grouped, 0)).toEqual([grouped[1]]);
+    expect(removeEntry(grouped, 1)).toEqual([grouped[0]]);
+    const one = removeEntry(grouped, 2);
+    expect(flatDrafts(one).map((d) => d.key)).toEqual([0, 3]);
+    expect(removeEntry(one, 3)).toEqual([grouped[0]]);
+  });
+
+  it('まとまりの中の誤りは、その条件の番号を返す', () => {
+    const wrong: RuleEntryDraft[] = [
+      favorite(0),
+      { key: 1, matchMode: 'any', drafts: [favorite(2), draft({ key: 3, value: '' })] }
+    ];
+    expect(toSmartRules(form({ drafts: wrong }))).toEqual({
+      rules: null,
+      error: 'valueRequired',
+      ruleKey: 3
+    });
+  });
+
+  it('条件の数の上限は、まとまりの中も合わせて数える', () => {
+    const drafts = (count: number, first: number) =>
+      Array.from({ length: count }, (_, index) => favorite(first + index));
+    const group = (count: number): RuleEntryDraft => ({
+      key: 0,
+      matchMode: 'any',
+      drafts: drafts(count, 1)
+    });
+    expect(toSmartRules(form({ drafts: [group(25), ...drafts(25, 100)] })).error).toBeNull();
+    expect(toSmartRules(form({ drafts: [group(25), ...drafts(26, 100)] })).error).toBe(
+      'tooManyRules'
+    );
+  });
+
+  it('1つの文で説明する', () => {
+    expect(describeRule(rules[1])).toBe('ジャンル: 「Jazz」 または ジャンル: 「Rock」');
+    const names = { playlist: () => '車では聴かない', smartPlaylist: () => null };
+    expect(
+      describeRule(
+        {
+          kind: 'group',
+          matchMode: 'all',
+          rules: [
+            { kind: 'favorite', value: true },
+            { kind: 'playlist', op: 'isNot', playlistId: 'p1' }
+          ]
+        },
+        names
+      )
+    ).toBe('お気に入り かつ 「車では聴かない」に入っていない');
   });
 });
 
@@ -245,10 +464,22 @@ describe('新しい項目（キー・プレイリスト・見つからない曲�
       { kind: 'missing', value: false },
       { kind: 'number', field: 'sampleRate', op: 'between', value: 44_100, valueTo: 48_000 },
       { kind: 'number', field: 'analyzedBpm', op: 'atLeast', value: 120, valueTo: null },
-      { kind: 'text', field: 'grouping', op: 'contains', value: 'Live' }
+      { kind: 'text', field: 'grouping', op: 'contains', value: 'Live' },
+      { kind: 'number', field: 'trackNumber', op: 'isEmpty', value: 0, valueTo: null },
+      { kind: 'compilation', value: false },
+      {
+        kind: 'date',
+        field: 'createdAt',
+        op: 'between',
+        days: 0,
+        from: '2026-01-01',
+        to: null
+      }
     ];
     const drafts = toRuleDrafts(rules);
     expect(drafts[5]).toMatchObject({ value: '44.1', valueTo: '48' });
+    // 値のいらない比べ方では、値の入力を空にしておく
+    expect(drafts[8]).toMatchObject({ op: 'isEmpty', value: '' });
     expect(toSmartRules(form({ drafts })).rules?.rules).toEqual(rules);
   });
 });
@@ -260,8 +491,8 @@ describe('toSmartRulesForm・toRuleDrafts', () => {
       { kind: 'text', field: 'path', op: 'contains', value: '/Live/' },
       { kind: 'number', field: 'duration', op: 'between', value: 90, valueTo: 600 },
       { kind: 'number', field: 'rating', op: 'atLeast', value: 4, valueTo: null },
-      { kind: 'date', field: 'createdAt', op: 'inLast', days: 30 },
-      { kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0 },
+      { kind: 'date', field: 'createdAt', op: 'inLast', days: 30, from: null, to: null },
+      { kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0, from: null, to: null },
       { kind: 'favorite', value: true }
     ],
     order: { field: 'random', descending: false },
@@ -271,7 +502,7 @@ describe('toSmartRulesForm・toRuleDrafts', () => {
   it('保存してある条件を入力にし、入力から同じ条件に戻せる', () => {
     const restored = toSmartRulesForm(rules);
 
-    expect(restored.drafts.map(({ value, valueTo }) => [value, valueTo])).toEqual([
+    expect(flatDrafts(restored.drafts).map(({ value, valueTo }) => [value, valueTo])).toEqual([
       ['/Live/', ''],
       // 秒で保存した長さは、分で出す
       ['1.5', '10'],
@@ -327,10 +558,36 @@ describe('describeRule・describeOrder', () => {
       'ビットレート: 320 kbps以上'
     ],
     [
-      { kind: 'date', field: 'lastPlayedAt', op: 'notInLast', days: 90 },
+      { kind: 'date', field: 'lastPlayedAt', op: 'notInLast', days: 90, from: null, to: null },
       '最終再生日: 過去90日より前'
     ],
-    [{ kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0 }, '最終再生日: なし'],
+    [
+      { kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0, from: null, to: null },
+      '最終再生日: なし'
+    ],
+    [
+      { kind: 'date', field: 'createdAt', op: 'between', days: 0, from: '2026-01-01', to: null },
+      '追加日: 2026年1月1日以降'
+    ],
+    [
+      { kind: 'date', field: 'createdAt', op: 'between', days: 0, from: null, to: '2026-12-31' },
+      '追加日: 2026年12月31日以前'
+    ],
+    [
+      {
+        kind: 'date',
+        field: 'lastPlayedAt',
+        op: 'between',
+        days: 0,
+        from: '2026-01-01',
+        to: '2026-12-31'
+      },
+      '最終再生日: 2026年1月1日〜2026年12月31日'
+    ],
+    [{ kind: 'number', field: 'year', op: 'isEmpty', value: 0, valueTo: null }, '年: なし'],
+    [{ kind: 'number', field: 'bpm', op: 'isNotEmpty', value: 0, valueTo: null }, 'BPM: あり'],
+    [{ kind: 'compilation', value: true }, 'コンピレーション'],
+    [{ kind: 'compilation', value: false }, 'コンピレーションではない'],
     [{ kind: 'favorite', value: true }, 'お気に入り'],
     [{ kind: 'favorite', value: false }, 'お気に入りではない'],
     [{ kind: 'inMusicFolder', value: true }, '音楽フォルダの中にある'],
