@@ -129,7 +129,7 @@ describe('findSmartPlaylistTracks', () => {
       field: 'createdAt' | 'lastPlayedAt',
       op: 'inLast' | 'notInLast' | 'isEmpty' | 'isNotEmpty',
       days: number
-    ) => match({ kind: 'date', field, op, days });
+    ) => match({ kind: 'date', field, op, days, from: null, to: null });
 
     expect(date('createdAt', 'inLast', 7)).toEqual(['a']);
     expect(date('createdAt', 'notInLast', 7)).toEqual(['b', 'c', 'd']);
@@ -137,6 +137,86 @@ describe('findSmartPlaylistTracks', () => {
     expect(date('lastPlayedAt', 'notInLast', 30)).toEqual(['b', 'c', 'd']);
     expect(date('lastPlayedAt', 'isEmpty', 0)).toEqual(['b', 'd']);
     expect(date('lastPlayedAt', 'isNotEmpty', 0)).toEqual(['a', 'c']);
+  });
+
+  it('値がないこと・あることで比べる（0は、値がないものとして扱う）', () => {
+    const library = [
+      track('a', { trackNumber: 1, year: 1999 }),
+      track('b', { trackNumber: 0, year: null }),
+      track('c', { trackNumber: null, year: null })
+    ];
+    const find = (field: 'trackNumber' | 'year' | 'bpm', op: 'isEmpty' | 'isNotEmpty') =>
+      ids(rules({ rules: [{ kind: 'number', field, op, value: 0, valueTo: null }] }), 1, library);
+
+    expect(find('trackNumber', 'isEmpty')).toEqual(['b', 'c']);
+    expect(find('trackNumber', 'isNotEmpty')).toEqual(['a']);
+    expect(find('year', 'isEmpty')).toEqual(['b', 'c']);
+    expect(find('bpm', 'isEmpty')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('期間は、手元の時間帯の日の境目で、両端の日を含めて比べる', () => {
+    const at = (...args: [number, number, number, number, number, number]) =>
+      new Date(...args).toISOString();
+    const library = [
+      track('a', { createdAt: at(2026, 9, 1, 0, 0, 0), lastPlayedAt: at(2026, 9, 1, 12, 0, 0) }),
+      track('b', { createdAt: at(2026, 9, 2, 23, 59, 59) }),
+      track('c', { createdAt: at(2026, 9, 3, 0, 0, 0) }),
+      track('d', { createdAt: at(2026, 8, 30, 23, 59, 59) })
+    ];
+    const find = (field: 'createdAt' | 'lastPlayedAt', from: string | null, to: string | null) =>
+      ids(
+        rules({ rules: [{ kind: 'date', field, op: 'between', days: 0, from, to }] }),
+        1,
+        library
+      );
+
+    expect(find('createdAt', '2026-10-01', '2026-10-02')).toEqual(['a', 'b']);
+    expect(find('createdAt', '2026-10-02', null)).toEqual(['b', 'c']);
+    expect(find('createdAt', null, '2026-10-01')).toEqual(['a', 'd']);
+    expect(find('createdAt', '2026-02-30', null)).toEqual([]);
+    // 日付のない曲（未再生）は、どの期間にも入らない
+    expect(find('lastPlayedAt', null, '2999-12-31')).toEqual(['a']);
+  });
+
+  it('条件のまとまりは、まとまりごとの組み合わせ方で比べる', () => {
+    const favorite: SmartRule = { kind: 'favorite', value: true };
+    const text = (field: 'genre' | 'artist', value: string): SmartRule => ({
+      kind: 'text',
+      field,
+      op: 'is',
+      value
+    });
+    const group = (matchMode: 'all' | 'any', ...list: SmartRule[]): SmartRule => ({
+      kind: 'group',
+      matchMode,
+      rules: list
+    });
+
+    // お気に入り かつ（J-Pop または Jazz）
+    expect(match(favorite, group('any', text('genre', 'J-Pop'), text('genre', 'Jazz')))).toEqual([
+      'a',
+      'c'
+    ]);
+    // （J-Pop かつ ZARD）または（お気に入り かつ Jazz）
+    expect(
+      ids(
+        rules({
+          matchMode: 'any',
+          rules: [
+            group('all', text('genre', 'J-Pop'), text('artist', 'ZARD')),
+            group('all', favorite, text('genre', 'Jazz'))
+          ]
+        })
+      )
+    ).toEqual(['b', 'c']);
+  });
+
+  it('コンピレーションの印で比べる', () => {
+    const library = [track('a', { compilation: true }), track('b')];
+    const find = (value: boolean) =>
+      ids(rules({ rules: [{ kind: 'compilation', value }] }), 1, library);
+    expect(find(true)).toEqual(['a']);
+    expect(find(false)).toEqual(['b']);
   });
 
   it('音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない）', () => {
@@ -294,7 +374,9 @@ describe('smartRulesError', () => {
     expect(
       error({ kind: 'number', field: 'year', op: 'between', value: 1990, valueTo: 1999 })
     ).toBeNull();
-    expect(error({ kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0 })).toBeNull();
+    expect(
+      error({ kind: 'date', field: 'lastPlayedAt', op: 'isEmpty', days: 0, from: null, to: null })
+    ).toBeNull();
   });
 
   it('誤りのある条件は、説明を返す', () => {
@@ -305,7 +387,35 @@ describe('smartRulesError', () => {
     expect(
       error({ kind: 'number', field: 'year', op: 'between', value: 1999, valueTo: 1990 })
     ).not.toBeNull();
-    expect(error({ kind: 'date', field: 'createdAt', op: 'inLast', days: 0 })).not.toBeNull();
+    expect(
+      error({ kind: 'date', field: 'createdAt', op: 'inLast', days: 0, from: null, to: null })
+    ).not.toBeNull();
     expect(smartRulesError(rules({ limit: 0 }))).not.toBeNull();
+  });
+
+  it('期間の日付を検証する（片方だけでもよい）', () => {
+    const range = (from: string | null, to: string | null) =>
+      error({ kind: 'date', field: 'createdAt', op: 'between', days: 0, from, to });
+    expect(range('2026-01-01', '2026-01-01')).toBeNull();
+    expect(range(null, '2026-01-01')).toBeNull();
+    expect(range(null, null)).not.toBeNull();
+    expect(range('2026-01-02', '2026-01-01')).not.toBeNull();
+    expect(range('2026-02-30', null)).not.toBeNull();
+  });
+
+  it('まとまりは1段だけで、中の条件も検証し、数の上限に数える', () => {
+    const favorite: SmartRule = { kind: 'favorite', value: true };
+    const group = (...list: SmartRule[]): SmartRule => ({
+      kind: 'group',
+      matchMode: 'any',
+      rules: list
+    });
+    expect(error(group(favorite, favorite))).toBeNull();
+    expect(error(group())).not.toBeNull();
+    expect(error(group(group(favorite)))).not.toBeNull();
+    expect(error(group({ kind: 'text', field: 'genre', op: 'is', value: '' }))).not.toBeNull();
+    const half = Array.from({ length: 25 }, () => favorite);
+    expect(smartRulesError(rules({ rules: [group(...half), ...half] }))).toBeNull();
+    expect(smartRulesError(rules({ rules: [group(...half), favorite, ...half] }))).not.toBeNull();
   });
 });

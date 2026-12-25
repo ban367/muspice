@@ -253,6 +253,7 @@ src-tauri/src/
 - サイドバーの転送先デバイスの右クリックのメニュー（名前の変更・取り出し・登録の解除）は`DeviceContextMenu`が表示する。デバイスのページの見出しには同期のボタンだけを置き、転送先のフォルダは配置に置く（ADR-137）。設定の一部を変える時は、`deviceConfigOf`（`#lib/utils/devices`）で設定の全体を作って`update_sync_device`に渡す
 - コードの名前は`smart`（`smart_playlist`・`SmartPlaylist`・`SmartRules`・`smartPlaylistDialog`など）、画面の呼び方は「オートプレイリスト」（英語はAuto Playlist）にする（ADR-127）
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
+  - 条件には、1段だけのまとまり（`kind: 'group'`。ADR-181）がある。条件の種類を見て回る時は、`rules.rules`を直に見ず、まとまりの中も1つずつ取り出す関数（Rustの`flat_rules`、フロントの`flatRules`・`flatDrafts`）を使う（まとまりの中の条件が抜けないように）
 - ライブラリのビュー（最近追加した曲・フォルダ別・年代別）の集計は、`#lib/utils/libraryViews`の純粋な関数で行う（ADR-041）。フォルダ別・年代別は、左に木の形の一覧（`TreeBrowser`）、右に曲の一覧を出す`TreeBrowsePage`を使う（木の項目は`TreeNode`。画面は、全曲の一覧から木と、選んだ項目の曲を計算して渡す）。サイドバーに項目を足す時は、Rustの`SidebarItem`・設定画面の`sidebarItems`・`m.sidebar`にも足す（設定で隠せるようにするため）
 - 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかだけをlocalStorageに保存する）
 - 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）

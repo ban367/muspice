@@ -4,11 +4,12 @@
  * 実装（Rustの`smart_playlist/rules.rs`）はSQLで求める。ここでは同じ規則を、モックが持つ曲の一覧に
  * 対して行う。アプリの本体からは使わない。
  */
-import type { SmartOrder, SmartRule, SmartRules, Track } from '#lib/types/models.js';
+import type { MatchMode, SmartOrder, SmartRule, SmartRules, Track } from '#lib/types/models.js';
 import { normalizeSearchText } from '#lib/utils/searchText.js';
 import { splitValues } from '#lib/utils/multiValue.js';
 import { groupArtist } from '#lib/utils/albumKey.js';
 import { isOutsideMusicFolder } from '#lib/utils/musicFolder.js';
+import { flatRules, parseRuleDate, type SingleRule } from '#lib/utils/smartPlaylist.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,63 +36,87 @@ export interface SmartPlaylistContext {
 
 /** 条件の誤りを説明する文（誤りがなければnull。Rustの`validate_rules`に対応） */
 export function smartRulesError(rules: SmartRules): string | null {
-  if (rules.rules.length > 50) return '条件が多すぎます（50個まで）';
+  if (flatRules(rules.rules).length > 50) return '条件が多すぎます（50個まで）';
   if (rules.limit !== null && (rules.limit < 1 || rules.limit > 100_000)) {
     return '曲数の上限は1から100000の範囲で指定してください';
   }
 
   for (const rule of rules.rules) {
-    switch (rule.kind) {
-      case 'text': {
-        const needsValue = rule.op !== 'isEmpty' && rule.op !== 'isNotEmpty';
-        if (needsValue && rule.value.trim() === '') return '条件の値を入力してください';
-        if ([...rule.value].length > 255) return '条件の値が長すぎます（255文字まで）';
-        break;
-      }
-      case 'number': {
-        // 評価は半分の星の単位（0〜10。ADR-082）
-        const max = rule.field === 'rating' ? 10 : 1_000_000;
-        const inRange = (value: number) => Number.isInteger(value) && value >= 0 && value <= max;
-        if (!inRange(rule.value)) return '条件の数値が範囲の外です';
-        if (rule.op === 'between') {
-          if (rule.valueTo === null || !inRange(rule.valueTo) || rule.valueTo < rule.value) {
-            return '範囲の条件は、小さい値と大きい値の順に指定してください';
-          }
-        }
-        break;
-      }
-      case 'date': {
-        const needsDays = rule.op === 'inLast' || rule.op === 'notInLast';
-        if (needsDays && (rule.days < 1 || rule.days > 36_500)) {
-          return '日数は1から36500の範囲で指定してください';
-        }
-        break;
-      }
-      case 'key': {
-        const needsValue = rule.op === 'is' || rule.op === 'isNot';
-        if (needsValue && (!Number.isInteger(rule.value) || rule.value < 0 || rule.value > 23)) {
-          return 'キーの条件の値が範囲の外です';
-        }
-        break;
-      }
-      case 'playlist':
-        if (!UUID_PATTERN.test(rule.playlistId)) return '不正なプレイリストID形式です';
-        break;
-      case 'smartPlaylist':
-        if (!UUID_PATTERN.test(rule.playlistId)) return '不正なオートプレイリストID形式です';
-        break;
-      case 'favorite':
-      case 'inMusicFolder':
-      case 'missing':
-        break;
+    if (rule.kind === 'group' && rule.rules.length === 0) {
+      return '条件のまとまりに、条件がありません';
+    }
+    for (const member of rule.kind === 'group' ? rule.rules : [rule]) {
+      const error = ruleError(member);
+      if (error !== null) return error;
     }
   }
   return null;
 }
 
-type TextRule = Extract<SmartRule, { kind: 'text' }>;
-type NumberRule = Extract<SmartRule, { kind: 'number' }>;
-type DateRule = Extract<SmartRule, { kind: 'date' }>;
+/** 1つの条件の誤り（Rustの`validate_rule`に対応） */
+function ruleError(rule: SmartRule): string | null {
+  switch (rule.kind) {
+    case 'text': {
+      const needsValue = rule.op !== 'isEmpty' && rule.op !== 'isNotEmpty';
+      if (needsValue && rule.value.trim() === '') return '条件の値を入力してください';
+      if ([...rule.value].length > 255) return '条件の値が長すぎます（255文字まで）';
+      return null;
+    }
+    case 'number': {
+      if (rule.op === 'isEmpty' || rule.op === 'isNotEmpty') return null;
+      // 評価は半分の星の単位（0〜10。ADR-082）
+      const max = rule.field === 'rating' ? 10 : 1_000_000;
+      const inRange = (value: number) => Number.isInteger(value) && value >= 0 && value <= max;
+      if (!inRange(rule.value)) return '条件の数値が範囲の外です';
+      if (rule.op === 'between') {
+        if (rule.valueTo === null || !inRange(rule.valueTo) || rule.valueTo < rule.value) {
+          return '範囲の条件は、小さい値と大きい値の順に指定してください';
+        }
+      }
+      return null;
+    }
+    case 'date': {
+      if (rule.op === 'between') {
+        const { from, to } = rule;
+        if (from === null && to === null) return '条件の値を入力してください';
+        if ([from, to].some((date) => date !== null && parseRuleDate(date) === null)) {
+          return '期間の条件の日付が正しくありません';
+        }
+        if (from !== null && to !== null && from > to) {
+          return '範囲の条件は、小さい値と大きい値の順に指定してください';
+        }
+        return null;
+      }
+      const needsDays = rule.op === 'inLast' || rule.op === 'notInLast';
+      if (needsDays && (rule.days < 1 || rule.days > 36_500)) {
+        return '日数は1から36500の範囲で指定してください';
+      }
+      return null;
+    }
+    case 'key': {
+      const needsValue = rule.op === 'is' || rule.op === 'isNot';
+      if (needsValue && (!Number.isInteger(rule.value) || rule.value < 0 || rule.value > 23)) {
+        return 'キーの条件の値が範囲の外です';
+      }
+      return null;
+    }
+    case 'playlist':
+      return UUID_PATTERN.test(rule.playlistId) ? null : '不正なプレイリストID形式です';
+    case 'smartPlaylist':
+      return UUID_PATTERN.test(rule.playlistId) ? null : '不正なオートプレイリストID形式です';
+    case 'group':
+      return '条件のまとまりの中に、まとまりは入れられません';
+    case 'favorite':
+    case 'compilation':
+    case 'inMusicFolder':
+    case 'missing':
+      return null;
+  }
+}
+
+type TextRule = Extract<SingleRule, { kind: 'text' }>;
+type NumberRule = Extract<SingleRule, { kind: 'number' }>;
+type DateRule = Extract<SingleRule, { kind: 'date' }>;
 
 function textValue(track: Track, field: TextRule['field']): string | null {
   switch (field) {
@@ -151,6 +176,9 @@ function numberValue(track: Track, field: NumberRule['field']): number | null {
 
 function matchesNumber(track: Track, rule: NumberRule): boolean {
   const value = numberValue(track, rule.field);
+  // 0は、値がないものとして扱う（Rust側と同じ）
+  if (rule.op === 'isEmpty') return (value ?? 0) === 0;
+  if (rule.op === 'isNotEmpty') return (value ?? 0) !== 0;
   // 値のない曲（年のない曲など）は、「その値ではない」にだけ含める
   if (value === null) return rule.op === 'isNot';
   switch (rule.op) {
@@ -167,6 +195,17 @@ function matchesNumber(track: Track, rule: NumberRule): boolean {
   }
 }
 
+/** 期間の条件に合うか（日の境目は手元の時間帯。両端の日を含み、日付がない側は限らない） */
+function isInDateRange(time: number, from: string | null, to: string | null): boolean {
+  const since = from === null ? null : parseRuleDate(from);
+  const until = to === null ? null : parseRuleDate(to);
+  // 読めない日付（検証を通らない）の条件は、どの曲にも合わない
+  if ((from !== null && since === null) || (to !== null && until === null)) return false;
+  // `to`の日を含めるため、次の日の始まりより前にする
+  until?.setDate(until.getDate() + 1);
+  return (since === null || time >= since.getTime()) && (until === null || time < until.getTime());
+}
+
 function matchesDate(track: Track, rule: DateRule, now: number): boolean {
   const text = track[rule.field];
   const time = text === null ? null : new Date(text).getTime();
@@ -177,6 +216,8 @@ function matchesDate(track: Track, rule: DateRule, now: number): boolean {
     // 「長く聴いていない曲」には、未再生の曲も入る
     case 'notInLast':
       return time === null || time < cutoff;
+    case 'between':
+      return time !== null && isInDateRange(time, rule.from, rule.to);
     case 'isEmpty':
       return time === null;
     case 'isNotEmpty':
@@ -184,7 +225,7 @@ function matchesDate(track: Track, rule: DateRule, now: number): boolean {
   }
 }
 
-type KeyRule = Extract<SmartRule, { kind: 'key' }>;
+type KeyRule = Extract<SingleRule, { kind: 'key' }>;
 
 function matchesKey(track: Track, rule: KeyRule): boolean {
   const key = track.details.analyzedKey;
@@ -214,6 +255,8 @@ function matchesSmartRule(track: Track, rule: SmartRule, context: SmartPlaylistC
       return matchesDate(track, rule, now);
     case 'favorite':
       return track.isFavorite === rule.value;
+    case 'compilation':
+      return track.compilation === rule.value;
     case 'inMusicFolder':
       // 音楽フォルダが未設定なら、どの曲も中にない（Rust側と同じ）
       return (
@@ -232,7 +275,21 @@ function matchesSmartRule(track: Track, rule: SmartRule, context: SmartPlaylistC
       const members = context.smartPlaylistMembers?.(rule.playlistId) ?? new Set<string>();
       return members.has(track.id) === (rule.op === 'is');
     }
+    case 'group':
+      return matchesCombined(track, rule.matchMode, rule.rules, context);
   }
+}
+
+/** 曲が、条件の一覧（全体か、1つのまとまり）に合うか（Rustの`combined_condition`に対応） */
+function matchesCombined(
+  track: Track,
+  matchMode: MatchMode,
+  rules: readonly SmartRule[],
+  context: SmartPlaylistContext
+): boolean {
+  const matches = (rule: SmartRule) => matchesSmartRule(track, rule, context);
+  // 「すべてを満たす」で条件がなければすべての曲、「いずれかを満たす」で条件がなければ曲なし
+  return matchMode === 'all' ? rules.every(matches) : rules.some(matches);
 }
 
 type OrderKey = string | number | null;
@@ -301,13 +358,7 @@ function matchingTracks(
   rules: SmartRules,
   context: SmartPlaylistContext
 ): Track[] {
-  const matches = (track: Track, rule: SmartRule) => matchesSmartRule(track, rule, context);
-  // 「すべてを満たす」で条件がなければすべての曲、「いずれかを満たす」で条件がなければ曲なし
-  return tracks.filter((track) =>
-    rules.matchMode === 'all'
-      ? rules.rules.every((rule) => matches(track, rule))
-      : rules.rules.some((rule) => matches(track, rule))
-  );
+  return tracks.filter((track) => matchesCombined(track, rules.matchMode, rules.rules, context));
 }
 
 /** 条件に合う曲を、並び順のとおりに（上限があれば、その曲数まで）求める */
