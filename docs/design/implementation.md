@@ -639,6 +639,7 @@ Claude Codeのクラウドセッション（Ubuntu 24.04・x86_64のVM）でも�
   - 入れるのは、システムのパッケージ（`ci.yml`と同じもの）、`.node-version`のNode.js、`rust-toolchain.toml`のRust。版はスクリプトに書かず、`main`のファイルを読む。`ci.yml`のパッケージを変えたら、このスクリプトも変える
   - 入れた結果は、環境のキャッシュに残る（約2日。終わるまでに5分ほどを超えると残らない）。スクリプトを変えたら、環境の設定にも貼り直す
 - セッションの中では、`npm ci`を流してから始める。Node.js・Rustの版が違う時は、`bash scripts/cloud-setup.sh`を流し直す（リポジトリのファイルの版を入れる）
+  - クラウドには、初めからNode.js 22（`/opt/node22/bin`）が入っていて、`PATH`で`/usr/local/bin`より先にある。スクリプトは、さらに先にある`/root/.local/bin`にリンクを置く。ログインシェル（`bash -l`）では、22が先に戻る
 
 | 作業                                                      | クラウド         | 補足                                                                                            |
 | --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
@@ -652,9 +653,13 @@ Claude Codeのクラウドセッション（Ubuntu 24.04・x86_64のVM）でも�
 GitHubの操作:
 
 - GraphQLを使えないため、`gh pr`・`gh issue`・`gh repo view`は403になる。`gh api repos/ban367/muspice/...`（REST）を使う
-- RESTにないもの（自動マージの設定・レビューのスレッドのresolve）は、GitHubの画面か、手元のセッションで行う
+- GitHubのRESTにないものは、クラウドのセッションだけにある経路を使う（`gh api`で呼ぶ。GitHubそのものにはなく、手元では404になる。GraphQLの403のメッセージに、一覧が出る）。`repos/ban367/muspice/pulls/<番号>/ccr/`の下:
+  - レビューのスレッドとresolveの状態: `GET review_threads`
+  - スレッドのresolve・取り消し: `POST comments/<コメントのid>/resolve`・`.../unresolve`
+  - 自動マージの設定・解除: `PUT auto_merge`・`DELETE auto_merge`
+  - ドラフトとの切り替え: `POST ready_for_review`・`POST convert_to_draft`
 
-`.claude/`の共有: リポジトリに入れるのは、`launch.json`と`skills/`だけ。`settings.json`・`settings.local.json`は、手元の許可の設定のため入れない（クラウドのセッションでは、リポジトリの`allow`のルールは使われない）。`fix-pull-request`のスキルは、GraphQLを使えない時、RESTのコメントからスレッドを組み立てる。
+`.claude/`の共有: リポジトリに入れるのは、`launch.json`と`skills/`だけ。`settings.json`・`settings.local.json`は、手元の許可の設定のため入れない（クラウドのセッションでは、リポジトリの`allow`のルールは使われない）。`fix-pull-request`のスキルは、GraphQLを使えない時、RESTのコメントからスレッドを組み立て、resolveの状態を上の経路から補う。
 
 ## CI方針
 

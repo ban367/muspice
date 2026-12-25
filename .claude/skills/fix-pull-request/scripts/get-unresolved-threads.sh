@@ -5,8 +5,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 resolve_pr "${1:-}"
 
-# resolveしたかは、GraphQLでしか分からない。GraphQLを使えない時（クラウドのセッション）は、
-# RESTのコメントをスレッドにまとめて返す（`"source": "rest"`。`isResolved`はnull）
+# GraphQLを使えない時（クラウドのセッション）は、RESTのコメントをスレッドにまとめる。
+# resolveしたかは、GitHubのRESTでは分からないため、クラウドのセッションだけにある経路（`ccr`）から
+# 補う（`"source": "ccr"`）。それも使えなければ、`"source": "rest"`で、`isResolved`はnull
 QUERY='query($owner:String!,$repo:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequest(number:$pr){reviewThreads(first:100,after:$after){pageInfo{hasNextPage,endCursor}nodes{id,isResolved,isOutdated,comments(first:1){nodes{databaseId,body,author{login},path,line}}}}}}}'
 
 fetch_with_graphql() {
@@ -30,9 +31,17 @@ fetch_with_graphql() {
 }
 
 fetch_with_rest() {
-  gh api --paginate "repos/$REPO/pulls/$PR_NUM/comments" | jq -s '
-    add // [] | group_by(.in_reply_to_id // .id) | {source: "rest", threads: [.[] | sort_by(.created_at) | {
-      id: null, isResolved: null, isOutdated: (.[0].line == null and .[0].subject_type != "file"),
+  local source="ccr" states
+  # `[{"resolved": true, "comment_ids": [...], ...}]`が返る（GitHubそのものにはなく、404になる）
+  states=$(gh api --paginate "repos/$REPO/pulls/$PR_NUM/ccr/review_threads" 2>/dev/null |
+    jq -s 'add // [] | [.[] | .resolved as $r | .comment_ids[] | {key: tostring, value: $r}] | from_entries' 2>/dev/null) || {
+    source="rest"
+    states='{}'
+  }
+  gh api --paginate "repos/$REPO/pulls/$PR_NUM/comments" | jq -s --arg source "$source" --argjson states "$states" '
+    add // [] | group_by(.in_reply_to_id // .id) | {source: $source, threads: [.[] | sort_by(.created_at) | {
+      id: null, isResolved: $states[.[0].id | tostring],
+      isOutdated: (.[0].line == null and .[0].subject_type != "file"),
       commentId: .[0].id,
       author: .[0].user.login,
       path: .[0].path,

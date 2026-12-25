@@ -8,7 +8,7 @@
 #
 # 入れるもの:
 # - Tauri・再生エンジンのビルドに要るシステムのパッケージ（`.github/workflows/ci.yml`と同じもの）
-# - `.node-version`のNode.js（`/opt/muspice-node`。`/usr/local/bin`にもリンクを置く）
+# - `.node-version`のNode.js（`/opt/muspice-node`。`PATH`の通った場所にもリンクを置く）
 # - `rust-toolchain.toml`のRust（rustupがなければ、rustupも）
 #
 # `node_modules`は入れない（リポジトリの直下で`npm ci`を流す）。
@@ -89,7 +89,11 @@ install_node() {
   fi
 
   ln -sfn "/opt/$name" "$NODE_LINK"
+  # クラウドの`PATH`は、`/root/.local/bin`・`/opt/node22/bin`（初めから入っているNode.js 22）・
+  # `/usr/local/bin`の順。`/usr/local/bin`だけでは、22が先に使われる
+  mkdir -p /root/.local/bin
   for command in node npm npx; do
+    ln -sf "$NODE_LINK/bin/$command" "/root/.local/bin/$command"
     ln -sf "$NODE_LINK/bin/$command" "/usr/local/bin/$command"
   done
 }

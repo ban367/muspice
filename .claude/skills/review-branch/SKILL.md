@@ -72,7 +72,7 @@ Agent ツールで `general-purpose` エージェントを起動し、コード�
 #### 手順2: コードレビューの実施
 
 コーディング規約ファイルを確認する:
-`cat .github/instructions/general.instructions.md 2>/dev/null || echo "(コーディング規約ファイルなし。一般的なベストプラクティスを適用する)"`
+`cat AGENTS.md 2>/dev/null || echo "(コーディング規約ファイルなし。一般的なベストプラクティスを適用する)"`
 
 規約があれば参照し、なければ一般的なベストプラクティスを適用して以下の観点でレビューする:
 

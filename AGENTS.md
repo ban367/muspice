@@ -42,8 +42,8 @@ npm run tauri build           # 本番ビルド
 
 Claude Codeのクラウドセッション（Linux。環境変数`CLAUDE_CODE_REMOTE`が`true`）だけの注意。手元では関係ない（詳細は`docs/design/implementation.md`の「クラウドのセッションでの開発」。ADR-175）
 
-- 始めに`node --version`を確かめ、`.node-version`と違えば、コマンドの前に`PATH=/opt/muspice-node/bin:$PATH`を付ける。`/opt/muspice-node`がなければ、`bash scripts/cloud-setup.sh`を流す。その後で`npm ci`
-- GitHubの操作は`gh api repos/...`（REST）で行う（`gh pr`・`gh issue`・GraphQLは403になる）
+- 始めに`node --version`を確かめ、`.node-version`と違えば、`bash scripts/cloud-setup.sh`を流す（それでも違う時は、コマンドの前に`PATH=/opt/muspice-node/bin:$PATH`を付ける）。その後で`npm ci`
+- GitHubの操作は`gh api repos/...`（REST）で行う（`gh pr`・`gh issue`・GraphQLは403になる）。スレッドのresolve・自動マージは、クラウドだけの経路（`.../pulls/<番号>/ccr/...`）を使う
 - macOSだけのコードはコンパイルされない。CIのmacOSのジョブで確かめ、実アプリでの確認（音・メディアキー・Finder・見た目）が残ることを報告に書く
 
 ## 設計方針
