@@ -231,7 +231,8 @@ pub enum PlaybackEvent {
     Failed { token: u32, error: AppError },
 }
 
-/// 再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+/// 再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+/// メディアキー・コントロールセンターなどから）
 ///
 /// 再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
 /// 行う。ウィンドウの中のキー操作と同じ動きになる。
@@ -268,6 +269,10 @@ pub enum PlaybackControl {
     ToggleShuffle,
     /// リピートを切り替える（オフ → 全曲 → 1曲）
     ToggleRepeat,
+    /// 再生中の曲をお気に入りにする・お気に入りから外す
+    SetFavorite {
+        favorite: bool,
+    },
 }
 
 #[cfg(test)]
@@ -312,6 +317,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PlaybackControl::Seek { position: 42.5 }).unwrap(),
             serde_json::json!({ "type": "seek", "position": 42.5 })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::SetFavorite { favorite: true }).unwrap(),
+            serde_json::json!({ "type": "setFavorite", "favorite": true })
         );
     }
 }

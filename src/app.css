@@ -210,6 +210,37 @@ body {
   @apply opacity-30 cursor-not-allowed;
 }
 
+/* 再生の操作のボタン（プレーヤー・ミニプレーヤーで共有する。`active`はオンの印） */
+.control-button {
+  @apply bg-transparent border-none text-text-secondary cursor-pointer
+         p-2 rounded-full transition-all duration-200
+         flex items-center justify-center shrink-0 relative;
+}
+
+.control-button:hover {
+  @apply text-text-primary bg-surface-active;
+}
+
+.control-button:active {
+  @apply scale-95;
+}
+
+.control-button:disabled {
+  @apply opacity-30 cursor-not-allowed;
+}
+
+.control-button:disabled:hover {
+  @apply bg-transparent text-text-secondary;
+}
+
+.control-button.active {
+  @apply text-secondary;
+}
+
+.control-button.small {
+  @apply p-1.5;
+}
+
 /* 名前を押すと、その画面へ移るボタン（アーティスト名・アルバム名。文字のまま見せ、ポインタを置くと下線。
    ADR-110）。省略の表示（`truncate`）は、ボタンそのものに付ける */
 .text-link {

@@ -21,12 +21,15 @@ pub async fn set_favorite(
     track_ids: Vec<String>,
     favorite: bool,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> AppResult<()> {
     for track_id in &track_ids {
         validate_track_id(track_id)?;
     }
 
-    state.with_db(|db| crate::repository::set_tracks_favorite(db, &track_ids, favorite))
+    state.with_db(|db| crate::repository::set_tracks_favorite(db, &track_ids, favorite))?;
+    crate::tray::refresh_favorite(&app);
+    Ok(())
 }
 
 /// 評価を設定した結果（ADR-176）

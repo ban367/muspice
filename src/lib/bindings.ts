@@ -2462,7 +2462,8 @@ export type PlayHistoryEntry = {
 };
 
 /**
- *  再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+ *  再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+ *  メディアキー・コントロールセンターなどから）
  * 
  *  再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
  *  行う。ウィンドウの中のキー操作と同じ動きになる。
@@ -2489,7 +2490,9 @@ position: number | null } |
 /**  シャッフルを切り替える */
 { type: "toggleShuffle" } | 
 /**  リピートを切り替える（オフ → 全曲 → 1曲） */
-{ type: "toggleRepeat" };
+{ type: "toggleRepeat" } | 
+/**  再生中の曲をお気に入りにする・お気に入りから外す */
+{ type: "setFavorite"; favorite: boolean };
 
 /**  保存する再生状態のうち、キュー以外の値 */
 export type PlaybackCursor = PlaybackCursor_Serialize;
