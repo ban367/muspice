@@ -182,6 +182,7 @@ export const ja = {
     importM3u: 'プレイリストの読み込み',
     importLibraryXml: 'ライブラリのXMLの取り込み',
     exportLibrary: 'ライブラリの書き出し',
+    undoTagWrite: 'タグを元に戻す操作',
     exportM3u: 'プレイリストの書き出し',
     fetchAlbumArtInfo: 'アルバムアートの情報の取得',
     loadSettings: '設定の読み込み',
@@ -801,7 +802,12 @@ export const ja = {
   },
   tagTools: {
     title: (count: number) => `タグの一括ツール（${count}曲）`,
-    tabs: { fileName: 'ファイル名から', renumber: '連番', replace: '検索と置換' },
+    tabs: {
+      fileName: 'ファイル名から',
+      renumber: '連番',
+      replace: '検索と置換',
+      history: '直近の書き込み'
+    },
     /** ファイル名から */
     pattern: '書式',
     patternPreset: '書式の例',
@@ -857,6 +863,39 @@ export const ja = {
       numberOutOfRange: 'トラック番号は1から999の範囲にしてください',
       noFields: '対象の項目を選んでください',
       tooLong: '変更の後の値が長すぎます'
+    }
+  },
+
+  /** タグの書き込みを、元に戻す（タグの一括ツールの「直近の書き込み」と、書き込んだ後の通知。ADR-178） */
+  tagUndo: {
+    hint: '直近の10回の、タグの書き込みを元に戻せます（1曲の編集・複数の曲の編集・一括ツール）。書き込んだ後に値が変わった項目は、そのままにします。評価とアルバムアートの変更は、元に戻せません。',
+    empty: 'タグの書き込みは、まだありません',
+    kinds: {
+      single: '1曲の編集',
+      bulk: '複数の曲の編集',
+      tools: 'タグの一括ツール',
+      undo: '元に戻した操作'
+    },
+    /** 書き込んだ曲（最初の曲のファイル名と、曲数） */
+    tracks: (firstFileName: string, count: number) =>
+      count > 1 ? `${firstFileName} ほか${count - 1}曲` : firstFileName,
+    fields: (names: string[]) => names.join('、'),
+    /** 「元に戻す」のボタンの、読み上げの名前 */
+    undoWrite: (date: string) => `${date}の書き込みを元に戻す`,
+    running: 'タグを元に戻しています...',
+    restored: (count: number) => `${count}曲のタグを元に戻しました`,
+    /** 戻せなかった曲・項目があった結果の画面 */
+    resultTitle: 'タグを元に戻した結果',
+    partiallyRestored: (count: number) =>
+      `${count}曲のタグを元に戻しました。次の曲・項目は戻せませんでした（「直近の書き込み」に残るため、後からもう一度戻せます）。`,
+    noneRestored:
+      'タグを元に戻せませんでした（「直近の書き込み」に残るため、後からもう一度戻せます）。',
+    reasons: {
+      changed: (fields: string[]) =>
+        `書き込んだ後に値が変わっているため、戻していません（${fields.join('、')}）`,
+      notInLibrary: '曲がライブラリにありません',
+      fileMissing: 'ファイルが見つかりません',
+      writeFailed: (reason: string) => `ファイルを書き換えられませんでした: ${reason}`
     }
   },
 

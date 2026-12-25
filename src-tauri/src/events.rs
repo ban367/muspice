@@ -137,6 +137,19 @@ pub struct TracksEdited {
     pub album_art: bool,
 }
 
+/// 曲の情報の編集画面（別のウィンドウ）で、タグを書き込んだ（ADR-178）
+///
+/// 編集画面は保存すると閉じるため、メインウィンドウが、「元に戻す」の付いた通知を出す。書き込みを
+/// 記録できなかった時（元に戻せない時）は送らない。
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct TagsWritten {
+    /// 元に戻すためのID（`undo_tag_write`に渡す）
+    pub undo_id: String,
+    /// 書き込んだ曲の数
+    pub track_count: u32,
+}
+
 /// 曲の情報の編集画面（別のウィンドウ）を開いた・閉じた（ADR-094）
 ///
 /// 開いている間、メインウィンドウは画面に覆いを重ねて、操作を受け付けない。

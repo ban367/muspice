@@ -84,8 +84,9 @@ pub use tracks::{
 
 // メタデータ編集
 pub use metadata_cmd::{
-    apply_metadata_changes, get_track_lyrics, get_track_tags, refresh_library_metadata,
-    update_multiple_tracks_metadata, update_track_metadata,
+    apply_metadata_changes, get_tag_write_history, get_track_lyrics, get_track_tags,
+    refresh_library_metadata, undo_tag_write, update_multiple_tracks_metadata,
+    update_track_metadata,
 };
 
 // 形式の変換

@@ -5,11 +5,13 @@
   - ファイル名から: 書式（`%track% - %title%`など）に合わせて、ファイル名・フォルダ名から読み取る
   - 連番: 一覧の順に、トラック番号を振り直す
   - 検索と置換: 選んだ項目の文字列を置き換える（大文字・小文字の変換、前後の空白の削除を含む）
+  - 直近の書き込み: 前に行ったタグの書き込みを、元に戻す（選んだ曲とは関係なく、すべて出す。ADR-178）
 
   入力を変えるたびに、変更の一覧（前 → 後）を作り直す。「適用」を押すまで、ファイルには書き込まない。
   変更の計算は`#lib/utils/tagTools`が行う。ファイルが見つからない曲は、対象にしない。
 -->
 <script lang="ts">
+  import { useQueryClient } from '@tanstack/svelte-query';
   import type { Track } from '#lib/types/models.js';
   import { useApplyMetadataChangesMutation } from '#lib/queries/tracks.js';
   import {
@@ -24,9 +26,11 @@
     type TextToolField,
     type ToolResult
   } from '#lib/utils/tagTools.js';
-  import { showSuccess, toErrorMessage } from '#lib/stores/error.svelte.js';
+  import { toErrorMessage } from '#lib/stores/error.svelte.js';
+  import { tagUndo } from '#lib/stores/tagUndo.svelte.js';
   import { Modal, TabPanel, Tabs } from '#lib/components/ui/index.js';
   import OperationFailuresDialog from './OperationFailuresDialog.svelte';
+  import TagWriteHistory from './TagWriteHistory.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   interface Props {
@@ -46,8 +50,8 @@
   /** 変更の一覧に出す曲数の上限（多いと描画が重い。書き込みは、すべての曲に行う） */
   const PREVIEW_LIMIT = 200;
 
-  type Tool = 'fileName' | 'renumber' | 'replace';
-  const tools: Tool[] = ['fileName', 'renumber', 'replace'];
+  type Tool = 'fileName' | 'renumber' | 'replace' | 'history';
+  const tools: Tool[] = ['fileName', 'renumber', 'replace', 'history'];
   const toolItems = $derived(tools.map((tool) => ({ value: tool, label: m.tagTools.tabs[tool] })));
   let activeTool = $state<Tool>('fileName');
 
@@ -88,6 +92,8 @@
           caseConversion,
           trim
         });
+      case 'history':
+        return { changes: [], unmatchedCount: 0, error: null };
     }
   });
 
@@ -100,11 +106,17 @@
   const previewChanges = $derived(result.changes.slice(0, PREVIEW_LIMIT));
   const hiddenCount = $derived(result.changes.length - previewChanges.length);
 
+  const queryClient = useQueryClient();
   const applyMutation = useApplyMetadataChangesMutation();
   const isApplying = $derived(applyMutation.isPending);
   let applyError = $state<string | null>(null);
   /** 一部の曲に書き込めなかった結果（閉じるまで、できた数と理由の一覧を出す） */
-  let failure = $state.raw<{ summary: string; errors: string[] } | null>(null);
+  let failure = $state.raw<{
+    summary: string;
+    errors: string[];
+    updatedCount: number;
+    undoId: string | null;
+  } | null>(null);
 
   function toggleField(field: TextToolField, checked: boolean) {
     replaceFields = checked
@@ -128,15 +140,25 @@
             applied.failedCount > 0
               ? m.tagTools.partiallyFailed(applied.updatedCount, applied.failedCount)
               : m.tagTools.applied(applied.updatedCount),
-          errors: applied.errors
+          errors: applied.errors,
+          updatedCount: applied.updatedCount,
+          undoId: applied.undoId
         };
         return;
       }
-      showSuccess(m.tagTools.applied(applied.updatedCount));
+      tagUndo.notifyWritten(queryClient, applied.updatedCount, applied.undoId);
       onClose();
     } catch (e) {
       applyError = toErrorMessage(e);
     }
+  }
+
+  /** 書き込めなかった曲の一覧を閉じる（書き込めた分は、ここから元に戻せるように知らせる） */
+  function closeFailure() {
+    if (failure && failure.undoId !== null) {
+      tagUndo.notifyWritten(queryClient, failure.updatedCount, failure.undoId);
+    }
+    onClose();
   }
 </script>
 
@@ -145,12 +167,13 @@
     title={m.tagTools.resultTitle}
     summary={failure.summary}
     errors={failure.errors}
-    {onClose}
+    onClose={closeFailure}
   />
 {/if}
 
+<!-- 元に戻せなかった曲の一覧（`(app)/+layout.svelte`が出す）を読む間は、隠す -->
 <Modal
-  open={failure === null}
+  open={failure === null && tagUndo.failures === null}
   {onClose}
   title={m.tagTools.title(targets.length)}
   dismissible={!isApplying}
@@ -221,6 +244,8 @@
               {m.tagTools.setTotal}
             </label>
           </div>
+        {:else if activeTool === 'history'}
+          <TagWriteHistory />
         {:else}
           <fieldset class="fields">
             <legend class="form-label">{m.tagTools.targetFields}</legend>
@@ -304,77 +329,85 @@
     <div class="message-error mt-3" role="alert">{inputError}</div>
   {/if}
 
-  <section class="preview" aria-live="polite">
-    <div class="preview-header">
-      <h3 class="m-0 text-sm font-semibold text-text-secondary">{m.tagTools.preview}</h3>
-      <span class="text-sm text-text-muted">
-        {result.changes.length > 0
-          ? m.tagTools.summary(result.changes.length, countFieldChanges(result.changes))
-          : m.tagTools.noChanges}
-      </span>
-    </div>
-
-    {#if result.changes.length > 0}
-      <div class="preview-table" role="table" aria-label={m.tagTools.preview}>
-        <div class="preview-row head" role="row">
-          <span role="columnheader">{m.tagTools.columnTrack}</span>
-          <span role="columnheader">{m.tagTools.columnField}</span>
-          <span role="columnheader">{m.tagTools.columnBefore}</span>
-          <span role="columnheader">{m.tagTools.columnAfter}</span>
-        </div>
-        {#each previewChanges as change (change.track.id)}
-          {#each change.fields as field, index (field.field)}
-            <div class={['preview-row', { first: index === 0 }]} role="row">
-              <span role="cell" class="file" title={change.track.filePath}>
-                {index === 0 ? change.track.fileName : ''}
-              </span>
-              <span role="cell" class="text-text-muted">{m.fields[field.field]}</span>
-              <span role="cell" class="before">
-                {#if field.before === null}
-                  <span class="text-text-dimmed">
-                    {field.field === 'trackTotal' ? m.tagTools.unknown : m.tagTools.empty}
-                  </span>
-                {:else}
-                  {field.before}
-                {/if}
-              </span>
-              <span role="cell" class="after">
-                {#if field.after === ''}
-                  <span class="text-text-dimmed">{m.tagTools.empty}</span>
-                {:else}
-                  {field.after}
-                {/if}
-              </span>
-            </div>
-          {/each}
-        {/each}
+  {#if activeTool !== 'history'}
+    <section class="preview" aria-live="polite">
+      <div class="preview-header">
+        <h3 class="m-0 text-sm font-semibold text-text-secondary">{m.tagTools.preview}</h3>
+        <span class="text-sm text-text-muted">
+          {result.changes.length > 0
+            ? m.tagTools.summary(result.changes.length, countFieldChanges(result.changes))
+            : m.tagTools.noChanges}
+        </span>
       </div>
-      {#if hiddenCount > 0}
-        <p class="hint mt-2">{m.tagTools.moreChanges(hiddenCount)}</p>
-      {/if}
-    {/if}
 
-    {#if result.unmatchedCount > 0}
-      <p class="hint mt-2">{m.tagTools.unmatched(result.unmatchedCount)}</p>
-    {/if}
-    {#if missingCount > 0}
-      <p class="hint mt-2">{m.albumArtEditor.missingExcluded(missingCount)}</p>
-    {/if}
-  </section>
+      {#if result.changes.length > 0}
+        <div class="preview-table" role="table" aria-label={m.tagTools.preview}>
+          <div class="preview-row head" role="row">
+            <span role="columnheader">{m.tagTools.columnTrack}</span>
+            <span role="columnheader">{m.tagTools.columnField}</span>
+            <span role="columnheader">{m.tagTools.columnBefore}</span>
+            <span role="columnheader">{m.tagTools.columnAfter}</span>
+          </div>
+          {#each previewChanges as change (change.track.id)}
+            {#each change.fields as field, index (field.field)}
+              <div class={['preview-row', { first: index === 0 }]} role="row">
+                <span role="cell" class="file" title={change.track.filePath}>
+                  {index === 0 ? change.track.fileName : ''}
+                </span>
+                <span role="cell" class="text-text-muted">{m.fields[field.field]}</span>
+                <span role="cell" class="before">
+                  {#if field.before === null}
+                    <span class="text-text-dimmed">
+                      {field.field === 'trackTotal' ? m.tagTools.unknown : m.tagTools.empty}
+                    </span>
+                  {:else}
+                    {field.before}
+                  {/if}
+                </span>
+                <span role="cell" class="after">
+                  {#if field.after === ''}
+                    <span class="text-text-dimmed">{m.tagTools.empty}</span>
+                  {:else}
+                    {field.after}
+                  {/if}
+                </span>
+              </div>
+            {/each}
+          {/each}
+        </div>
+        {#if hiddenCount > 0}
+          <p class="hint mt-2">{m.tagTools.moreChanges(hiddenCount)}</p>
+        {/if}
+      {/if}
+
+      {#if result.unmatchedCount > 0}
+        <p class="hint mt-2">{m.tagTools.unmatched(result.unmatchedCount)}</p>
+      {/if}
+      {#if missingCount > 0}
+        <p class="hint mt-2">{m.albumArtEditor.missingExcluded(missingCount)}</p>
+      {/if}
+    </section>
+  {/if}
 
   {#if applyError}
     <div class="message-error mt-3">{applyError}</div>
   {/if}
 
   {#snippet footer()}
-    <button class="btn-secondary" onclick={onClose} disabled={isApplying}>{m.common.cancel}</button>
-    <button
-      class="btn-primary"
-      onclick={handleApply}
-      disabled={isApplying || result.changes.length === 0}
-    >
-      {isApplying ? m.tagTools.applying : m.tagTools.apply}
-    </button>
+    {#if activeTool === 'history'}
+      <button class="btn-secondary" onclick={onClose}>{m.common.close}</button>
+    {:else}
+      <button class="btn-secondary" onclick={onClose} disabled={isApplying}>
+        {m.common.cancel}
+      </button>
+      <button
+        class="btn-primary"
+        onclick={handleApply}
+        disabled={isApplying || result.changes.length === 0}
+      >
+        {isApplying ? m.tagTools.applying : m.tagTools.apply}
+      </button>
+    {/if}
   {/snippet}
 </Modal>
 

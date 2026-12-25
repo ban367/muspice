@@ -54,6 +54,7 @@ mod settings;
 mod smart_playlist;
 mod startup;
 mod state;
+mod tag_history;
 #[cfg(test)]
 mod test_support;
 mod track_notification;
@@ -79,7 +80,7 @@ use commands::{
     get_global_shortcuts, get_library_folders, get_loudness_scan_status, get_most_played_tracks,
     get_music_folder, get_output_devices, get_play_history, get_playback_state,
     get_playlist_folders, get_playlist_tracks, get_playlists, get_removed_tracks, get_settings,
-    get_sync_devices, get_sync_selection_summary, get_track_editor_position,
+    get_sync_devices, get_sync_selection_summary, get_tag_write_history, get_track_editor_position,
     get_track_editor_tracks, get_track_lyrics, get_track_tags, get_unique_albums,
     get_unique_artists, get_unique_genres, import_dropped_files, import_files, import_folder,
     import_library_xml, import_m3u_playlists, import_pending_folders, increment_play_count,
@@ -98,7 +99,7 @@ use commands::{
     restore_playlist_tracks, restore_removed_tracks, run_device_sync, save_playback_state,
     save_settings, search_tracks, set_album_art, set_favorite, set_mini_player, set_music_folder,
     set_now_playing, set_playlist_description, set_rating, show_in_folder, start_loudness_scan,
-    take_opened_files, take_startup_notices, update_multiple_tracks_metadata,
+    take_opened_files, take_startup_notices, undo_tag_write, update_multiple_tracks_metadata,
     update_smart_playlist, update_sync_device, update_track_metadata,
 };
 use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
@@ -196,6 +197,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             update_track_metadata,
             update_multiple_tracks_metadata,
             apply_metadata_changes,
+            get_tag_write_history,
+            undo_tag_write,
             plan_file_organize,
             organize_files,
             cancel_file_organize,
@@ -293,6 +296,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             events::LibraryChanged,
             events::ClearPlayQueue,
             events::TracksEdited,
+            events::TagsWritten,
             events::TrackEditorChanged,
             events::ShowAboutDialog,
             events::OpenImportDialog,
@@ -616,6 +620,11 @@ pub fn run() {
                 log::warn!("Failed to clear the play queue after restoring: {}", e);
             }
             app.manage(playback_state);
+
+            // タグの書き込みの記録（後から元に戻すため。使う時に読む。ADR-178）
+            app.manage(tag_history::TagHistory::new(
+                app_data_dir.join("tag-history"),
+            ));
 
             // 再生エンジン（スレッドを始めるだけで、出力は最初に再生するときに開く）
             let playback_events = app.handle().clone();

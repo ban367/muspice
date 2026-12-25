@@ -20,6 +20,10 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
+mod tag_edit;
+use tag_edit::OpenedTags;
+pub use tag_edit::{TagEdit, TagField, undo_file_edit};
+
 /// アプリが扱う年の有効範囲
 const YEAR_RANGE: std::ops::RangeInclusive<i32> = 1000..=9999;
 
@@ -101,8 +105,17 @@ fn read_tagged_file(file_path: &Path, options: ParseOptions) -> AppResult<Tagged
 ///
 /// 書き込みは、元のファイルの写しに行ってから置き換える（`write_atomically`。ADR-074）。
 fn save_tagged_file(tagged_file: &TaggedFile, file_path: &Path) -> AppResult<()> {
+    let keeps_id3v23 = keeps_id3v23(file_path, tagged_file.file_type());
+    save_tagged_file_as(tagged_file, file_path, keeps_id3v23)
+}
+
+/// `save_tagged_file`の本体（ID3v2をv2.3で書くかを、呼び出し側が決める）
+fn save_tagged_file_as(
+    tagged_file: &TaggedFile,
+    file_path: &Path,
+    keeps_id3v23: bool,
+) -> AppResult<()> {
     let file_type = tagged_file.file_type();
-    let keeps_id3v23 = keeps_id3v23(file_path, file_type);
     write_atomically(file_path, |temp| {
         tagged_file
             .tags()
@@ -796,26 +809,7 @@ fn modify_file_tag_of_type(
     let mut tagged_file = read_tagged_file(file_path, ParseOptions::new())?;
     let file_type = tagged_file.file_type();
 
-    // プライマリタグを取得または作成
-    let tag = match tagged_file.primary_tag_mut() {
-        Some(tag) => tag,
-        None => {
-            // その形式の既定のタグがない場合は新規作成する。別の種類のタグだけがある場合
-            // （WAVのRIFF INFO、AIFFのテキストチャンクなど）は、その内容を引き継ぐ
-            // （読み取りでは既定のタグを優先するため、引き継がないと、評価だけを書いた後に
-            // タイトル・アーティストなどが読めなくなる）
-            let tag_type = tagged_file.primary_tag_type();
-            let mut tag = fallback_tag(&tagged_file)
-                .cloned()
-                .unwrap_or_else(|| Tag::new(tag_type));
-            tag.re_map(tag_type);
-            tagged_file.insert_tag(tag);
-            tagged_file
-                .primary_tag_mut()
-                .ok_or_else(|| AppError::Metadata("タグの作成に失敗しました".to_string()))?
-        }
-    };
-
+    let tag = ensure_primary_tag(&mut tagged_file)?;
     if !modify(tag, file_type)? {
         return Ok(false);
     }
@@ -823,6 +817,25 @@ fn modify_file_tag_of_type(
     mirror_primary_tag(&mut tagged_file);
     save_tagged_file(&tagged_file, file_path)?;
     Ok(true)
+}
+
+/// 既定のタグを取り出す（ない場合は作る）
+///
+/// 別の種類のタグだけがある場合（WAVのRIFF INFO、AIFFのテキストチャンクなど）は、その内容を
+/// 引き継ぐ（読み取りでは既定のタグを優先するため、引き継がないと、評価だけを書いた後に
+/// タイトル・アーティストなどが読めなくなる）。
+fn ensure_primary_tag(tagged_file: &mut TaggedFile) -> AppResult<&mut Tag> {
+    if tagged_file.primary_tag().is_none() {
+        let tag_type = tagged_file.primary_tag_type();
+        let mut tag = fallback_tag(tagged_file)
+            .cloned()
+            .unwrap_or_else(|| Tag::new(tag_type));
+        tag.re_map(tag_type);
+        tagged_file.insert_tag(tag);
+    }
+    tagged_file
+        .primary_tag_mut()
+        .ok_or_else(|| AppError::Metadata("タグの作成に失敗しました".to_string()))
 }
 
 /// 読むだけにして、書き換えないタグか（MP3のLyrics3）
@@ -1252,17 +1265,18 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
 /// 音楽ファイルのメタデータを更新
 ///
 /// `clear_missing`の意味は`apply_metadata`を参照。
+/// @returns 書き込みの前後の、タグの値（変わった項目だけ。後から元に戻すために記録する。ADR-178）
 pub fn update_file_metadata(
     file_path: &Path,
     metadata: &Metadata,
     clear_missing: bool,
-) -> AppResult<()> {
+) -> AppResult<TagEdit> {
     // メタデータをバリデーション
     validate_metadata(metadata)?;
 
-    modify_file_tag(file_path, |tag| {
-        apply_metadata(tag, metadata, clear_missing)
-    })
+    let mut file = OpenedTags::open(file_path)?;
+    apply_metadata(file.primary_tag_mut()?, metadata, clear_missing);
+    file.save(file_path)
 }
 
 /// 音楽ファイルの評価を更新（0は評価のタグを取り除く）
