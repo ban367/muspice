@@ -4219,6 +4219,7 @@ ADR-063・ADR-066で、グリッドで選んだ項目と、曲の一覧で選ん
 
 - 利点: 保守されている日時のライブラリになり、タイムゾーン・ローカルの時刻が標準で扱える。DBに書く形を1か所（`datetime.rs`）で決め、テストで固定した
 - 欠点: `chrono`は`Cargo.lock`から消えない。`serde_with`（tauri-utilsが使う）の`alloc`の機能が、任意の依存の`chrono`を`chrono_0_4?/alloc`（weak dependency feature）で書いており、有効にしていない任意の依存も`Cargo.lock`に載るため（[rust-lang/cargo#10801](https://github.com/rust-lang/cargo/issues/10801)）。コンパイルはされないが、`cargo-audit`は`Cargo.lock`を見るため、受容の一覧と`--ignore`には残す（理由を書き換えた）
+  - その後、`tauri-utils` 2.11.1 が`serde_with`の既定の機能（`alloc`を含む）を使わなくなり、`chrono`が`Cargo.lock`から消えた。受容の一覧と`--ignore`から外した（2026-12-25）
 - 確認: Rustのテスト（DBに書く形: `+00:00`・秒未満の0・3・6・9桁・1970年より前、読む形: オフセットの違い・`YYYY-MM-DD HH:MM:SS`・読めない文字列。ライブラリXMLの取り込みと書き出し・オートプレイリストの日付の条件・バックアップと退避したDBのファイル名のこれまでのテスト）、`cargo clippy`、手元の`cargo-audit`（`--deny warnings`。chronoの`--ignore`を外すと、`Cargo.lock`の`chrono`で落ちることを確かめた）
 
 ## ADR-132: アプリが作ったフォルダの通知では、ライブラリフォルダを再スキャンしない
