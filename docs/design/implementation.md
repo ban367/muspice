@@ -114,6 +114,7 @@ src-tauri/src/
 ├── device_sync.rs         # デバイス上の配置と差分の計算（ファイルシステムに触れない）
 ├── device_transfer.rs     # 同期の実行（削除・リネーム・コピー・プレイリストの書き出し）
 ├── diagnostics.rs         # panicと、画面で起きたエラーを、ログファイルに残す（panicフック・量の制限。ADR-089）
+├── dock_menu.rs           # Dockのアイコンのメニュー（再生中の曲と再生の操作。macOSだけでコンパイルする。ADR-182）
 ├── dropped_files.rs       # ウィンドウへドロップされたファイルのパスの受け取り（OSのドラッグ用のペーストボードから読む。macOS。ADR-050）
 ├── error.rs
 ├── events.rs
@@ -178,7 +179,7 @@ src-tauri/src/
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
 ├── transcode.rs           # 形式の変換（デコードした音声の一時ファイル・afconvertでのエンコード・出力先の計画。ADR-054）
 ├── trash.rs               # ファイルをOSのゴミ箱へ移す（形式の変換の置き換えと、曲のファイルごとの削除で使う。macOS）
-├── tray.rs                # メニューバー（トレイ）への常駐（アイコン・メニュー・再生中の曲の表示。ADR-046）
+├── tray.rs                # メニューバー（トレイ）への常駐（アイコン・メニュー・再生中の曲の表示・お気に入り。ADR-046・ADR-182）
 ├── validation.rs
 ├── vorbis_tag.rs          # Vorbisコメント（FLAC・Ogg Vorbis・Opus・Ogg FLAC）の保存（アプリが扱わない項目の保持。ADR-048）
 └── state.rs
@@ -265,7 +266,7 @@ src-tauri/src/
   - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
 - ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`Icon`が描く（ほかの所でも使う形は、`#lib/utils/icons`の表から使う）
   - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
-- 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）、評価（`rateTracks`。CUEシートの曲にも付けられる。ADR-176）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
+- 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）、評価（`rateTracks`。CUEシートの曲にも付けられる。ADR-176）、再生回数のリセット（`resetTrackPlayCounts`。ADR-183）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）
 - タグの書き込みを元に戻す操作（ADR-178）は、`tagUndo`（`#lib/stores/tagUndo.svelte`）に集める。入口は2つ: 書き込んだ後の通知の「元に戻す」（`notifyWritten`。曲の情報の編集画面での書き込みは`TagsWritten`で届き、`notifyEdited`が、編集画面を閉じるまで待ってから出す）と、タグの一括ツールの「直近の書き込み」のタブ（`TagWriteHistory`）。戻せなかった曲・項目があれば`tagUndo.failures`に入れ、`(app)/+layout.svelte`が`OperationFailuresDialog`で出す
@@ -298,6 +299,7 @@ src-tauri/src/
   - エンジンが曲を持っていない間（復元した直後・再生に失敗した後）は、シークしても位置を動かさない（再生ボタンで頭から再生するため）
 - 再生回数・スキップ回数に数えるかどうかは`#lib/stores/playTracker`が決める（ADR-030）。再生コントローラーが、曲の再生の始まり（`begin`）・再生位置の通知（`progress`）・曲の終わり（`finish`）・停止や失敗（`reset`）を伝え、数える時に`#lib/queries/tracks`の`recordPlay`・`recordSkip`が呼ばれる
   - `recordPlay`は、キャッシュにあるその曲の再生回数を書き換え、再生履歴と「よく再生する曲」を取り直す（開いている画面に、そのまま反映される）
+  - 再生回数のリセット（`resetPlayCounts`）と再生履歴の削除（`deletePlayHistory`）も`#lib/queries/tracks`に置く（ADR-183）。曲ごとに違う値になるため、`trackCache`の`patchEachTrackInCache`で書き換え、結果の通知に「元に戻す」を付ける
 - OSのNow Playingへの通知は`#lib/stores/nowPlaying`が担い、再生コントローラーが`player`の状態を渡す（ADR-029）。再生位置は0.25秒ごとに変わるが、伝え直すのは、曲・再生中かどうかが変わったときと、位置がOSの計算と1秒以上ずれたときだけ
 - メニューバーの「再生」メニューと、OSのメディアキーなどからの操作（`PlaybackControl`イベント）は、`Player.svelte`が受け取り、ウィンドウの中のキー操作と同じ処理を行う
 - 再生キューの要素は、曲のIDではなくエントリID（`QueueEntry.entryId`）で見分ける（同じ曲が何度も入るため。ADR-059）。右サイドバーの曲のリストの`VirtualList`のキー、キューからの削除（`removeFromQueue(entryId)`）、並べ替えはエントリIDで指す
@@ -310,14 +312,17 @@ src-tauri/src/
   - キューから曲が外れるのは、削除（`removeFromQueue`）・クリア（`clearQueue`）・置き換え（`replaceQueueAndPlay`）だけ。キューの最後の曲が終わった時（「この曲が終わったら停止」で止めた時も）は、再生を止め、キューと最後の曲を残す（再生ボタンで、その曲を頭から再生する。一覧から再生した曲は、その次に入る）
 - 再生キューのクリア（`clearQueue`）は、再生中の曲も外す（`resetPlayer`と同じ。再生コントローラーが、再生する曲がなくなったのを見てエンジンを止める）。右サイドバーの再生キューのクリアのボタンは、確認のダイアログ（`confirmDestructive`に、ボタンの文言として「クリア」を渡す）を出してからクリアする（ADR-078）
 - 再生キュー（右サイドバー）の曲をダブルクリックした時は、`playQueueIndex(index)`でキューの並びを変えずに再生位置だけを移す（再生し終えた曲を選べば、その曲からもう一度再生する。再生中の曲を選べば、頭から再生し直す）
-- 再生中かどうか（`isPlaying`）は、エンジンのコマンドの結果（再生を始めた・一時停止した）と通知（失敗）から更新する。再生位置（`currentTime`）は、エンジンの`position`の通知で更新する
+- 再生中かどうか（`isPlaying`）は、エンジンのコマンドの結果（再生を始めた・一時停止した）と通知（失敗・出力デバイスが外れた）から更新する。再生位置（`currentTime`）は、エンジンの`position`の通知で更新する
 - エンジンへ渡す番号（トークン）は、再生する曲・続けて再生する曲ごとに増やす。通知（`PlaybackEvent`）は番号で見分け、前の曲についての通知は捨てる
 - ミニプレーヤー（ADR-046）は、別のウィンドウを作らず、メインウィンドウを小さくして`MiniPlayer`をウィンドウいっぱいに重ねる（`#lib/stores/miniPlayer.svelte`の`miniPlayer.toggle()`。`set_mini_player`でウィンドウを切り替えてから、表示を切り替える）。通常の画面と`Player`（再生コントローラーを持つ）は、下で動き続ける。プレーヤーの外から再生を操作する時は、`#lib/stores/playback.svelte`の`togglePlayback`・`skipToNextTrack`・`skipToPreviousTrack`・`seekPlayback`を使う
-- メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る
+  - お気に入り・評価・シャッフル・リピート・音量は、ポインタを置いた時と、キーボードで中へ移った時に出す（ADR-182）。隠している間も`opacity`で消すだけにし、キーボードと読み上げでたどれるようにする。通常の画面は、ミニプレーヤーの間は`inert`にする
+  - プレーヤーと同じ部品を使う: `ShuffleButton`・`RepeatButton`・`VolumeControl`（ボタンの見た目は`app.css`の`control-button`）、Now Playingの画面と共有する`CurrentTrackMarks`（再生中の曲のお気に入りと評価）。音量を変える処理は、`#lib/stores/player.svelte`の`changeVolume`・`toggleMute`に置く
+- メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る。再生中の曲のお気に入りの状態は、曲を伝え直さなくても変わるため、DBのお気に入りを変えた処理が`tray::refresh_favorite`を呼ぶ
+  - Dockのアイコンのメニュー（`dock_menu.rs`。ADR-182）は、OSが開くたびに作る（曲・言語が変わった時に、書き換えなくてよい）。アプリのデリゲートはtaoのもののまま、そのクラスに`applicationDockMenu:`を足す
   - グローバルホットキーの割り当ては、Control・Option・Commandのうち1つだけを使う組み合わせでも断らず、設定の画面で知らせる（`#lib/utils/globalShortcut`の`isRiskyShortcut`。ほかのアプリの操作を奪うため。ADR-164）。起動時に登録できなかった操作は、メインウィンドウが警告のトーストで知らせる（`#lib/stores/startupNotices`の`warnUnregisteredGlobalShortcuts`）
 - ボタンを無効にする時は、理由を画面に出す（ホバーの`title`だけにしない）。理由を書いた要素を、ボタンに`aria-describedby`で結び付ける（例: デバイスのページの「同期」。ADR-164）
   - メニューバーのアイコン（`NSStatusItem`）の作成・削除は、メインスレッドで行う（`tray::apply`が`run_on_main_thread`で渡す。コマンドのスレッドから直接行うと、macOSで異常終了する）
-  - メニューの文言の書き換え（再生中の曲・再生 / 一時停止）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
+  - メニューの項目の書き換え（再生中の曲・再生 / 一時停止・お気に入り）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
   - ウィンドウを隠している間もキューの処理（フロントエンド）が動くよう、`tauri.conf.json`でメインウィンドウの`backgroundThrottling`を無効にしている
 - Now Playingの画面（`NowPlayingView`。ADR-045）は、`ui.isNowPlayingOpen`で開閉し、`(app)/+layout.svelte`がページの領域（`.main-area`）に重ねて表示する（ルートにはしない。開いていたページは、閉じると元の位置のまま戻る）。プレーヤーのアルバムアートで開閉し、Escキー・別の画面への移動・曲名のクリック（一覧で表示）で閉じる
   - 歌詞は`useTrackLyricsQuery(trackId)`で読み、`#lib/utils/lyrics`の`parseLyrics`で解釈する（時刻付きなら、行ごとの時刻。`findCurrentLine`で再生位置の行を求める）。タグを書き換えた時は、歌詞のキャッシュも無効にする（`invalidateTagQueries`）
@@ -351,7 +356,7 @@ src-tauri/src/
 - 言語は設定の`language`。どのウィンドウも、レイアウトの`SettingsSync`が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
 - エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）。ただし、利用者が画面で直せる理由は、英語でも理由の文を出す（`m.errors.byReason`。Rustの`error::reason`に置いた文で、bindingsの`TRANSLATABLE_ERRORS`（キー → 日本語の文）から、メッセージの書き出しで見分ける。ADR-151）
 - 言葉をそろえる（日本語）: 途中でやめる操作は「中止」（「中断」「止める」と書かない。取り込み・再スキャン・整理・同期・変換・音量の解析・曲の解析）。楽曲は「曲」（「トラック」は、タグの項目の「トラック番号」「トラックの総数」と、音量の正規化の方式の名前にだけ使う）。プレイリストに入れた・外した通知には、プレイリストの名前を入れる
-- Rust側にも、画面に出る文言がある: メニューバー・設定ウィンドウのタイトル（`menu.rs`）、トレイのメニュー（`tray.rs`）、編集画面のタイトル（`track_editor.rs`）、ファイル・フォルダを選ぶダイアログ、起動できない時のダイアログ（`startup.rs`）、書き出すCSVの見出し（`library_export.rs`）など。どれも、使う所で`Language`から日本語・英語を選ぶ。言語を変えて保存すると、表示したままになるメニューバー・設定ウィンドウのタイトル・トレイのメニューを、`save_settings`が作り直す
+- Rust側にも、画面に出る文言がある: メニューバー・設定ウィンドウのタイトル（`menu.rs`）、トレイのメニュー（`tray.rs`。Dockのメニューと共有する）、編集画面のタイトル（`track_editor.rs`）、ファイル・フォルダを選ぶダイアログ、起動できない時のダイアログ（`startup.rs`）、書き出すCSVの見出し（`library_export.rs`）など。どれも、使う所で`Language`から日本語・英語を選ぶ。言語を変えて保存すると、表示したままになるメニューバー・設定ウィンドウのタイトル・トレイのメニューを、`save_settings`が作り直す
 
 ### 一覧の選択とキーボード操作
 
@@ -622,6 +627,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
   - `window.__MUSPICE_MOCK__.emit('playback-control', { type: 'next' })`で、「再生」メニュー・OSのメディアキーの操作を再現する
   - `window.__MUSPICE_MOCK__.emit('menu-command', { type: 'setRating', rating: 8 })`で、「曲」メニューの操作を再現する（メニューのキーは、ブラウザでは使えない）
   - `window.__MUSPICE_MOCK__.nowPlaying()`で、OSのNow Playingへ伝えた内容を確認する（ブラウザにはOSの表示がないため）
+  - `window.__MUSPICE_MOCK__.loseOutputDevice()`で、再生に使っていた出力デバイスが外れたことにする（再生中なら一時停止し、トーストが出る。ADR-179）
   - `window.__MUSPICE_MOCK__.setStartupNotices([{ kind: 'databaseQuarantined', quarantinedPath: '/data/muspice-unreadable-20261113-093000.db', hasBackups: true }])`で、起動時の知らせ（ADR-088）を用意する。画面は起動した時にだけ受け取るため、用意した後に`#lib/stores/startupNotices`の`showStartupNotices()`を呼んで確かめる
   - `window.__MUSPICE_MOCK__.setM3uImportMode('clean')`で、M3Uの読み込みで選んだことにするファイルを切り替える（`partial`: 対応が付かない行がある（既定）・`clean`: すべて対応が付く・`cancel`: 選ばなかった）。ファイルを選ぶダイアログはRust側が開くため、モックは決まった結果を返す
   - `window.__MUSPICE_MOCK__.setFileImportMode('cancel')`で、ファイルを選ぶインポートで選ばなかったことにする（`pick`: 2つの音楽ファイルを選んだ（既定））。`window.__MUSPICE_MOCK__.openFiles(['a.flac'])`で、Finderの「このアプリで開く」でファイルが開かれたことにする（インポートして再生される）。ウィンドウへのドロップは、`DataTransfer`に`File`を入れた`dragover`・`drop`を`window`へ送ると確かめられる（パスの読み取りは再現せず、名前のファイルがあることにする。拡張子のない名前は、6曲のあるフォルダとする）

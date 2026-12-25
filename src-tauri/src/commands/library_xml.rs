@@ -50,6 +50,7 @@ pub async fn import_library_xml(
         let result = import_file(&app.state::<AppState>(), &path, include_playlists)?;
         // ほかのウィンドウ（メインウィンドウ）の曲の一覧・プレイリストを取り直させる
         notify_library_changed(&app);
+        crate::tray::refresh_favorite(&app);
         Ok(Some(result))
     })
     .await

@@ -850,6 +850,28 @@ export const commands = {
 	 */
 	getPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<PlayHistoryEntry[]>("get_play_history", undefined, options),
 	/**
+	 * 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す（複数のトラックを
+	 * まとめて指定できる。ADR-183）
+	 * 
+	 * 再生履歴は消さない。戻り値を`restore_plays`へ渡すと、元に戻せる。
+	 * 見つからないトラックがある場合は`NOT_FOUND`で、1曲も変えない。
+	 */
+	resetPlayCounts: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("reset_play_counts", { trackIds }, options),
+	/**
+	 * 選んだ再生履歴を消し、その分の再生回数を減らす（その再生を、なかったことにする。ADR-183）
+	 * 
+	 * 戻り値を`restore_plays`へ渡すと、元に戻せる。すでにない履歴は飛ばす。
+	 */
+	deletePlayHistory: (entryIds: PlayHistoryId[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("delete_play_history", { entryIds }, options),
+	/**
+	 * 取り消した再生（再生回数のリセット・再生履歴の削除）を、元に戻す（ADR-183）
+	 * 
+	 * 取り消した後に再生した分は、残して足し合わせる。戻した曲の、変える前と後の値を返す。
+	 */
+	restorePlays: (removed: RemovedPlays_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlayStatsChange_Serialize[]>("restore_plays", { removed }, options),
+	/** 再生履歴をすべて消し、消した件数を返す（再生回数と、最後に再生した日時は変えない。ADR-183） */
+	clearPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_play_history", undefined, options),
+	/**
 	 * トラックをライブラリから削除（データベースのみ）
 	 * 
 	 * ファイルは削除せず、データベースからのみ削除する。削除した曲の場所は記録し、再スキャン・フォルダの
@@ -2496,8 +2518,48 @@ export type PlayHistoryEntry = {
 	playedAt: string,
 };
 
+/**  再生履歴のID（`PlayHistoryEntry::id`。コマンドの引数に使う） */
+export type PlayHistoryId = number;
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats = PlayStats_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange = PlayStatsChange_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Deserialize = {
+	trackId: string,
+	before: PlayStats_Deserialize,
+	after: PlayStats_Deserialize,
+};
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Serialize = {
+	trackId: string,
+	before: PlayStats_Serialize,
+	after: PlayStats_Serialize,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Deserialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt?: string | null,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Serialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt: string | null,
+};
+
 /**
- *  再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+ *  再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+ *  メディアキー・コントロールセンターなどから）
  * 
  *  再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
  *  行う。ウィンドウの中のキー操作と同じ動きになる。
@@ -2524,7 +2586,11 @@ position: number | null } |
 /**  シャッフルを切り替える */
 { type: "toggleShuffle" } | 
 /**  リピートを切り替える（オフ → 全曲 → 1曲） */
-{ type: "toggleRepeat" };
+{ type: "toggleRepeat" } | 
+/**  曲をお気に入りにする・お気に入りから外す */
+{ type: "setFavorite"; 
+/**  操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える） */
+trackId: string; favorite: boolean };
 
 /**  保存する再生状態のうち、キュー以外の値 */
 export type PlaybackCursor = PlaybackCursor_Serialize;
@@ -2580,6 +2646,13 @@ duration?: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 
@@ -2600,6 +2673,13 @@ duration: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 
@@ -2771,6 +2851,40 @@ export type RelocationResult_Serialize = {
 	relocatedCount: number,
 	/**  付け替えた後の再スキャンの結果（新しい場所が見つからず、再スキャンしなかった場合はnull） */
 	rescan: RescanResult | null,
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays = RemovedPlays_Serialize;
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Deserialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Deserialize[],
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Serialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Serialize[],
 };
 
 /**  ライブラリから削除した曲（画面に出す） */

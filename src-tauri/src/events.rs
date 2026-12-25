@@ -240,17 +240,23 @@ pub enum PlaybackEvent {
     },
     /// 曲が最後まで鳴り終わり、続けて再生する曲がなかった
     Ended { token: u32 },
+    /// 使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+    ///
+    /// 止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+    /// 止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+    DeviceLost { token: u32 },
     /// 再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている
     Failed { token: u32, error: AppError },
 }
 
-/// 再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+/// 再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+/// メディアキー・コントロールセンターなどから）
 ///
 /// 再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
 /// 行う。ウィンドウの中のキー操作と同じ動きになる。
 // `Play`・`Pause`・`Seek`はOSからの操作だけが使い、対応していないOS（macOS以外）では作られない
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Type, Event)]
+#[derive(Debug, Clone, PartialEq, Serialize, Type, Event)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -281,6 +287,12 @@ pub enum PlaybackControl {
     ToggleShuffle,
     /// リピートを切り替える（オフ → 全曲 → 1曲）
     ToggleRepeat,
+    /// 曲をお気に入りにする・お気に入りから外す
+    SetFavorite {
+        /// 操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える）
+        track_id: String,
+        favorite: bool,
+    },
 }
 
 #[cfg(test)]
@@ -325,6 +337,14 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PlaybackControl::Seek { position: 42.5 }).unwrap(),
             serde_json::json!({ "type": "seek", "position": 42.5 })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::SetFavorite {
+                track_id: "t1".to_string(),
+                favorite: true,
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "setFavorite", "trackId": "t1", "favorite": true })
         );
     }
 }

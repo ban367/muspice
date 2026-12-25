@@ -40,7 +40,7 @@ import { commands, events, type PlaybackEvent } from '#lib/bindings.js';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { recordPlay, recordSkip } from '#lib/queries/tracks.js';
 import { EQ_FREQUENCIES, equalizer } from './equalizer.svelte.js';
-import { handleError } from './error.svelte.js';
+import { handleError, showWarning } from './error.svelte.js';
 import { createNowPlayingReporter } from './nowPlaying.js';
 import { createPlayTracker } from './playTracker.js';
 import { playbackAids, SLEEP_FADE_SECONDS } from './playbackAids.svelte.js';
@@ -158,6 +158,12 @@ export function createPlaybackController(
     onPlayed: (trackId) => void recordPlay(trackId, options.queryClient),
     onSkipped: (trackId) => void recordSkip(trackId, options.queryClient)
   });
+  /**
+   * 出力デバイスが外れて、エンジンが一時停止した曲の番号
+   *
+   * `playbackPlay`の結果より先に通知が届いた時に、結果を受け取って再生中の表示にしないために使う。
+   */
+  let deviceLostToken: number | null = null;
   /** 続けて再生する曲として、エンジンに伝えた曲 */
   let queuedNext: { token: number; trackId: string } | null = null;
   let scrubbing = false;
@@ -213,7 +219,7 @@ export function createPlaybackController(
       loaded = true;
       player.duration = info.duration ?? track.duration ?? 0;
       tracker.setDuration(player.duration);
-      player.isPlaying = true;
+      player.isPlaying = deviceLostToken !== token;
       syncNext();
     } catch (error) {
       if (token !== currentToken || destroyed) return;
@@ -384,6 +390,13 @@ export function createPlaybackController(
       });
   }
 
+  /** 音量を下げている途中で再生が止まった: 音量を設定の値に戻し、スリープタイマーを終える */
+  function endFadeWhenPaused(): void {
+    if (fadeTimer === null) return;
+    cancelFade();
+    playbackAids.cancelSleepTimer();
+  }
+
   /** 音量を下げるのをやめ、音量を設定の値に戻す（下げていなければ、何もしない） */
   function cancelFade(): void {
     if (fadeTimer === null) return;
@@ -419,6 +432,18 @@ export function createPlaybackController(
     syncNext();
   }
 
+  /**
+   * 使っていた出力デバイスが外れ、エンジンが一時停止した（ADR-179）
+   *
+   * 自動では再開しない。再生ボタンで、その時に使えるデバイスで、止まった位置から続く。
+   */
+  function onDeviceLost(token: number): void {
+    deviceLostToken = token;
+    player.isPlaying = false;
+    endFadeWhenPaused();
+    showWarning(m.player.outputDeviceLost);
+  }
+
   function onEvent(event: PlaybackEvent): void {
     if (destroyed) return;
     switch (event.type) {
@@ -435,6 +460,9 @@ export function createPlaybackController(
         break;
       case 'ended':
         if (event.token === currentToken) advanceQueueAfterEnd();
+        break;
+      case 'deviceLost':
+        if (event.token === currentToken) onDeviceLost(event.token);
         break;
       case 'failed':
         if (event.token !== currentToken && event.token !== queuedNext?.token) break;
@@ -638,10 +666,7 @@ export function createPlaybackController(
           await commands.playbackPause();
           // スリープタイマーで音量を下げている途中に自分で止めた場合は、タイマーを終える
           // （一時停止した後で、音量を設定の値に戻す）
-          if (fadeTimer !== null) {
-            cancelFade();
-            playbackAids.cancelSleepTimer();
-          }
+          endFadeWhenPaused();
         } else {
           player.isPlaying = true;
           await commands.playbackResume();

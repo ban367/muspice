@@ -64,6 +64,8 @@ export const ICONS = {
     ],
     solid: true
   },
+  /** 元の状態に戻す（左回りの矢印） */
+  reset: { paths: ['M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8', 'M3 3v5h5'], rounded: true },
   /** 時計 */
   clock: { paths: ['M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'], rounded: true },
   /** 前の曲 */

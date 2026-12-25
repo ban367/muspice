@@ -13,6 +13,8 @@ import type {
   KeepOrganizedResult,
   OrganizeDestination,
   OrganizePlan,
+  PlayStatsChange,
+  RemovedPlays,
   SetRatingResult,
   TrackMetadataChange,
   LibraryExportFormat
@@ -20,7 +22,7 @@ import type {
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
-import { patchTrackInCache, patchTracksInCache } from './trackCache.js';
+import { patchEachTrackInCache, patchTrackInCache, patchTracksInCache } from './trackCache.js';
 import { albumSort } from '#lib/stores/albumSort.svelte.js';
 import { sortAlbumGroups } from '#lib/utils/albumSort.js';
 import { sortByName, sortTracksByArtistAndAlbum } from '#lib/utils/nameSort.js';
@@ -455,6 +457,91 @@ export async function recordSkip(trackId: string, queryClient?: QueryClient): Pr
   } catch (error) {
     console.debug('Failed to record skip count:', error);
   }
+}
+
+// ========== 再生の取り消し（再生回数のリセット・再生履歴の削除。ADR-183） ==========
+
+/** 再生回数・スキップ回数・最後に再生した日時が変わった曲を、キャッシュへ反映する */
+function applyPlayStats(queryClient: QueryClient, changes: readonly PlayStatsChange[]): void {
+  if (changes.length === 0) return;
+  patchEachTrackInCache(
+    queryClient,
+    new Map(changes.map(({ trackId, after }) => [trackId, after]))
+  );
+  void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.mostPlayedAll });
+  // 再生回数を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
+  invalidateSyncSummaries(queryClient);
+}
+
+/**
+ * 選んだ曲の再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す
+ *
+ * 再生履歴は消さない。変わった曲があれば、「元に戻す」の付いた通知を出す。失敗は、トーストで知らせる。
+ */
+export async function resetPlayCounts(queryClient: QueryClient, trackIds: string[]): Promise<void> {
+  const removed = await withErrorToast(m.operations.resetPlayCounts, () =>
+    commands.resetPlayCounts(trackIds)
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (removed === null || removed.changes.length === 0) return;
+
+  applyPlayStats(queryClient, removed.changes);
+  showSuccess(m.notices.playCountsReset(removed.changes.length), {
+    label: m.common.undo,
+    run: () => void restorePlays(queryClient, removed)
+  });
+}
+
+/**
+ * 選んだ再生履歴を消し、その分の再生回数を減らす
+ *
+ * 消した履歴があれば、「元に戻す」の付いた通知を出す。失敗は、トーストで知らせる。
+ */
+export async function deletePlayHistory(
+  queryClient: QueryClient,
+  entryIds: number[]
+): Promise<void> {
+  const removed = await withErrorToast(m.operations.deletePlayHistory, () =>
+    commands.deletePlayHistory(entryIds)
+  ).catch(() => null);
+  // 失敗した時（トーストで知らせ済み）も、すでに消えていた時も、今の履歴を表示する
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+  if (removed === null || removed.entries.length === 0) return;
+
+  applyPlayStats(queryClient, removed.changes);
+  showSuccess(m.notices.playHistoryDeleted(removed.entries.length), {
+    label: m.common.undo,
+    run: () => void restorePlays(queryClient, removed)
+  });
+}
+
+/** 取り消した再生を、元に戻す（通知の「元に戻す」。取り消した後の再生は残る） */
+async function restorePlays(queryClient: QueryClient, removed: RemovedPlays): Promise<void> {
+  const changes = await withErrorToast(m.operations.restorePlays, () =>
+    commands.restorePlays(removed)
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (changes === null) return;
+
+  applyPlayStats(queryClient, changes);
+  if (removed.entries.length > 0) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+  }
+  showSuccess(m.notices.playsRestored);
+}
+
+/** 再生履歴をすべて消すミューテーション（再生回数は変えない。元に戻せないため、呼ぶ側が先に確かめる） */
+export function useClearPlayHistoryMutation() {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: () =>
+      withErrorToast(m.operations.deletePlayHistory, () => commands.clearPlayHistory()),
+    onSuccess: (count) => {
+      showSuccess(m.notices.playHistoryCleared(count));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+    }
+  }));
 }
 
 // ========== メタデータ更新ミューテーション ==========

@@ -152,6 +152,9 @@ export const ja = {
     fetchGenres: 'ジャンル一覧の取得',
     setFavorite: 'お気に入りの変更',
     setRating: 'レーティングの設定',
+    resetPlayCounts: '再生回数のリセット',
+    deletePlayHistory: '再生履歴の削除',
+    restorePlays: '再生の記録を戻す操作',
     deleteTracks: '曲の削除',
     deleteTracksAndFiles: '曲とファイルの削除',
     reloadLibrary: 'ライブラリの再読み込み',
@@ -238,6 +241,11 @@ export const ja = {
     cueTracksSkipped: (count: number) =>
       `CUEシートの曲（${count}曲）は、対応していないため除きました`,
     tracksAlreadyInPlaylist: (name: string) => `すでに「${name}」に入っています`,
+    playCountsReset: (count: number) => `${count}曲の再生回数をリセットしました`,
+    playHistoryDeleted: (count: number) =>
+      `再生履歴を${count}件削除し、その分の再生回数を減らしました`,
+    playHistoryCleared: (count: number) => `再生履歴をすべて削除しました（${count}件）`,
+    playsRestored: '再生の記録を元に戻しました',
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
     tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
     playlistCreatedWithTracks: (name: string, count: number) =>
@@ -330,7 +338,9 @@ export const ja = {
     mute: 'ミュート',
     unmuteTitle: 'ミュートを解除 (M)',
     unmute: 'ミュートを解除',
-    volume: '音量'
+    volume: '音量',
+    /** イヤホンなどが外れて、再生を一時停止した（ADR-179） */
+    outputDeviceLost: '出力デバイスが外れたため、一時停止しました'
   },
 
   sidebar: {
@@ -958,7 +968,7 @@ export const ja = {
     description:
       'MusicBee・iTunes / ミュージックが書き出すライブラリのXML（iTunes形式）から、ファイルのタグには入っていない再生回数・最後に再生した日時・追加した日時・お気に入りを取り込みます。曲は、ファイル名とその上のフォルダの名前で対応を付けるため、先に曲をライブラリへ取り込んでおいてください',
     rules:
-      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません）',
+      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません。リセットした再生回数は、XMLの回数に戻ります）',
     musicBeeHint:
       'MusicBeeでは、設定の「ライブラリ」にある、ライブラリをiTunes形式のXMLで書き出す項目を有効にすると、ライブラリのファイルと同じフォルダにXMLが作られます',
     includePlaylists: 'プレイリストも取り込む（同じ名前があれば、番号を付けた名前で作ります）',
@@ -992,6 +1002,8 @@ export const ja = {
     goToArtist: 'アーティストへ移動',
     /** 「評価」のサブメニューの、評価を外す項目 */
     noRating: 'なし',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: '再生回数をリセット',
     /** 評価を付けられなかった曲がある結果の画面 */
     ratingResultTitle: '評価の結果',
     deleteEllipsis: '削除...',
@@ -1274,7 +1286,12 @@ export const ja = {
     today: '今日',
     yesterday: '昨日',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: '時刻'
+    playedAt: '時刻',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: '再生履歴から削除',
+    clearPlayHistory: '履歴をすべて削除...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `再生履歴を${count}件すべて削除しますか？ 元に戻せません。再生回数と、最後に再生した日時は変わりません。`
   },
 
   playlists: {
