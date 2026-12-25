@@ -35,7 +35,8 @@ target/rust-analyzer/
 Thumbs.db
 Desktop.ini
 
-# AI開発ツール設定（Claude Codeのプレビュー起動設定のみ共有する）
+# AI開発ツール設定（Claude Codeのプレビュー起動設定と、プロジェクトのスキルだけを共有する。ADR-175）
 .claude/*
 !.claude/launch.json
+!.claude/skills/
 .serena/

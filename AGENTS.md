@@ -16,7 +16,7 @@ Tauri 2 + SvelteKit で構築されたmacOS向けのデスクトップ音楽管�
 - `src/` - SvelteKitフロントエンド（`routes/`, `lib/components/`, `lib/queries/`, `lib/stores/`, `lib/types/`, `lib/utils/`, `lib/i18n/`, `lib/mocks/`）
 - `src-tauri/` - Tauri + Rustバックエンド（`src/commands/`, `db.rs`, `repository.rs`, `models.rs`, `library.rs`, `library_folder.rs`, `metadata.rs`, `playlist.rs`, `smart_playlist/`（オートプレイリスト）, `playback/`（再生エンジン）, `media_controls/`（OSのメディアキー・Now Playing）, `music_analysis.rs`・`ai_shuffle.rs`（曲の解析とAIシャッフル。`swift/`のSwiftのコードを`build.rs`がビルドする）, `validation.rs`, `settings.rs`, `state.rs`, `menu.rs` 等）
 - `static/` - 静的アセット
-- `scripts/` - ビルドとCIで使うスクリプト（依存ライブラリのライセンスの一覧・脆弱性の監査・Node.jsの版の確認）
+- `scripts/` - ビルドとCIで使うスクリプト（依存ライブラリのライセンスの一覧・脆弱性の監査・Node.jsの版の確認）と、クラウドのセッションの準備（`cloud-setup.sh`）
 - `docs/` - 詳細ドキュメント
 
 ## 開発コマンド
@@ -37,6 +37,14 @@ cd src-tauri && cargo fmt     # Rustフォーマット
 cd src-tauri && cargo clippy --all-targets -- -D warnings  # Clippy（テストのコードも見る）
 npm run tauri build           # 本番ビルド
 ```
+
+## クラウドのセッション
+
+Claude Codeのクラウドセッション（Linux。環境変数`CLAUDE_CODE_REMOTE`が`true`）だけの注意。手元では関係ない（詳細は`docs/design/implementation.md`の「クラウドのセッションでの開発」。ADR-175）
+
+- 始めに`node --version`を確かめ、`.node-version`と違えば、コマンドの前に`PATH=/opt/muspice-node/bin:$PATH`を付ける。`/opt/muspice-node`がなければ、`bash scripts/cloud-setup.sh`を流す。その後で`npm ci`
+- GitHubの操作は`gh api repos/...`（REST）で行う（`gh pr`・`gh issue`・GraphQLは403になる）
+- macOSだけのコードはコンパイルされない。CIのmacOSのジョブで確かめ、実アプリでの確認（音・メディアキー・Finder・見た目）が残ることを報告に書く
 
 ## 設計方針
 
