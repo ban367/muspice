@@ -16,7 +16,7 @@
 | DB                     | SQLite + FTS5                                                                   | rusqlite 0.44（bundled）                                       | 全文検索・ローカル保存                                                                                                                                                                                                                                           |
 | メタデータ             | lofty                                                                           | 0.26                                                           | タグ読み書き/アルバムアート抽出                                                                                                                                                                                                                                  |
 | フォルダの監視         | notify-debouncer-mini（notify）                                                 | 0.8（notify 9）                                                | ライブラリフォルダの変更の自動反映                                                                                                                                                                                                                               |
-| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                                          | メインウィンドウのサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                                                               |
+| ウィンドウの状態       | tauri-plugin-window-state                                                       | 2.5.x                                                          | メインウィンドウ・編集画面のサイズ・位置の記憶（Rust側のみ）                                                                                                                                                                                                     |
 | 常駐・ホットキー・通知 | tauri（`tray-icon`） / tauri-plugin-global-shortcut / tauri-plugin-notification | 2 / 2.4.x / 2.8.x                                              | メニューバー（トレイ）のアイコン / グローバルホットキー / 曲が変わった時の通知（どれもRust側のみ。ADR-046）                                                                                                                                                      |
 | デバイスへの転送       | fs4 / unicode-normalization / libc                                              | 1.1 / 0.1 / 0.2                                                | 転送先の空き容量の取得 / ファイル名のNFC正規化 / 管理ファイルをリンクをたどらず・待たずに開くフラグの値                                                                                                                                                          |
 | M3Uの読み込み          | encoding_rs                                                                     | 0.8                                                            | UTF-8以外（Shift_JIS・UTF-16）で書かれたM3Uの文字コードの変換                                                                                                                                                                                                    |
@@ -51,7 +51,8 @@ src/
 │   │   ├── library/
 │   │   ├── playlists/
 │   │   └── smart-playlists/ # オートプレイリストの画面（ADR-127）
-│   └── settings/
+│   ├── settings/
+│   └── track-editor/      # 曲の情報の編集画面（別のウィンドウ）
 └── lib/
     ├── bindings.ts        # tauri-spectaによる生成物（編集禁止）
     ├── components/
@@ -62,6 +63,7 @@ src/
     ├── mocks/             # ブラウザ確認用のTauri IPCモック（dev:mock専用）
     ├── queries/
     ├── stores/
+    ├── testing/           # テスト用の共通の処理（曲のデータを作る`factories`・使っていないメッセージを探す`messageUsage`。アプリのコードからは使わない）
     ├── types/
     └── utils/
 
@@ -146,9 +148,9 @@ src-tauri/src/
 │   ├── mp4_gapless.rs     # M4AのAACの、曲の頭と終わりの余分の読み取り
 │   ├── convert.rs         # 出力の形式（ステレオ・出力のサンプルレート）への変換
 │   ├── normalization.rs   # 音量の正規化（ReplayGain）の倍率の計算（プリアンプを含む）
-│   ├── effects.rs         # 出力の直前にかける加工（イコライザ・リミッター）
+│   ├── effects.rs         # 出力の直前にかける加工（イコライザ・クロスフィード・リミッター）
 │   ├── stretch.rs         # 再生速度の変更（音程を保ったまま速さを変える時間伸縮。WSOLA。ADR-049）
-│   ├── render.rs          # 出力のコールバックでの音声の取り出し（再生速度・イコライザ・音量・一時停止・リミッター）
+│   ├── render.rs          # 出力のコールバックでの音声の取り出し（再生速度・イコライザ・クロスフィード・音量・一時停止・リミッター）
 │   └── output.rs          # 出力デバイスの一覧と、出力のストリーム（cpal）
 ├── playback_state.rs      # 再生状態（音量・キュー・再生していた曲）の保存と復元（playback-state.json）
 ├── playlist.rs
@@ -276,7 +278,7 @@ src-tauri/src/
 - クエリキーは`src/lib/queries/keys.ts`の`queryKeys`に集約する。クエリ定義・無効化のどちらもここを参照し、`['tracks']`のようなマジック配列を直接書かない
 - 無効化はプレフィックス一致で波及するため、キーの階層がそのまま無効化の粒度になる（例: `queryKeys.tracks.all`の無効化は検索・お気に入り・プレイリストの曲にも及ぶ）
   - プレイリストの操作は、一覧を無効化し、曲を変えた（追加・削除・並べ替え）プレイリストの曲だけを無効化する（`invalidatePlaylistQueries`。移動・削除・名前の変更では、曲を取り直さない）。オートプレイリストは、条件を変えたものの曲だけを取り直す（開いているオートプレイリストを、無関係な操作で取り直さないため。ADR-042）
-  - ライブラリが変わった通知（`LibraryChanged`）では、曲・プレイリスト・ライブラリフォルダ・音楽フォルダを無効化する（`invalidateLibraryQueries`）
+  - ライブラリが変わった通知（`LibraryChanged`）では、曲・プレイリスト（とそのフォルダ）・ライブラリフォルダ・音楽フォルダ・デバイスの一覧・再生履歴を無効化する（`invalidateLibraryQueries`）
 
 ### 再生制御
 
@@ -342,7 +344,7 @@ src-tauri/src/
 - 言語は設定の`language`。どのウィンドウも、レイアウトの`SettingsSync`が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
 - エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）。ただし、利用者が画面で直せる理由は、英語でも理由の文を出す（`m.errors.byReason`。Rustの`error::reason`に置いた文で、bindingsの`TRANSLATABLE_ERRORS`（キー → 日本語の文）から、メッセージの書き出しで見分ける。ADR-151）
 - 言葉をそろえる（日本語）: 途中でやめる操作は「中止」（「中断」「止める」と書かない。取り込み・再スキャン・整理・同期・変換・音量の解析・曲の解析）。楽曲は「曲」（「トラック」は、タグの項目の「トラック番号」「トラックの総数」と、音量の正規化の方式の名前にだけ使う）。プレイリストに入れた・外した通知には、プレイリストの名前を入れる
-- Rust側の文言はメニューバーと設定ウィンドウのタイトルだけ（`menu.rs`）。言語を変えて保存すると`save_settings`が作り直す
+- Rust側にも、画面に出る文言がある: メニューバー・設定ウィンドウのタイトル（`menu.rs`）、トレイのメニュー（`tray.rs`）、編集画面のタイトル（`track_editor.rs`）、ファイル・フォルダを選ぶダイアログ、起動できない時のダイアログ（`startup.rs`）、書き出すCSVの見出し（`library_export.rs`）など。どれも、使う所で`Language`から日本語・英語を選ぶ。言語を変えて保存すると、表示したままになるメニューバー・設定ウィンドウのタイトル・トレイのメニューを、`save_settings`が作り直す
 
 ### 一覧の選択とキーボード操作
 
@@ -473,7 +475,7 @@ src-tauri/src/
 - ライブラリを変えた後の後始末は、決まった関数を呼ぶ（ADR-158）: ほかのウィンドウへの通知は`commands::notify_library_changed(app)`（`LibraryChanged`を直に送らない）、アルバムアートのキャッシュは`AppState::clear_album_art_cache()`（ファイル・フォルダの画像が変わりうる操作の後）か`invalidate_album_art(&ids)`（書き換えた曲だけが分かる時）。曲のIDが同じままファイルが変わる操作（結び付け直し・形式の変換の置き換え）でも、キャッシュを消す
 - 状態を`Mutex`で持つ時は、壊れたロック（持ったままパニックしたスレッドがある）を回復して続ける（`.lock().unwrap_or_else(|poisoned| poisoned.into_inner())`。ADR-158）。エラーにしたり、黙って何もしなかったりしない（再起動するまで、その状態を使う操作がすべて失敗する・選んだものが消える）。`LOCK`のエラーコードは、ない
   - 画面で確かめる間にRust側が預かる値（選んだファイル・フォルダなど。多くても1つ）は、`Mutex<Option<T>>`を自作せず、`held::held_state!`で型を作る（`hold`・`hold_if_empty`・`take`・`get`・`clear`・`read`）
-- DBアクセスはコマンド層で `AppState::with_db` を経由し、ロック取得エラーの処理を一元化する
+- DBアクセスはコマンド層で `AppState::with_db` を経由し、ロックの取得と、壊れたロックの回復を一元化する
   - 複数の書き込みを1つのトランザクションにまとめる時は、`AppState::with_transaction`を使う（クロージャが成功したらコミットし、失敗したら何も書き換えない。開始・コミットを自分で書かない）
   - SQLの層（`repository.rs`・`playlist.rs`など）の関数が、自分の書き込みをまとめる時は、`db::atomically(conn, db_error("操作の名前"), |conn| …)`を使う（セーブポイント。ADR-159）。`conn.transaction()`・`unchecked_transaction()`を直に書かない（トランザクションの中から呼ぶと失敗するため、`with_transaction`の中で使えず、同じ処理を「開く関数」と「開かない関数」に作り分けることになる）。`atomically`は、トランザクションの中からも呼べて、失敗した時に自分の分だけを取り消す。引数は`&Connection`で受ける（`&mut`にしない）
   - SQLの失敗は、`error::db_error("操作の名前")`で`DATABASE`のエラーにする（`.map_err(db_error("曲の取得"))`。メッセージは「{操作}に失敗しました: {SQLiteのエラー}」）。見つからない時を区別する問い合わせは、`optional()`で`Option`にしてから、`NOT_FOUND`にする
@@ -515,7 +517,7 @@ src-tauri/src/
 | ---------------------------------------------- | ---------------------- |
 | UI表示状態・トースト通知・イコライザ・再生状態 | Runes（`*.svelte.ts`） |
 | トラック/プレイリスト/検索結果                 | TanStack Query         |
-| DB接続・現在トラックID                         | Tauri `AppState`       |
+| DB接続・アルバムアートのキャッシュ・処理の排他 | Tauri `AppState`       |
 
 ## 開発・品質コマンド
 

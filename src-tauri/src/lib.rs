@@ -380,10 +380,10 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// ウィンドウの状態（サイズ・位置・最大化・フルスクリーン）を記憶するプラグインを構築する
 ///
-/// 終了時にアプリの設定フォルダの`.window-state.json`へ保存し、次回の起動時に復元する
-/// （保存した位置のモニターが見つからない場合、位置はOSに任せる）。記憶がない初回は
-/// `tauri.conf.json`の大きさで開く。対象はメインウィンドウだけで、設定ウィンドウは毎回
-/// 同じ大きさで開く。
+/// 終了時にアプリの設定フォルダの`.window-state.json`へ保存し、次にウィンドウを開く時に復元する
+/// （保存した位置のモニターが見つからない場合、位置はOSに任せる）。記憶がない初回は、ウィンドウを
+/// 作る時の大きさ（メインウィンドウは`tauri.conf.json`）で開く。対象はメインウィンドウと、曲の情報の
+/// 編集画面で、設定ウィンドウは毎回同じ大きさで開く。
 /// プラグインのJS API（`window-state:default`）はcapabilityに追加せず、WebViewには公開しない（ADR-005）
 fn window_state_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_window_state::StateFlags;
