@@ -3,6 +3,7 @@ mod album_art;
 mod ape_tag;
 mod atomic_file;
 mod backup;
+mod backup_folder;
 mod cancel_scope;
 mod commands;
 mod cue;
@@ -100,6 +101,7 @@ use commands::{
     take_opened_files, take_startup_notices, update_multiple_tracks_metadata,
     update_smart_playlist, update_sync_device, update_track_metadata,
 };
+use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
 use commands::{
     delete_music_analysis, get_music_analysis_status, pick_ai_shuffle_track, start_music_analysis,
     stop_music_analysis,
@@ -173,6 +175,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plan_library_restore,
             restore_library_backup,
             cancel_library_restore,
+            get_backup_folder,
+            choose_backup_folder,
+            clear_backup_folder,
+            show_backup_folder,
             get_all_tracks,
             search_tracks,
             get_unique_artists,
@@ -650,6 +656,9 @@ pub fn run() {
             app.manage(commands::PickedMusicFolder::default());
             // 復元するバックアップ（選んでから、復元するかを決めるまで預かる）と、自動のバックアップ
             app.manage(commands::PendingRestore::default());
+            app.manage(backup_folder::BackupFolderState::load(
+                app_data_dir.join(backup_folder::RECORD_FILE_NAME),
+            ));
             backup::start(app.handle());
 
             // ウィンドウへのドロップ・「このアプリで開く」で渡されたファイルの受け取り。

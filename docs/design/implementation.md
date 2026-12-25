@@ -75,7 +75,7 @@ src-tauri/src/
 │   ├── mod.rs             # コマンドの公開（re-export）と、共通の処理（ダイアログ・`run_blocking`）
 │   ├── ai.rs              # 曲の解析（開始・中止・状態・結果の削除）とAIシャッフルの選曲
 │   ├── album_art.rs       # アルバムアートの埋め込み・取り除き・情報の取得（ADR-035）
-│   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）
+│   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）、自動のバックアップの追加の保存先（ADR-180）
 │   ├── convert.rs         # 形式の変換（計画の取得・書き出し・置き換え・実行の状態。ADR-054）
 │   ├── devices.rs         # 転送先デバイスの登録・設定・同期
 │   ├── import.rs
@@ -105,6 +105,7 @@ src-tauri/src/
 ├── atomic_file.rs         # 一時ファイルに書いて、ディスクへ書き出してから置き換える（アプリのデータ: `replace_file`。利用者が選んだ場所への書き出し: `write_exported_file`）
 ├── ape_tag.rs             # APEv2タグ（WavPack・APE）の読み書き（BPM・評価・画像と、アプリが扱わない項目の保持。ADR-047）
 ├── backup.rs              # ライブラリのデータ（DB・設定）のバックアップの作成・確認、復元の用意と起動時の置き換え、自動のバックアップ（ADR-073）
+├── backup_folder.rs       # 自動のバックアップの追加の保存先（選んだフォルダと記録・写す処理・世代の整理・作れていない時の通知。ADR-180）
 ├── cancel_scope.rs        # 実行中の処理の中止の印を、その処理を実行しているスレッドにだけ見せる仕組み（取り込み・再スキャンの中止。ADR-142）
 ├── datetime.rs            # 日時（jiff）。DBに書くRFC 3339の文字列の形と、DBの日時の読み方（ADR-131）
 ├── db.rs                  # DBを開く・表を作る（スキーマ）。SQLの層の書き込みをまとめる`atomically`（セーブポイント。ADR-159）
@@ -624,6 +625,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
   - `window.__MUSPICE_MOCK__.setAlbumArtPickMode('cancel')`で、アルバムアートの埋め込みで選んだことにする画像を切り替える（`pick`: 埋め込める画像（既定。選ぶたびに違う色の画像になる）・`cancel`: 選ばなかった・`tooLarge`: 大きすぎる画像）。フィクスチャでは、「Midnight Circuit」がフォルダの画像（`cover.jpg`）、「Quiet Rooms」がアートなし、ほかは埋め込みの画像
   - `window.__MUSPICE_MOCK__.setExclusionFolder('/Users/demo/Music/Podcasts')`で、読み込まないフォルダの追加で選んだことにするフォルダを変える（`null`は、選ばなかった）。既定は、ライブラリフォルダの中で曲のある、まだ除外していない最初のフォルダ（中の曲を外すかの確認が出る）。`/Users/demo/Music`には、既知のアプリのフォルダ（`Music`・`MusicBee`）を除外として入れてある。除外を外した時の再スキャンは「変更なし」にする
   - 音楽フォルダは、はじめはOSの音楽フォルダ`/Users/demo/Music`（ライブラリフォルダとして登録してあり、既定のフォルダ`/Users/demo/Music/Muspice`を含むため、起動時にこのフォルダに印を付けた状態。ADR-139）。既定のフォルダには曲がないため、「既定のフォルダ（Muspice）を使う」はライブラリの置き換えの確認を出す（ADR-086）。ほかのフォルダは`setFolderResult`のフォルダを選んだことにする（`setFolderResult('/')`は、すべての曲を含むため、確かめずに音楽フォルダにする）。置き換えずに音楽フォルダの印だけを付け替えた状態（音楽フォルダの外にも曲があるライブラリ）は、`window.__MUSPICE_MOCK__.markMusicFolder(path)`で作る（整理・コピー・外の曲の印の確認用）。起動時に既定の音楽フォルダを用意できなかった状態（音楽フォルダがない）は、`window.__MUSPICE_MOCK__.clearMusicFolder()`で作る。新しく登録するフォルダで見つかったことにする曲の数は、`window.__MUSPICE_MOCK__.setMusicFolderFileCount(0)`で変える（0は空のフォルダ。既定はフォルダのインポートと同じ6曲）。取り込む曲は、設定（取り込む曲を音楽フォルダへコピーする。既定はオン）に従って、音楽フォルダへコピーしたことにする（曲の場所を、書式どおりの場所にする。ライブラリの外のフォルダ（`/Volumes/Backup/Album`など）を選ぶと、参照かコピーかを選ぶ画面が出る）。音楽フォルダのドライブの空き容量は`window.__MUSPICE_MOCK__.setMusicFolderFreeBytes(1024)`で変える（既定は200 GB）。見つからない音楽フォルダは、`markMusicFolder('/Volumes/External/Music')`（外れたドライブのライブラリフォルダ）で確かめられる。ライブラリが空の画面は、開発者ツールから`#lib/bindings`の`commands`で、すべての曲をライブラリから外して（`deleteTracksCommand`）から`library-changed`を送ると出る（音楽フォルダのライブラリフォルダは削除できない）
+  - `window.__MUSPICE_MOCK__.setBackupFolder({ problem: 'notFound' })`で、自動のバックアップの追加の保存先に作れないことにする（`problem`は`BackupFolderProblem`の値。`null`で、作れるように戻す）。`path`で、選んだことにするフォルダを変える（`null`は、選ばなかった）
   - `window.__MUSPICE_MOCK__.setConfirmResult(false)`で、以降の確認ダイアログを「キャンセル」にする
   - `window.__MUSPICE_MOCK__.setFolderResult('/Volumes/NEW_SD')`で、以降のフォルダを選ぶダイアログ（Rust側が開く。フォルダのインポート・デバイスの登録・転送先の変更）で選んだことにするフォルダを変える。`null`にすると、選ばずに閉じたことにする。既定のパス（`/Users/demo/Music/Mock Import`）はライブラリフォルダの中のため、転送先デバイスの追加を確認するときはライブラリの外のパスにする
 - 音は鳴らない（再生位置と曲の切り替わりだけが進む）。音の確認は、実アプリで行う

@@ -2847,6 +2847,53 @@ describe('ライブラリのデータのバックアップ', () => {
   });
 });
 
+describe('自動のバックアップの追加の保存先', () => {
+  const none = { folder: null, lastBackupAt: null, isRunning: false, failure: null };
+
+  it('選ぶとすぐに作り始め、作れた日時を返す。解除すると、選んでいない状態に戻る', async () => {
+    await expect(commands.getBackupFolder()).resolves.toEqual(none);
+    await expect(commands.showBackupFolder()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: true
+    });
+    const status = await commands.getBackupFolder();
+    expect(status).toMatchObject({ isRunning: false, failure: null });
+    expect(status.lastBackupAt).not.toBeNull();
+    await expect(commands.showBackupFolder()).resolves.toBeNull();
+
+    // 選ばずに閉じたら、変えない
+    backend.setBackupFolder({ path: null });
+    await expect(commands.chooseBackupFolder()).resolves.toBeNull();
+    await expect(commands.getBackupFolder()).resolves.toEqual(status);
+
+    await expect(commands.clearBackupFolder()).resolves.toEqual(none);
+  });
+
+  it('作れない間は理由を返し、作れたら消える', async () => {
+    backend.setBackupFolder({ problem: 'notFound' });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({
+      lastBackupAt: null,
+      failure: { problem: 'notFound' }
+    });
+
+    backend.setBackupFolder({ problem: null });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({ failure: null });
+  });
+
+  it('自動のバックアップがオフなら、選んでも作らない', async () => {
+    await commands.saveSettings({ ...(await commands.getSettings()), autoBackup: false });
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: false,
+      lastBackupAt: null
+    });
+  });
+});
+
 describe('ライブラリフォルダの場所の変更', () => {
   const folderAt = async (path: string) =>
     (await commands.getLibraryFolders()).folders.find((f) => f.path === path);
