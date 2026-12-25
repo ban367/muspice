@@ -75,7 +75,8 @@ symphonia = { version = "0.6", default-features = false, features = [
 # symphoniaにないOpusのデコーダー（libopusを同梱してビルドする。ビルドにCコンパイラとcmakeが要る）
 symphonia-adapter-libopus = "0.3"
 # symphoniaにないWavPack・APE（Monkey's Audio）のデコーダー（どちらも純Rust）
-wavicle = "0.1"
+# wavicleは、0.2からエンコーダーも既定で付くため、デコーダーだけを有効にする（ライセンスは、0.2からMPL-2.0）
+wavicle = { version = "0.2", default-features = false, features = ["decode"] }
 ape-decoder = "0.3"
 # 再生エンジン: 音声の出力（macOSはCoreAudio、LinuxはALSA）
 cpal = "0.18"
