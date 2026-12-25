@@ -67,6 +67,9 @@ export const queryKeys = {
     track: (trackId: string) => ['trackTags', trackId] as const
   },
 
+  /** 直近のタグの書き込みの一覧（元に戻すため。ADR-178） */
+  tagWriteHistory: ['tagWriteHistory'] as const,
+
   /** 曲の歌詞（同じ名前の`.lrc`ファイルか、埋め込みの歌詞。ファイルから読む） */
   trackLyrics: {
     all: ['trackLyrics'] as const,
