@@ -210,6 +210,9 @@ export const en: Messages = {
     fetchGenres: 'Loading genres',
     setFavorite: 'Updating favorites',
     setRating: 'Setting rating',
+    resetPlayCounts: 'Resetting play counts',
+    deletePlayHistory: 'Deleting play history',
+    restorePlays: 'Restoring the plays',
     deleteTracks: 'Deleting tracks',
     deleteTracksAndFiles: 'Deleting tracks and files',
     reloadLibrary: 'Reloading the library',
@@ -294,6 +297,12 @@ export const en: Messages = {
     cueTracksSkipped: (count) =>
       `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
     tracksAlreadyInPlaylist: (name) => `Already in "${name}"`,
+    playCountsReset: (count) => `Reset the play count of ${plural(count, 'track', 'tracks')}`,
+    playHistoryDeleted: (count) =>
+      `Deleted ${plural(count, 'play', 'plays')} from the history and lowered the play counts to match`,
+    playHistoryCleared: (count) =>
+      `Deleted the whole play history (${plural(count, 'play', 'plays')})`,
+    playsRestored: 'Restored the plays',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
     tracksRestoredToPlaylist: (count) =>
@@ -968,7 +977,7 @@ export const en: Messages = {
     description:
       'Imports play counts, last played dates, dates added and favorites, which are not stored in file tags, from the library XML (iTunes format) written by MusicBee or iTunes / Music. Tracks are matched by the file name and the names of the folders above it, so import the tracks into the library first',
     rules:
-      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding)',
+      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding; play counts you have reset go back to those in the XML)',
     musicBeeHint:
       'In MusicBee, enable the option to export the library as an iTunes-formatted XML file in the Library preferences; the XML is created next to the library file',
     includePlaylists: 'Also import playlists (a number is added to the name when it is taken)',
@@ -1000,6 +1009,8 @@ export const en: Messages = {
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
     noRating: 'None',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: 'Reset Play Count',
     ratingResultTitle: 'Rating Result',
     deleteEllipsis: 'Delete...',
     addToPlaylist: 'Add to Playlist',
@@ -1161,7 +1172,7 @@ export const en: Messages = {
       extendSelection: 'Extend the selection',
       selectAll: 'Select all',
       activate: 'Play the selected song / open the item',
-      removeFromList: 'Remove from the playlist or the queue',
+      removeFromList: 'Remove from the playlist, the queue or the play history',
       showInFinder: 'Show in Finder',
       rate: 'Rate (0 clears the rating, 1–5 set the stars)',
       newPlaylist: 'New playlist',
@@ -1302,7 +1313,12 @@ export const en: Messages = {
     today: 'Today',
     yesterday: 'Yesterday',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: 'Time'
+    playedAt: 'Time',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: 'Delete from Play History',
+    clearPlayHistory: 'Delete All History...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `Delete the whole play history (${count} ${count === 1 ? 'play' : 'plays'})? This cannot be undone. Play counts and last played dates are not changed.`
   },
 
   playlists: {

@@ -423,3 +423,40 @@ pub struct PlayCountUpdate {
     pub play_count: i32,
     pub last_played_at: String,
 }
+
+/// 再生履歴のID（`PlayHistoryEntry::id`。コマンドの引数に使う）
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, specta::Type)]
+#[serde(transparent)]
+pub struct PlayHistoryId(#[specta(type = specta_typescript::Number)] pub i64);
+
+/// 曲の再生の記録（再生回数・スキップ回数・最後に再生した日時）
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStats {
+    pub play_count: i32,
+    pub skip_count: i32,
+    /// 最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`）
+    pub last_played_at: Option<String>,
+}
+
+/// 曲の再生の記録を変えた結果（変える前と後の値）
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStatsChange {
+    pub track_id: String,
+    pub before: PlayStats,
+    pub after: PlayStats,
+}
+
+/// 取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+///
+/// フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+/// `restore_plays`へ渡す。
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedPlays {
+    /// 消した再生履歴（再生回数のリセットでは空）
+    pub entries: Vec<PlayHistoryEntry>,
+    /// 値が変わった曲
+    pub changes: Vec<PlayStatsChange>,
+}

@@ -32,7 +32,7 @@ describe('buildPlayHistoryRows', () => {
     ).toEqual(['10/9 (3)', 't1', 't2', 't1', '10/8 (1)', 't1', '9/30 (1)', 't3']);
     // 行のIDは、同じ曲でも違う
     expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
-    expect(rows[1]).toMatchObject({ kind: 'play', id: 'play:5' });
+    expect(rows[1]).toMatchObject({ kind: 'play', id: 'play:5', entryId: 5 });
     expect((rows[1] as { playedAt: Date }).playedAt.getHours()).toBe(21);
   });
 
