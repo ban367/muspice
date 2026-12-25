@@ -61,6 +61,8 @@ import {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** フォーカスのある要素（`document.activeElement`） */
+let focused: object | null;
 /** 開いているダイアログ・一覧の検索欄（`document.querySelector`が返すもの） */
 let openDialog: object | null;
 let searchInput: { focus: () => void; select: () => void } | null;
@@ -71,7 +73,11 @@ beforeEach(() => {
   listeners.clear();
   openDialog = null;
   searchInput = null;
+  focused = null;
   vi.stubGlobal('document', {
+    get activeElement() {
+      return focused;
+    },
     querySelector: (selector: string) => {
       if (selector === 'dialog[open]') return openDialog;
       if (selector === 'input[data-library-search]') return searchInput;
@@ -259,6 +265,61 @@ describe('runMenuCommand', () => {
     ui.selectedTrack = { track: last, count: 0 };
     await runMenuCommand({ type: 'goToAlbum' });
     expect(goToAlbum).not.toHaveBeenCalled();
+  });
+
+  it('評価は、一覧で選んでいる曲すべてに、登録した部品（メインウィンドウのレイアウト）が付ける', async () => {
+    const rate = vi.fn();
+    const release = provideMenuCommand('setRating', rate);
+    const tracks = [track('t1'), track('t2')];
+    ui.selectedTrack = { track: tracks[1], count: 2, tracks };
+    await runMenuCommand({ type: 'setRating', rating: 8 });
+    expect(rate).toHaveBeenCalledExactlyOnceWith(tracks, 8);
+    release();
+  });
+
+  it('評価は、選んでいる曲がない・見えていない・入力中・ダイアログを開いている間は、付けない', async () => {
+    const rate = vi.fn();
+    const release = provideMenuCommand('setRating', rate);
+    const press = () => runMenuCommand({ type: 'setRating', rating: 8 });
+    const element = (tagName: string) => ({
+      tagName,
+      isContentEditable: false,
+      parentElement: null,
+      ownerDocument: document,
+      getAttribute: () => null
+    });
+
+    // 選択を外した後（最後に選んでいた曲は残る）
+    ui.selectedTrack = { track: track('t1'), count: 0 };
+    await press();
+
+    ui.selectedTrack = { track: track('t1'), count: 1, tracks: [track('t1')] };
+    (miniPlayer as { isActive: boolean }).isActive = true;
+    await press();
+    (miniPlayer as { isActive: boolean }).isActive = false;
+    // Now Playingの画面を、一覧に重ねている
+    ui.isNowPlayingOpen = true;
+    await press();
+    ui.isNowPlayingOpen = false;
+    // 検索欄などに入力している
+    focused = element('INPUT');
+    await press();
+    focused = null;
+    openDialog = {};
+    await press();
+    openDialog = null;
+    ui.isTrackEditorOpen = true;
+    await press();
+    ui.isTrackEditorOpen = false;
+    expect(rate).not.toHaveBeenCalled();
+
+    // 一覧・ボタンにフォーカスがある時は付ける
+    for (const tagName of ['DIV', 'BUTTON']) {
+      focused = element(tagName);
+      await press();
+    }
+    expect(rate).toHaveBeenCalledTimes(2);
+    release();
   });
 
   it('検索は、表示中の画面の検索欄へ移り、文字を選ぶ', async () => {

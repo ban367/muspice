@@ -13,6 +13,7 @@ import type {
   KeepOrganizedResult,
   OrganizeDestination,
   OrganizePlan,
+  SetRatingResult,
   TrackMetadataChange,
   LibraryExportFormat
 } from '#lib/types/models.js';
@@ -372,22 +373,53 @@ export function useSetFavoriteMutation() {
 }
 
 /**
- * レーティングを設定するミューテーション
+ * 評価を設定し、キャッシュにあるその曲の評価を書き換える（複数の曲をまとめて指定できる。
+ * 曲の一覧は取り直さない）
  *
- * 成功したら、キャッシュにあるその曲の評価を書き換える（曲の一覧は取り直さない）。
+ * 書き換えるのは、評価を付けられた曲だけ。付けられなかった曲は、結果の`failedTracks`に理由が入る
+ * （残りの曲には付く。ADR-176）。ただし、先に付けていた処理が書いた評価が残っている曲
+ * （`currentRating`がある曲）は、先の処理の結果に入らないため、その評価へ書き換える。
+ */
+export async function setTracksRating(
+  queryClient: QueryClient,
+  trackIds: string[],
+  rating: number
+): Promise<SetRatingResult> {
+  const result = await commands.setRating(trackIds, rating);
+  // 書き換える評価ごとに、曲をまとめる（キャッシュの書き換えは、1回ごとに一覧をすべて見る）
+  const idsByRating = new Map<number, string[]>();
+  if (result.updatedTrackIds.length > 0) idsByRating.set(rating, [...result.updatedTrackIds]);
+  for (const { trackId, currentRating } of result.failedTracks) {
+    if (currentRating === null) continue;
+    const ids = idsByRating.get(currentRating);
+    if (ids) ids.push(trackId);
+    else idsByRating.set(currentRating, [trackId]);
+  }
+  for (const [recorded, ids] of idsByRating) {
+    patchTracksInCache(queryClient, ids, { rating: recorded });
+  }
+  if (idsByRating.size > 0) {
+    // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
+    invalidateSyncSummaries(queryClient);
+  }
+  return result;
+}
+
+/**
+ * 1曲の評価を設定するミューテーション（星を押した時）
+ *
+ * 付けられなかった時は、トーストで知らせて失敗にする（星が、元の評価の表示へ戻る）。選んだ曲へ
+ * まとめて付けるのは、`#lib/utils/trackActions`の`rateTracks`。
  */
 export function useSetRatingMutation() {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: async ({ trackId, rating }: { trackId: string; rating: number }) => {
-      await withErrorToast(m.operations.setRating, () => commands.setRating(trackId, rating));
-    },
-    onSuccess: (_result, { trackId, rating }) => {
-      patchTrackInCache(queryClient, trackId, { rating });
-      // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      invalidateSyncSummaries(queryClient);
-    }
+    mutationFn: ({ trackId, rating }: { trackId: string; rating: number }) =>
+      withErrorToast(m.operations.setRating, async () => {
+        const { failedTracks } = await setTracksRating(queryClient, [trackId], rating);
+        if (failedTracks.length > 0) throw failedTracks[0].error;
+      })
   }));
 }
 

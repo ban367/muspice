@@ -90,7 +90,7 @@ graph TD
 - CUEシート: `cue.rs`が、CUEシートの読み込みと、フォルダの走査で音声ファイルを曲ごとの仮想のパス（`{CUEシートのパス}#{曲番号}`）に置き換えることを担う（ADR-123）。曲の区切りは`tracks`の`cue_source`・`cue_start`・`cue_end`に持ち、再生エンジンは音声ファイルの範囲（`TrackRegion`）だけを再生する。ファイルを書き換える操作・転送・解析は、CUEシートの曲を対象にしない
 - 曲の解析とAIシャッフル: `music_analysis.rs`が、macOS 27のMusicUnderstanding（`swift/music_analysis.swift`をbuild.rsがビルドしてリンクする）で曲のテンポ・キーを求め、`track_analysis`に保存する（設定画面から始め、バックグラウンドで1曲ずつ。途中なら次の起動で再開する）。AIシャッフルは、フロントエンドの`aiShuffle.svelte.ts`が、再生中の曲が変わるたびに`pick_ai_shuffle_track`（`ai_shuffle.rs`）で1曲選ばせ、再生中の曲の次に足す（ADR-104）
 - OSのメディアキー・Now Playing: `media_controls/`。`set_now_playing`で届いた曲のIDから、曲の情報とアルバムアート（`album_art.rs`のキャッシュ）を読んでOSへ渡し、OSからの操作を`PlaybackControl`イベントでフロントエンドへ送る。macOSだけに対応し（`macos.rs`。MediaPlayerフレームワーク）、ほかのOSでは何もしない。MediaPlayerのオブジェクトはメインスレッドだけで扱う（ADR-029）
-- メニューバー: `menu.rs`（設定の言語に合わせる。項目とキーはmacOSの慣習にそろえる。ADR-109）。「再生」メニューの項目は、`PlaybackControl`イベントを送る（キーは割り当てない）。新規プレイリスト・検索・「曲」メニュー・ライブラリの再読み込みなど、メインウィンドウで行う操作は`MenuCommand`イベントを送り、フロントエンドの`stores/menuCommands.ts`が行う
+- メニューバー: `menu.rs`（設定の言語に合わせる。項目とキーはmacOSの慣習にそろえる。ADR-109）。「再生」メニューの項目は、`PlaybackControl`イベントを送る（キーは割り当てない）。新規プレイリスト・検索・「曲」メニュー（評価を含む。ADR-176）・ライブラリの再読み込みなど、メインウィンドウで行う操作は`MenuCommand`イベントを送り、フロントエンドの`stores/menuCommands.ts`が行う
 - コマンド登録: `tauri_specta::collect_commands!` でインポート/検索/編集/再生/統計/システム操作を公開（同じ一覧から、TypeScriptのバインディングも生成する）
 - DB初期化: `db.rs` が、テーブル・インデックス・FTS5・トリガーを最終の形で作成（リリースの前は、移行を持たない。ADR-129）
 
@@ -241,6 +241,6 @@ sequenceDiagram
 ### メタデータ編集
 
 1. 入力値バリデーション（ID形式、文字数、年・トラック番号）
-2. `update_track_metadata`（1曲）・`update_multiple_tracks_metadata`（一括）・`apply_metadata_changes`（タグの一括ツール。曲ごとに違う値）で、ファイルのタグへ書き込み、同じ内容をDBに記録する（ADR-019）。評価（`set_rating`）も同じ
+2. `update_track_metadata`（1曲）・`update_multiple_tracks_metadata`（一括）・`apply_metadata_changes`（タグの一括ツール。曲ごとに違う値）で、ファイルのタグへ書き込み、同じ内容をDBに記録する（ADR-019）。評価（`set_rating`。複数の曲をまとめて付けられる。ADR-176）も同じ
 3. 設定「音楽フォルダを整理された状態に保つ」がオンなら、タグを保存できた音楽フォルダの中の曲を、ファイルの整理（音楽フォルダへ集める）と同じ処理で書式どおりの場所へ移し直し、移せなかった曲の数を結果で返す（画面がトーストで知らせる。ADR-071）
 4. 成功後に関連クエリをinvalidateして一覧表示を同期（評価は、キャッシュにあるその曲の値を書き換える。移し直した場合は`LibraryChanged`でも取り直す）
