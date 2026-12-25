@@ -82,7 +82,9 @@ function writeAlbumArt(
     updatedCount: 0,
     failedCount: 0,
     errors: [],
-    organized: null
+    organized: null,
+    // アルバムアートの変更は、元に戻す記録を残さない（ADR-178）
+    undoId: null
   };
   const updatedIds: string[] = [];
   for (const trackId of trackIds) {
