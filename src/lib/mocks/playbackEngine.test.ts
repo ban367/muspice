@@ -91,6 +91,28 @@ describe('createMockPlaybackEngine', () => {
     expect(lastPosition()).toBe(3);
   });
 
+  it('出力デバイスが外れると、一時停止して1回だけ通知し、再開すると続きから進む', () => {
+    engine.play('a', 1);
+    vi.advanceTimersByTime(2000);
+
+    engine.loseOutputDevice();
+    engine.loseOutputDevice();
+    vi.advanceTimersByTime(60_000);
+    expect(lastPosition()).toBe(2);
+    expect(transitions()).toEqual([{ type: 'deviceLost', token: 1 }]);
+
+    engine.resume();
+    vi.advanceTimersByTime(1000);
+    expect(lastPosition()).toBe(3);
+
+    // 一時停止中・停止中に外れた時は、通知しない
+    engine.pause();
+    engine.loseOutputDevice();
+    engine.stop();
+    engine.loseOutputDevice();
+    expect(transitions()).toHaveLength(1);
+  });
+
   it('シークした位置から再生を続ける（一時停止中のシークは、再開するまで進まない）', () => {
     engine.play('a', 1);
     vi.advanceTimersByTime(1000);

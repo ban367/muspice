@@ -2568,6 +2568,13 @@ duration?: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 
@@ -2588,6 +2595,13 @@ duration: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 

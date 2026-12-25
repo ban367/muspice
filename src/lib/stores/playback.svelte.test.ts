@@ -444,6 +444,76 @@ describe('エンジンからの通知', () => {
   });
 });
 
+describe('使っていた出力デバイスが外れた時', () => {
+  it('一時停止の表示にして1回だけ知らせ、再生ボタンで続きから再開する', async () => {
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+    emit({ type: 'position', token: lastPlayToken(), position: 42 });
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+    await flush();
+
+    expect(player.isPlaying).toBe(false);
+    expect(player.currentTime).toBe(42);
+    expect(player.currentTrack?.id).toBe('t1');
+    expect(notifications.items.map(({ type, message }) => ({ type, message }))).toEqual([
+      { type: 'warning', message: '出力デバイスが外れたため、一時停止しました' }
+    ]);
+    // エンジンは、もう一時停止している
+    expect(commands.playbackPause).not.toHaveBeenCalled();
+    // OSのNow Playing・メニューバーにも、一時停止中として伝える
+    expect(vi.mocked(commands.setNowPlaying).mock.lastCall?.[0]).toMatchObject({
+      trackId: 't1',
+      playing: false,
+      position: 42
+    });
+
+    await controller.togglePlayPause();
+    expect(player.isPlaying).toBe(true);
+    expect(commands.playbackResume).toHaveBeenCalledTimes(1);
+    expect(commands.playbackPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('再生を始めた結果より先に通知が届いても、再生中の表示にしない', async () => {
+    let resolvePlay!: (info: { duration: number }) => void;
+    vi.mocked(commands.playbackPlay).mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePlay = resolve))
+    );
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+    resolvePlay({ duration: 200 });
+    await flush();
+
+    expect(player.isPlaying).toBe(false);
+    expect(notifications.items).toHaveLength(1);
+
+    // 止まった曲は、エンジンが持っている（再生し直さずに、再開する）
+    await controller.togglePlayPause();
+    expect(commands.playbackResume).toHaveBeenCalledTimes(1);
+
+    // 次の曲は、通常どおり再生中になる
+    controller.next();
+    flushSync();
+    await flush();
+    expect(player.isPlaying).toBe(true);
+  });
+
+  it('前の曲についての通知は無視する', async () => {
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+    const oldToken = lastPlayToken();
+    controller.next();
+    flushSync();
+    await flush();
+
+    emit({ type: 'deviceLost', token: oldToken });
+
+    expect(player.isPlaying).toBe(true);
+    expect(notifications.items).toHaveLength(0);
+  });
+});
+
 describe('再生回数とスキップ回数', () => {
   /** 再生位置の通知（0.25秒ごと）を、`from`秒から`to`秒まで届ける */
   function listen(token: number, from: number, to: number): void {
@@ -943,6 +1013,19 @@ describe('スリープタイマー', () => {
     await controller.togglePlayPause();
 
     expect(commands.playbackPause).toHaveBeenCalledTimes(1);
+    expect(sentVolumes().at(-1)).toBe(0.8);
+    expect(playbackAids.sleepTimer).toBeNull();
+    expect(playbackAids.isFadingOut).toBe(false);
+  });
+
+  it('音量を下げている途中で出力デバイスが外れたら、音量を戻してタイマーを終える', () => {
+    playbackAids.startSleepTimer(1, false);
+    flushSync();
+    vi.advanceTimersByTime(63_000);
+
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+
+    expect(player.isPlaying).toBe(false);
     expect(sentVolumes().at(-1)).toBe(0.8);
     expect(playbackAids.sleepTimer).toBeNull();
     expect(playbackAids.isFadingOut).toBe(false);

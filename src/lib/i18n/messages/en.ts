@@ -386,7 +386,8 @@ export const en: Messages = {
     unmuteTitle: 'Unmute (M)',
     unmute: 'Unmute',
     volume: 'Volume',
-    volumeTitle: 'Volume (⌘↑ / ⌘↓)'
+    volumeTitle: 'Volume (⌘↑ / ⌘↓)',
+    outputDeviceLost: 'Paused because the output device was disconnected'
   },
 
   sidebar: {

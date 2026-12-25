@@ -36,6 +36,8 @@ export interface MockPlaybackEngine {
   /** 再生速度（倍）を変える（再生位置が、その速さで進む） */
   setSpeed(speed: number): void;
   stop(): void;
+  /** 使っていた出力デバイスが外れたことにする（再生中なら、一時停止して通知する。ADR-179） */
+  loseOutputDevice(): void;
 }
 
 interface PlayingTrack {
@@ -114,6 +116,14 @@ export function createMockPlaybackEngine(options: MockPlaybackEngineOptions): Mo
     }
   }
 
+  /** 一時停止する（再生中の曲がなければ、何もせずfalseを返す） */
+  function pause(): boolean {
+    if (!current || current.startedAt === null) return false;
+    current = { ...current, base: position(current), startedAt: null };
+    options.emit({ type: 'position', token: current.token, position: current.base });
+    return true;
+  }
+
   return {
     play(trackId, token) {
       // 続けて出した要求が逆の順で届いた場合に、古い要求で新しい再生を止めない
@@ -141,9 +151,7 @@ export function createMockPlaybackEngine(options: MockPlaybackEngineOptions): Mo
       next = { token, trackId, duration: options.durationOf(trackId) };
     },
     pause() {
-      if (!current || current.startedAt === null) return;
-      current = { ...current, base: position(current), startedAt: null };
-      options.emit({ type: 'position', token: current.token, position: current.base });
+      pause();
     },
     resume() {
       if (!current || current.startedAt !== null) return;
@@ -164,6 +172,9 @@ export function createMockPlaybackEngine(options: MockPlaybackEngineOptions): Mo
     },
     stop() {
       clear();
+    },
+    loseOutputDevice() {
+      if (pause() && current) options.emit({ type: 'deviceLost', token: current.token });
     }
   };
 }
