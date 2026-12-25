@@ -1276,8 +1276,19 @@ export const en: Messages = {
     ruleOp: 'Comparison',
     ruleValue: 'Value',
     ruleValueTo: 'Upper value',
+    ruleDateFrom: 'First day of the range',
+    ruleDateTo: 'Last day of the range',
     addRule: 'Add Rule',
     removeRule: 'Remove rule',
+    addGroup: 'Add Group',
+    addGroupTitle: 'Add a group of rules (each group can match all or any of its rules)',
+    removeGroup: 'Remove group',
+    group: 'Group of rules',
+    groupMatchModes: {
+      all: 'Matching all of these rules',
+      any: 'Matching any of these rules'
+    },
+    dateRangeHint: 'A date range can have only one date (on or after it, or on or before it).',
     noRules: 'With no rules, every track in the library matches.',
     textHint: 'Case, character width, and hiragana/katakana differences are ignored.',
     limit: 'Limit the number of tracks',
@@ -1316,15 +1327,22 @@ export const en: Messages = {
         isNot: 'is not',
         atLeast: 'is at least',
         atMost: 'is at most',
-        between: 'is between'
+        between: 'is between',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty'
       },
       date: {
         inLast: 'is in the last N days',
         notInLast: 'is not in the last N days',
+        between: 'is in the date range',
         isEmpty: 'is empty (never played)',
         isNotEmpty: 'is not empty'
       },
       favorite: {
+        is: 'is true',
+        isNot: 'is false'
+      },
+      compilation: {
         is: 'is true',
         isNot: 'is false'
       },
@@ -1368,7 +1386,9 @@ export const en: Messages = {
         isNot: (value: string) => `not ${value}`,
         atLeast: (value: string) => `${value} or more`,
         atMost: (value: string) => `${value} or less`,
-        between: (value: string, valueTo: string) => `${value} to ${valueTo}`
+        between: (value: string, valueTo: string) => `${value} to ${valueTo}`,
+        isEmpty: () => 'none',
+        isNotEmpty: () => 'any'
       },
       date: {
         inLast: (days: number) => `in the last ${plural(days, 'day', 'days')}`,
@@ -1376,7 +1396,16 @@ export const en: Messages = {
         isEmpty: () => 'none',
         isNotEmpty: () => 'any'
       },
+      dateRange: (from: string | null, to: string | null) =>
+        to === null
+          ? `on or after ${from}`
+          : from === null
+            ? `on or before ${to}`
+            : `${from} to ${to}`,
       favorite: (value: boolean) => (value ? 'Favorite' : 'Not a favorite'),
+      compilation: (value: boolean) => (value ? 'Compilation' : 'Not a compilation'),
+      group: (rules: string[], matchMode: 'all' | 'any') =>
+        rules.join(matchMode === 'all' ? ' and ' : ' or '),
       inMusicFolder: (value: boolean) =>
         value ? 'In the music folder' : 'Outside the music folder',
       key: {
@@ -1404,6 +1433,9 @@ export const en: Messages = {
       ratingInvalid: 'Choose a rating from 0 to 5 stars',
       rangeInvalid: 'Enter the range from the smaller value to the larger value',
       daysInvalid: 'Enter a number of days from 1 to 36500',
+      dateRequired: 'Enter the first or the last day of the range',
+      dateInvalid: 'Enter valid dates for the range (from the year 1900 to 2999)',
+      dateRangeInvalid: 'The first day of the range must not be after the last day',
       limitInvalid: 'Enter a limit from 1 to 100000',
       tooManyRules: 'Too many rules (up to 50)',
       playlistRequired: 'Choose a playlist for the rule',

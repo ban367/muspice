@@ -5,10 +5,13 @@
  */
 import type {
   SmartPlaylist,
+  SmartRule,
+  SmartRule_Deserialize,
   SmartRules,
   SmartRules_Deserialize,
   Track
 } from '#lib/types/models.js';
+import { flatRules } from '#lib/utils/smartPlaylist.js';
 import {
   countSmartPlaylistTracks,
   findSmartPlaylistTracks,
@@ -72,13 +75,15 @@ function validatePlaylistReferences(
   smartPlaylistId: string | null,
   rules: SmartRules
 ): void {
-  for (const rule of rules.rules) {
+  for (const rule of flatRules(rules.rules)) {
     if (rule.kind === 'playlist' && !s.playlists.some((p) => p.id === rule.playlistId)) {
       fail('VALIDATION', '条件にしたプレイリストが見つかりません');
     }
   }
   const referenced = (rules: SmartRules) =>
-    rules.rules.flatMap((rule) => (rule.kind === 'smartPlaylist' ? [rule.playlistId] : []));
+    flatRules(rules.rules).flatMap((rule) =>
+      rule.kind === 'smartPlaylist' ? [rule.playlistId] : []
+    );
   const refersTo = (rules: SmartRules, target: string, visited: Set<string>): boolean =>
     referenced(rules).some((id) => {
       if (id === target) return true;
@@ -113,13 +118,20 @@ export const smartPlaylistTracks = (s: MockState, smartPlaylist: SmartPlaylist):
  * コマンドの引数は、Rustが読み込む形（`…_Deserialize`。`Option`の項目は省ける）で届く。
  */
 function receivedRules(rules: SmartRules_Deserialize): SmartRules {
-  return {
-    ...rules,
-    limit: rules.limit ?? null,
-    rules: rules.rules.map((rule) =>
-      rule.kind === 'number' ? { ...rule, valueTo: rule.valueTo ?? null } : rule
-    )
-  };
+  return { ...rules, limit: rules.limit ?? null, rules: rules.rules.map(receivedRule) };
+}
+
+function receivedRule(rule: SmartRule_Deserialize): SmartRule {
+  switch (rule.kind) {
+    case 'number':
+      return { ...rule, valueTo: rule.valueTo ?? null };
+    case 'date':
+      return { ...rule, from: rule.from ?? null, to: rule.to ?? null };
+    case 'group':
+      return { ...rule, rules: rule.rules.map(receivedRule) };
+    default:
+      return rule;
+  }
 }
 
 /** `commands/smart_playlist_cmd.rs`のコマンド */
