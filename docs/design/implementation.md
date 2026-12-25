@@ -301,7 +301,7 @@ src-tauri/src/
   - キューから曲が外れるのは、削除（`removeFromQueue`）・クリア（`clearQueue`）・置き換え（`replaceQueueAndPlay`）だけ。キューの最後の曲が終わった時（「この曲が終わったら停止」で止めた時も）は、再生を止め、キューと最後の曲を残す（再生ボタンで、その曲を頭から再生する。一覧から再生した曲は、その次に入る）
 - 再生キューのクリア（`clearQueue`）は、再生中の曲も外す（`resetPlayer`と同じ。再生コントローラーが、再生する曲がなくなったのを見てエンジンを止める）。右サイドバーの再生キューのクリアのボタンは、確認のダイアログ（`confirmDestructive`に、ボタンの文言として「クリア」を渡す）を出してからクリアする（ADR-078）
 - 再生キュー（右サイドバー）の曲をダブルクリックした時は、`playQueueIndex(index)`でキューの並びを変えずに再生位置だけを移す（再生し終えた曲を選べば、その曲からもう一度再生する。再生中の曲を選べば、頭から再生し直す）
-- 再生中かどうか（`isPlaying`）は、エンジンのコマンドの結果（再生を始めた・一時停止した）と通知（失敗）から更新する。再生位置（`currentTime`）は、エンジンの`position`の通知で更新する
+- 再生中かどうか（`isPlaying`）は、エンジンのコマンドの結果（再生を始めた・一時停止した）と通知（失敗・出力デバイスが外れた）から更新する。再生位置（`currentTime`）は、エンジンの`position`の通知で更新する
 - エンジンへ渡す番号（トークン）は、再生する曲・続けて再生する曲ごとに増やす。通知（`PlaybackEvent`）は番号で見分け、前の曲についての通知は捨てる
 - ミニプレーヤー（ADR-046）は、別のウィンドウを作らず、メインウィンドウを小さくして`MiniPlayer`をウィンドウいっぱいに重ねる（`#lib/stores/miniPlayer.svelte`の`miniPlayer.toggle()`。`set_mini_player`でウィンドウを切り替えてから、表示を切り替える）。通常の画面と`Player`（再生コントローラーを持つ）は、下で動き続ける。プレーヤーの外から再生を操作する時は、`#lib/stores/playback.svelte`の`togglePlayback`・`skipToNextTrack`・`skipToPreviousTrack`・`seekPlayback`を使う
 - メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る
@@ -612,6 +612,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
   - `window.__MUSPICE_MOCK__.emit('open-import-dialog')`（`import-files-requested` / `toggle-sidebar` / `toggle-mini-player` / `show-about-dialog`も同様）
   - `window.__MUSPICE_MOCK__.emit('playback-control', { type: 'next' })`で、「再生」メニュー・OSのメディアキーの操作を再現する
   - `window.__MUSPICE_MOCK__.nowPlaying()`で、OSのNow Playingへ伝えた内容を確認する（ブラウザにはOSの表示がないため）
+  - `window.__MUSPICE_MOCK__.loseOutputDevice()`で、再生に使っていた出力デバイスが外れたことにする（再生中なら一時停止し、トーストが出る。ADR-179）
   - `window.__MUSPICE_MOCK__.setStartupNotices([{ kind: 'databaseQuarantined', quarantinedPath: '/data/muspice-unreadable-20261113-093000.db', hasBackups: true }])`で、起動時の知らせ（ADR-088）を用意する。画面は起動した時にだけ受け取るため、用意した後に`#lib/stores/startupNotices`の`showStartupNotices()`を呼んで確かめる
   - `window.__MUSPICE_MOCK__.setM3uImportMode('clean')`で、M3Uの読み込みで選んだことにするファイルを切り替える（`partial`: 対応が付かない行がある（既定）・`clean`: すべて対応が付く・`cancel`: 選ばなかった）。ファイルを選ぶダイアログはRust側が開くため、モックは決まった結果を返す
   - `window.__MUSPICE_MOCK__.setFileImportMode('cancel')`で、ファイルを選ぶインポートで選ばなかったことにする（`pick`: 2つの音楽ファイルを選んだ（既定））。`window.__MUSPICE_MOCK__.openFiles(['a.flac'])`で、Finderの「このアプリで開く」でファイルが開かれたことにする（インポートして再生される）。ウィンドウへのドロップは、`DataTransfer`に`File`を入れた`dragover`・`drop`を`window`へ送ると確かめられる（パスの読み取りは再現せず、名前のファイルがあることにする。拡張子のない名前は、6曲のあるフォルダとする）

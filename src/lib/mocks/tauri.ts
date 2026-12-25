@@ -52,6 +52,8 @@ interface MuspiceMockHandle {
   setFolderResult(path: string | null): void;
   /** OSのNow Playingへ伝えたことになっている内容（何も再生していなければnull） */
   nowPlaying(): NowPlayingUpdate | null;
+  /** 再生に使っていた出力デバイス（イヤホンなど）が外れたことにする（再生中なら一時停止する。ADR-179） */
+  loseOutputDevice(): void;
   /**
    * M3Uの読み込みで、選んだことにするファイルを切り替える
    * （`partial`: 対応が付かない行がある（既定）・`clean`: すべて対応が付く・`cancel`: 選ばなかった）
@@ -216,6 +218,7 @@ export function setupTauriMock(): void {
     },
     setFolderResult: (path) => backend.setFolderResult(path),
     nowPlaying: () => backend.nowPlaying(),
+    loseOutputDevice: () => backend.loseOutputDevice(),
     setM3uImportMode: (mode) => backend.setM3uImportMode(mode),
     setAlbumArtPickMode: (mode) => backend.setAlbumArtPickMode(mode),
     setFileImportMode: (mode) => backend.setFileImportMode(mode),

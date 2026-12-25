@@ -111,6 +111,8 @@ export interface MockBackend {
    * ブラウザにはOSの表示がないため、フロントエンドが伝えた内容をここで確認する。
    */
   nowPlaying(): NowPlayingUpdate | null;
+  /** 再生に使っていた出力デバイスが外れたことにする（ADR-179） */
+  loseOutputDevice(): void;
   /**
    * M3Uの読み込み（`importM3uPlaylists`）で、選んだことにするファイルを切り替える
    *
@@ -295,6 +297,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       return track ? albumArtOf(s, track).url : null;
     },
     nowPlaying: () => structuredClone(s.nowPlaying),
+    loseOutputDevice: () => s.playbackEngine.loseOutputDevice(),
     setFileImportMode: (mode) => {
       s.fileImportMode = mode;
     },
