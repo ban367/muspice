@@ -1723,7 +1723,13 @@ describe('曲ごとのメタデータの変更（タグの一括ツール）', (
       { trackId: second.id, metadata: { artist: 'AOI SORA' } }
     ]);
 
-    expect(result).toEqual({ updatedCount: 2, failedCount: 0, errors: [], organized: null });
+    expect(result).toEqual({
+      updatedCount: 2,
+      failedCount: 0,
+      errors: [],
+      organized: null,
+      undoId: expect.any(String)
+    });
     const updated = await commands.getAllTracks();
     const updatedFirst = updated.find((t) => t.id === first.id)!;
     expect(updatedFirst).toMatchObject({
@@ -1782,6 +1788,102 @@ describe('曲ごとのメタデータの変更（タグの一括ツール）', (
     ).rejects.toMatchObject({ code: 'VALIDATION' });
 
     expect((await commands.getAllTracks())[0].title).toBe(track.title);
+  });
+});
+
+describe('タグの書き込みの記録と、元に戻す操作（ADR-178）', () => {
+  const trackById = async (id: string) =>
+    (await commands.getAllTracks()).find((track) => track.id === id)!;
+  const presentTracks = async () =>
+    (await commands.getAllTracks()).filter((track) => !track.isMissing && track.cue === null);
+
+  it('書き込みを新しい順に返し、元に戻すと前の値になる（値のなかった項目は、空に戻る）', async () => {
+    const [first, second] = await presentTracks();
+    const tagsBefore = await commands.getTrackTags(first.id);
+    expect(await commands.getTagWriteHistory()).toEqual([]);
+
+    await commands.updateTrackMetadata(first.id, { ...tagsBefore, title: '1回目' });
+    const { undoId } = await commands.applyMetadataChanges([
+      { trackId: first.id, metadata: { title: '2回目', trackTotal: 30 } },
+      { trackId: second.id, metadata: { title: '2回目' } }
+    ]);
+
+    const history = await commands.getTagWriteHistory();
+    expect(history.map(({ kind, trackCount, fields }) => ({ kind, trackCount, fields }))).toEqual([
+      { kind: 'tools', trackCount: 2, fields: ['title', 'trackTotal'] },
+      { kind: 'single', trackCount: 1, fields: ['title'] }
+    ]);
+    expect(history[0]).toMatchObject({ id: undoId, firstFileName: first.fileName });
+
+    expect(await commands.undoTagWrite(undoId!)).toEqual({
+      restoredCount: 2,
+      failures: [],
+      organized: null
+    });
+    expect((await trackById(first.id)).title).toBe('1回目');
+    expect((await trackById(second.id)).title).toBe(second.title);
+    expect((await commands.getTrackTags(first.id)).trackTotal).toBe(tagsBefore.trackTotal);
+
+    // 戻した記録は消え、戻した操作の記録が残る（それを戻すと、やり直しになる）
+    await expect(commands.undoTagWrite(undoId!)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const [undone, single] = await commands.getTagWriteHistory();
+    expect(undone.kind).toBe('undo');
+    await commands.undoTagWrite(undone.id);
+    expect((await trackById(second.id)).title).toBe('2回目');
+    expect(single.kind).toBe('single');
+  });
+
+  it('後から変わった項目と、見つからない曲は戻さず、記録に残す', async () => {
+    const [changed, removed] = await presentTracks();
+    const { undoId } = await commands.updateMultipleTracksMetadata([changed.id, removed.id], {
+      album: '新しいアルバム',
+      genre: '新しいジャンル'
+    });
+    await commands.applyMetadataChanges([{ trackId: changed.id, metadata: { genre: '後から' } }]);
+    await commands.deleteTracksCommand([removed.id]);
+
+    const result = await commands.undoTagWrite(undoId!);
+
+    expect(result.restoredCount).toBe(1);
+    expect(result.failures).toEqual([
+      { filePath: changed.filePath, reason: 'changed', fields: ['genre'], detail: null },
+      { filePath: removed.filePath, reason: 'notInLibrary', fields: [], detail: null }
+    ]);
+    expect(await trackById(changed.id)).toMatchObject({ album: changed.album, genre: '後から' });
+    const remaining = (await commands.getTagWriteHistory()).find((write) => write.id === undoId)!;
+    expect(remaining).toMatchObject({ kind: 'bulk', trackCount: 2 });
+  });
+
+  it('直近の10回分だけを残し、値が変わらない書き込みは記録しない', async () => {
+    const [track] = await presentTracks();
+    for (let i = 0; i < 12; i++) {
+      await commands.applyMetadataChanges([{ trackId: track.id, metadata: { title: `T${i}` } }]);
+    }
+    expect(await commands.getTagWriteHistory()).toHaveLength(10);
+
+    const same = await commands.applyMetadataChanges([
+      { trackId: track.id, metadata: { title: 'T11' } }
+    ]);
+    expect(same).toMatchObject({ updatedCount: 1, undoId: null });
+    expect((await commands.getTagWriteHistory())[0].id).not.toBeNull();
+  });
+
+  it('編集画面での書き込みは、メインウィンドウへ知らせる（一括ツールでは知らせない）', async () => {
+    const [first, second] = await presentTracks();
+    const written = () => events.filter((e) => e.event === 'tags-written').map((e) => e.payload);
+
+    await commands.applyMetadataChanges([{ trackId: first.id, metadata: { title: 'A' } }]);
+    expect(written()).toEqual([]);
+
+    const { undoId } = await commands.updateMultipleTracksMetadata([first.id, second.id], {
+      album: 'B'
+    });
+    await commands.updateTrackMetadata(first.id, { title: 'C' });
+    const [single] = await commands.getTagWriteHistory();
+    expect(written()).toEqual([
+      { undoId, trackCount: 2 },
+      { undoId: single.id, trackCount: 1 }
+    ]);
   });
 });
 
@@ -1854,7 +1956,8 @@ describe('アルバムアート', () => {
       updatedCount: ids.length,
       failedCount: 0,
       errors: [],
-      organized: null
+      organized: null,
+      undoId: null
     });
     const info = await commands.getAlbumArtInfo(ids[0]);
     expect(info).toMatchObject({ source: 'embedded', fileName: null, mimeType: 'image/png' });
@@ -1879,7 +1982,13 @@ describe('アルバムアート', () => {
 
     const result = await commands.removeAlbumArt([folder.id, embedded.id]);
 
-    expect(result).toEqual({ updatedCount: 2, failedCount: 0, errors: [], organized: null });
+    expect(result).toEqual({
+      updatedCount: 2,
+      failedCount: 0,
+      errors: [],
+      organized: null,
+      undoId: null
+    });
     expect(backend.albumArtUrl(folder.id)).toBe(folderUrl);
     expect(await commands.getAlbumArtInfo(embedded.id)).toBeNull();
     expect(backend.albumArtUrl(embedded.id)).toBeNull();
@@ -1891,7 +2000,8 @@ describe('アルバムアート', () => {
       updatedCount: 0,
       failedCount: 0,
       errors: [],
-      organized: null
+      organized: null,
+      undoId: null
     });
   });
 

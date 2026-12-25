@@ -22,6 +22,7 @@ import type {
   SmartPlaylist,
   StartupNotice,
   SyncDevice,
+  TagWriteKind,
   Track
 } from '#lib/types/models.js';
 import {
@@ -86,6 +87,14 @@ export interface MockSyncDevice extends Omit<SyncDevice, 'freeBytes' | 'totalByt
   copiedPaths: Map<string, string>;
 }
 
+/** タグの書き込みの記録（Rustの`tag_history.rs`の`TagWriteEntry`。値は、編集画面に出す形で持つ） */
+export interface MockTagWrite {
+  id: string;
+  createdAt: string;
+  kind: TagWriteKind;
+  tracks: { trackId: string; filePath: string; before: Metadata; after: Metadata }[];
+}
+
 /** 保存する再生状態（Rustの`playback_state.rs`の`StoredState`と同じ内容） */
 interface StoredPlaybackState {
   volume: number;
@@ -128,6 +137,8 @@ export interface MockState {
   nowPlaying: NowPlayingUpdate | null;
   /** ファイルのタグだけにある項目（作曲者・コメント・歌詞など。トラックID → 値） */
   fileOnlyTags: Map<string, Metadata>;
+  /** タグの書き込みの記録（新しい順。直近の10回分。ADR-178） */
+  tagWrites: MockTagWrite[];
   m3uImportMode: MockM3uImportMode;
   fileImportMode: MockFileImportMode;
   /** 「このアプリで開く」で開かれ、フロントエンドがまだ受け取っていないもの */
@@ -249,6 +260,7 @@ export function createMockState(options: MockBackendOptions): MockState {
   s.removedTracks = [];
   s.nowPlaying = null;
   s.fileOnlyTags = new Map<string, Metadata>();
+  s.tagWrites = [];
   s.m3uImportMode = 'partial';
   s.fileImportMode = 'pick';
   s.openedFiles = { tracks: [], errors: [] };

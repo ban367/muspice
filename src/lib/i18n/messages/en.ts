@@ -236,6 +236,7 @@ export const en: Messages = {
     importM3u: 'Importing playlists',
     importLibraryXml: 'Importing the library XML',
     exportLibrary: 'Exporting the library',
+    undoTagWrite: 'Undoing the tag changes',
     exportM3u: 'Exporting the playlist',
     fetchAlbumArtInfo: 'Loading the album art details',
     loadSettings: 'Loading settings',
@@ -805,7 +806,12 @@ export const en: Messages = {
   },
   tagTools: {
     title: (count) => `Tag Tools (${plural(count, 'track', 'tracks')})`,
-    tabs: { fileName: 'From File Name', renumber: 'Renumber', replace: 'Find & Replace' },
+    tabs: {
+      fileName: 'From File Name',
+      renumber: 'Renumber',
+      replace: 'Find & Replace',
+      history: 'Recent Changes'
+    },
     pattern: 'Pattern',
     patternPreset: 'Examples',
     patternHint:
@@ -856,6 +862,36 @@ export const en: Messages = {
       numberOutOfRange: 'Track numbers must be between 1 and 999',
       noFields: 'Choose at least one field',
       tooLong: 'A value would be too long after the change'
+    }
+  },
+
+  tagUndo: {
+    hint: 'You can undo the last 10 tag changes (track edits, multi-track edits, and Tag Tools). Fields changed again afterwards are left as they are. Rating and album art changes cannot be undone.',
+    empty: 'No tag changes yet',
+    kinds: {
+      single: 'Track edit',
+      bulk: 'Multi-track edit',
+      tools: 'Tag Tools',
+      undo: 'Undo'
+    },
+    tracks: (firstFileName, count) =>
+      count > 1
+        ? `${firstFileName} and ${plural(count - 1, 'more track', 'more tracks')}`
+        : firstFileName,
+    fields: (names) => names.join(', '),
+    undoWrite: (date) => `Undo the changes made on ${date}`,
+    running: 'Undoing the tag changes...',
+    restored: (count) => `Restored the tags of ${plural(count, 'track', 'tracks')}`,
+    resultTitle: 'Undo Result',
+    partiallyRestored: (count) =>
+      `Restored the tags of ${plural(count, 'track', 'tracks')}. The following could not be restored (they stay in Recent Changes, so you can try again later).`,
+    noneRestored:
+      'The tags could not be restored (they stay in Recent Changes, so you can try again later).',
+    reasons: {
+      changed: (fields) => `Changed again afterwards, so left as is (${fields.join(', ')})`,
+      notInLibrary: 'The track is not in the library',
+      fileMissing: 'File not found',
+      writeFailed: (reason) => `Could not write to the file: ${reason}`
     }
   },
 

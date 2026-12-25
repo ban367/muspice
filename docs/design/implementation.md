@@ -160,6 +160,7 @@ src-tauri/src/
 │   ├── mod.rs             # 表（smart_playlists）の読み書き・曲の取得・通常のプレイリストとしての保存
 │   └── rules.rs           # 条件（検証・条件からのSQLの組み立て・ランダムな並び。ADR-042）
 ├── metadata.rs
+├── metadata/tag_edit.rs   # タグの書き込みの前後の値（`TagEdit`）と、それを使って元に戻す処理（ADR-178）
 ├── mini_player.rs         # ミニプレーヤー（メインウィンドウの大きさの切り替えと、元の大きさの記録。ADR-046）
 ├── models.rs
 ├── multi_value.rs         # 複数の値を持つ項目（アーティスト・ジャンル）を値に分ける・比べる（SQLの関数を含む。ADR-051）
@@ -170,6 +171,7 @@ src-tauri/src/
 ├── opened_files.rs        # 「このアプリで開く」・Dockのアイコンへのドロップで開かれたファイルの受け取り（インポートして、再生する曲として預かる。ADR-050）
 ├── settings.rs
 ├── startup.rs             # 起動時のDBの開き方（壊れたDBを残して空で起動・起動を続けられない時の知らせ）と、起動時の知らせ（ADR-088）
+├── tag_history.rs         # タグの書き込みの記録（直近の10回。アプリデータの`tag-history/`。ADR-178）
 ├── test_support.rs        # テストの共通の部品（`#[cfg(test)]`。既定値つきの曲・DBへの登録・一時フォルダ・確認用のファイルの場所。ADR-165）
 ├── track_notification.rs  # 曲が変わった時の通知（ADR-046）
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
@@ -264,6 +266,8 @@ src-tauri/src/
 - 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）
+- タグの書き込みを元に戻す操作（ADR-178）は、`tagUndo`（`#lib/stores/tagUndo.svelte`）に集める。入口は2つ: 書き込んだ後の通知の「元に戻す」（`notifyWritten`。曲の情報の編集画面での書き込みは`TagsWritten`で届き、`notifyEdited`が、編集画面を閉じるまで待ってから出す）と、タグの一括ツールの「直近の書き込み」のタブ（`TagWriteHistory`）。戻せなかった曲・項目があれば`tagUndo.failures`に入れ、`(app)/+layout.svelte`が`OperationFailuresDialog`で出す
+  - タグをファイルに書く処理を足す時は、`metadata::update_file_metadata`が返す`TagEdit`を`TagHistory`の`recorder`に渡す（渡さない書き込みは、元に戻せない）。編集できる項目を足す時は、`TagField`にも足す（`apply_metadata`が触るタグの項目を、すべて`keys()`に並べる）
 - 形式の変換（`ConvertDialog`。曲の右クリックのメニューから`convertDialog.open(tracks)`で開く）は、変換先にできる形式（`useConvertFormatsQuery`）が空でない環境でだけ、メニューに項目を出す（`ConvertDialogHost`が、形式を取得してから画面を出す）。出力先を決めるのはRust側で、画面は`plan_conversion`の結果を`#lib/utils/convert`の`summarizeConvertPlan`で集計して出す（変換する曲・変換しない曲・音質が戻らない変換の数）。実行の状態は`conversion`（`#lib/stores/convert.svelte`）が持ち、画面を閉じても変換は続く。前回の指定は覚えるが、出力先はいつも「書き出す」から始める（置き換えは、毎回選ばせる）
 - 音量の解析の画面の状態は、`loudnessScan`（`#lib/stores/loudnessScan.svelte`）が持つ。`watch()`で進捗・完了のイベントを受け取り（メインウィンドウは`(app)/+layout.svelte`、設定ウィンドウは`LoudnessScanSettings`が呼ぶ）、どちらのウィンドウで始めた解析でも進み具合を出す。結果の通知（トースト）は、`start()`を呼んだウィンドウだけが出す。選んだ曲の解析は、曲のメニューから`loudnessScanDialog.open(tracks)`で開く（`LoudnessScanDialog`。実行中に閉じても、解析は続く）
 - ファイルの整理（`FileOrganizeDialog`。曲の右クリックのメニューから`fileOrganizeDialog.open(tracks)`で開く）は、整理後の場所をRust側（`file_organize.rs`）だけが決める。画面は、書式を変えるたびに`plan_file_organize`を呼び（入力が止まってから300ms。後から始めた取得の結果だけを使う）、返った計画を`#lib/utils/fileOrganize`の`summarizeOrganizePlan`で、動かす曲・動かさない曲・そのままの曲に分けて出す。書式の候補（`FILE_ORGANIZE_PRESETS`）と、前回の書式の記憶（localStorage）も同じモジュールにある。モックは、`src/lib/mocks/fileOrganize.ts`が同じ規則で場所を決める（書式を変えたら、両方を直す）
@@ -465,7 +469,7 @@ src-tauri/src/
 - フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない。例外は、英語の表示で理由を出す文の見分けだけで、Rustから生成した一覧`TRANSLATABLE_ERRORS`の文と、メッセージの書き出しを比べる。ADR-151）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`
-  - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・曲とファイルの削除。ADR-143）。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
+  - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・タグを元に戻す操作・曲とファイルの削除。ADR-143）。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
   - 利用者の操作を待たずに繰り返す処理（AIシャッフル・Auto DJの選曲）の失敗は、続けて失敗している間、最初の1回だけ通知する（曲が変わるたびに同じ通知を出さない。成功したら、次の失敗をまた知らせる）
 - 時間のかかる処理（同時に実行できるのは1つで、途中で中止できるもの）の「実行中・中止」の状態は、`job_state::JobState`を使う（`job_state!`で、処理ごとの状態の型を作る。ADR-158）。自分で`AtomicBool`を並べない
   - `begin()`が返すガードが、実行中の印を持つ（破棄すると外れる。失敗しても、パニックしても外れる）。実行中なら`None`が返るので、`BUSY`にする

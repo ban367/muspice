@@ -15,6 +15,7 @@
   import FileDropZone from '#lib/components/FileDropZone.svelte';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import TagToolsDialog from '#lib/components/TagToolsDialog.svelte';
+  import OperationFailuresDialog from '#lib/components/OperationFailuresDialog.svelte';
   import FileOrganizeDialog from '#lib/components/FileOrganizeDialog.svelte';
   import LoudnessScanDialog from '#lib/components/LoudnessScanDialog.svelte';
   import ConvertDialogHost from '#lib/components/ConvertDialogHost.svelte';
@@ -43,6 +44,7 @@
   } from '#lib/stores/startupNotices.js';
   import { handleError } from '#lib/stores/error.svelte.js';
   import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
+  import { tagUndo } from '#lib/stores/tagUndo.svelte.js';
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
@@ -140,9 +142,14 @@
     const unlistenEdited = events.tracksEdited.listen(({ payload }) =>
       applyTracksEdited(queryClient, payload)
     );
+    // 曲の情報の編集画面で、タグを書き込んだ（「元に戻す」を付けて知らせる。ADR-178）
+    const unlistenWritten = events.tagsWritten.listen(({ payload }) =>
+      tagUndo.notifyEdited(queryClient, payload)
+    );
     // 曲の情報の編集画面を開いた・閉じた（開いている間は、覆いを重ねて操作させない）
     const unlistenEditor = events.trackEditorChanged.listen(({ payload }) => {
       ui.isTrackEditorOpen = payload.open;
+      if (!payload.open) tagUndo.showPending(queryClient);
     });
     // 設定ウィンドウで音楽フォルダを変え、ライブラリを置き換えた（前のライブラリの曲をキューに残さない。
     // 再生中の曲も止める）
@@ -157,6 +164,7 @@
         unlistenMiniPlayer,
         unlistenLibrary,
         unlistenEdited,
+        unlistenWritten,
         unlistenEditor,
         unlistenClearQueue
       );
@@ -266,6 +274,16 @@
     {#key tagToolsDialog.tracks}
       <TagToolsDialog tracks={tagToolsDialog.tracks} onClose={() => tagToolsDialog.close()} />
     {/key}
+  {/if}
+
+  <!-- タグの書き込みを、元に戻せなかった曲・項目（通知と、タグの一括ツールの「元に戻す」。ADR-178） -->
+  {#if tagUndo.failures}
+    <OperationFailuresDialog
+      title={m.tagUndo.resultTitle}
+      summary={tagUndo.failures.summary}
+      errors={tagUndo.failures.errors}
+      onClose={() => (tagUndo.failures = null)}
+    />
   {/if}
 
   <!-- ファイルの整理（曲のメニューから開く。開くたびに作り直す） -->
