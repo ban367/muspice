@@ -5,7 +5,7 @@
  * 画面からは`#lib/i18n`の`m`を通して使う（例: `m.common.cancel`、`m.common.trackCount(3)`）。
  */
 import type { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
-import type { AppError } from '#lib/types/models.js';
+import type { AppError, BackupFolderProblem } from '#lib/types/models.js';
 
 /** 英語の表示でも理由を出すエラーのキー（バックエンドの`error::reason`の文。ADR-151） */
 export type ErrorReason = keyof typeof TRANSLATABLE_ERRORS;
@@ -202,6 +202,10 @@ export const ja = {
     exportLibraryBackup: 'バックアップの保存',
     planLibraryRestore: 'バックアップの確認',
     restoreLibraryBackup: 'バックアップからの復元',
+    fetchBackupFolder: 'バックアップの追加の保存先の取得',
+    chooseBackupFolder: 'バックアップの追加の保存先の選択',
+    clearBackupFolder: 'バックアップの追加の保存先の解除',
+    showBackupFolder: 'バックアップの追加の保存先の表示',
     removeMissingTracks: '見つからない曲の削除',
     locateTrackFile: 'ファイルの場所の指定',
     findMissingTracksInFolder: '見つからない曲の検索',
@@ -1663,6 +1667,29 @@ export const ja = {
     autoBackup: '自動でバックアップする',
     autoBackupHint: (keep: number) =>
       `1日に1回、アプリのデータのフォルダへバックアップを作り、新しい${keep}世代を残します。「バックアップから復元...」は、このフォルダを開きます。`,
+    /** 自動のバックアップの、追加の保存先（ADR-180） */
+    folderTitle: '自動のバックアップの追加の保存先',
+    folderHint: (keep: number) =>
+      `選んだフォルダにも、自動のバックアップを作ります。外付けドライブやNASを選ぶと、このMacのディスクが壊れても、ライブラリのデータを失わずに済みます。このMacで作った新しい${keep}世代を残し、ほかのファイルは消しません。`,
+    folderNotSet: '選んでいません',
+    folderPick: 'フォルダを選ぶ...',
+    folderChange: 'フォルダを変更...',
+    folderShow: 'Finderに表示',
+    folderClear: '解除',
+    folderCleared: '追加の保存先を解除しました（作ったバックアップは、フォルダに残っています）',
+    folderRunning: 'バックアップを作っています...',
+    folderLastBackup: (at: string) => `最後に作った日時: ${at}`,
+    folderNoBackup: 'このフォルダには、まだ作っていません',
+    folderDisabled: '「自動でバックアップする」がオフの間は作りません',
+    folderFailure: (reason: string, since: string) =>
+      `${reason}（${since}から作れていません。1時間ごとにやり直します）`,
+    folderProblems: {
+      notFound: 'フォルダが見つかりません。ドライブやネットワークの接続を確かめてください',
+      notWritable: 'フォルダに書き込めません。アクセス権を確かめてください',
+      noSpace: '空き容量が足りません',
+      notResponding: 'フォルダが応答しません。ドライブやネットワークの接続を確かめてください',
+      other: 'バックアップを作れませんでした。内容はログに残っています'
+    } satisfies Record<BackupFolderProblem, string>,
     restoreTitle: 'バックアップから復元',
     restoreFile: 'ファイル',
     restoreCreatedAt: '作成日時',

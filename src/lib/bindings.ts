@@ -353,6 +353,25 @@ export const commands = {
 	restoreLibraryBackup: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library_backup", undefined, options),
 	/** 預かっている復元するファイルを手放す（預かっていなければ、何もしない） */
 	cancelLibraryRestore: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_library_restore", undefined, options),
+	/** 自動のバックアップの、追加の保存先の状態（フォルダには触れず、記録から返す） */
+	getBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize>("get_backup_folder", undefined, options),
+	/**
+	 * 自動のバックアップの追加の保存先を、フォルダを選ぶダイアログ（Rust側。呼び出したウィンドウの上に出す）で
+	 * 選ぶ
+	 * 
+	 * 選んだら、すぐにそのフォルダへ作り始める（終わるのは待たない。設定`autoBackup`がオフなら作らない）。
+	 * アプリのデータのフォルダの中は`VALIDATION`。
+	 * @returns 選んだ後の状態（選ばずに閉じた場合はnull）
+	 */
+	chooseBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize | null>("choose_backup_folder", undefined, options),
+	/** 自動のバックアップの追加の保存先を解除する（フォルダにあるバックアップは消さない） */
+	clearBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize>("clear_backup_folder", undefined, options),
+	/**
+	 * 自動のバックアップの追加の保存先を、システムのファイルマネージャーで開く
+	 * 
+	 * 選んでいない・フォルダが見つからない場合は`NOT_FOUND`。
+	 */
+	showBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_backup_folder", undefined, options),
 	/** すべてのトラックを取得 */
 	getAllTracks: (options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_all_tracks", undefined, options),
 	/**
@@ -939,7 +958,7 @@ export const MAX_NORMALIZATION_PREAMP_DB = 12 as const;
 
 export const MIN_CROSSFADE_SECONDS = 1 as const;
 
-export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
+export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","backupFolderInAppData":"アプリのデータのフォルダの中は、追加の保存先にできません","backupFolderMissing":"追加の保存先のフォルダが見つかりません（ドライブの接続を確かめてください）","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
 
 /* Types */
 /**  AIシャッフルの選び方 */
@@ -1137,6 +1156,53 @@ export type ArtistSummary_Serialize = {
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
+};
+
+/**  続けて作れていないこと */
+export type BackupFolderFailure = {
+	problem: BackupFolderProblem,
+	/**  いつから作れていないか（続けて失敗した、最初の日時。RFC 3339） */
+	since: string,
+};
+
+/**  追加の保存先に、作れなかった理由 */
+export type BackupFolderProblem = 
+/**  フォルダが見つからない（ドライブが外れている・ネットワークにつながっていない） */
+"notFound" | 
+/**  フォルダに書き込めない（アクセス権がない・読み取り専用） */
+"notWritable" | 
+/**  空き容量が足りない */
+"noSpace" | 
+/**  フォルダが応答しない（書き込みが終わらない） */
+"notResponding" | 
+/**  そのほか（内容はログに残す） */
+"other";
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus = BackupFolderStatus_Serialize;
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus_Deserialize = {
+	/**  選んであるフォルダ（なければnull） */
+	folder?: string | null,
+	/**  このフォルダに最後に作れた日時（RFC 3339。まだ作れていなければnull） */
+	lastBackupAt?: string | null,
+	/**  今、作っているか */
+	isRunning: boolean,
+	/**  作れていない場合、その理由（最後に作れていればnull） */
+	failure?: BackupFolderFailure | null,
+};
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus_Serialize = {
+	/**  選んであるフォルダ（なければnull） */
+	folder: string | null,
+	/**  このフォルダに最後に作れた日時（RFC 3339。まだ作れていなければnull） */
+	lastBackupAt: string | null,
+	/**  今、作っているか */
+	isRunning: boolean,
+	/**  作れていない場合、その理由（最後に作れていればnull） */
+	failure: BackupFolderFailure | null,
 };
 
 /**  バックアップを保存した結果 */

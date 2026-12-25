@@ -3,7 +3,8 @@
   設定ウィンドウの「ライブラリ」: ライブラリのデータ（DB・設定）のバックアップの保存と、バックアップからの復元。
   保存先・復元するファイルはRust側のダイアログで選ぶ（WebViewからパスを渡さない）。復元は、選んだファイルの
   中身を見せて確かめてから行い、アプリが再起動する。
-  `children`は、ボタンの下に出す（設定の「適用」で保存する、自動のバックアップの項目）。
+  `children`は、ボタンの下に出す（設定の「適用」で保存する、自動のバックアップの項目）。その下に、自動の
+  バックアップの追加の保存先（`BackupFolderSettings`。すぐに反映する）を出す。
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -15,6 +16,7 @@
   } from '#lib/queries/backup.js';
   import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
   import type { RestorePlan } from '#lib/types/models.js';
+  import BackupFolderSettings from '#lib/components/BackupFolderSettings.svelte';
   import { Modal } from '#lib/components/ui/index.js';
   import { formatDateTime } from '#lib/utils/format.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -103,6 +105,7 @@
     </button>
   </div>
   {@render children?.()}
+  <BackupFolderSettings />
 </section>
 
 <Modal
