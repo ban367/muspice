@@ -20,7 +20,6 @@
   import LoudnessScanDialog from '#lib/components/LoudnessScanDialog.svelte';
   import ConvertDialogHost from '#lib/components/ConvertDialogHost.svelte';
   import DeleteTrackDialog from '#lib/components/DeleteTrackDialog.svelte';
-  import OperationFailuresDialog from '#lib/components/OperationFailuresDialog.svelte';
   import SmartPlaylistDialog from '#lib/components/SmartPlaylistDialog.svelte';
   import NowPlayingView from '#lib/components/NowPlayingView.svelte';
   import MiniPlayer from '#lib/components/MiniPlayer.svelte';
