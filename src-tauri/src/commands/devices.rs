@@ -346,7 +346,7 @@ fn source_playlists(
             track_ids: crate::smart_playlist::smart_playlist_track_ids(
                 db,
                 &smart_playlist,
-                context,
+                context.clone(),
             )?,
             id: smart_playlist.id,
             name: smart_playlist.name,
@@ -1338,6 +1338,33 @@ mod tests {
             fixture.on_device("Playlists/高評価.m3u8").as_deref(),
             Some("#EXTM3U\r\n#EXTINF:200,Artist - One\r\n../Music/Artist/Album/01 One.mp3\r\n")
         );
+
+        // 条件をまとまりにしても、同期の見通し・同期する曲は同じ（ADR-181）
+        let grouped = SmartRules {
+            rules: vec![SmartRule::Group {
+                match_mode: MatchMode::Any,
+                rules: rules.rules.clone(),
+            }],
+            ..rules
+        };
+        fixture
+            .state
+            .with_db(|db| {
+                crate::smart_playlist::update_smart_playlist(
+                    db,
+                    &config.smart_playlist_ids[0],
+                    "高評価",
+                    &grouped,
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            selection_summary(&fixture.state, &device_id)
+                .unwrap()
+                .track_count,
+            1
+        );
+        assert_eq!(fixture.plan(&device_id).copy_count, 0);
 
         // 評価を変えると、次の同期で曲が入れ替わる
         set_rating(&one, 2);

@@ -1395,6 +1395,8 @@ export type DateOp =
 "inLast" | 
 /**  過去`days`日より前（日付のない曲を含む。「長く聴いていない曲」には、未再生の曲も入る） */
 "notInLast" | 
+/**  `from`の日から`to`の日まで（どちらの日も含む。片方がなければ、その側は限らない。ADR-181） */
+"between" | 
 /**  日付がない（未再生） */
 "isEmpty" | "isNotEmpty";
 
@@ -2251,7 +2253,9 @@ export type NumberField =
 /**  数値の比べ方 */
 export type NumberOp = "is" | "isNot" | "atLeast" | "atMost" | 
 /**  `value`以上・`valueTo`以下 */
-"between";
+"between" | 
+/**  値がない（タグにない・読めなかった。0も、値がないものとして扱う。ADR-181） */
+"isEmpty" | "isNotEmpty";
 
 /**  メニュー「フォルダをインポート...」: インポートダイアログを開く */
 export type OpenImportDialog = null;
@@ -3214,12 +3218,17 @@ export type SmartRule = SmartRule_Serialize;
 export type SmartRule_Deserialize = 
 /**  文字列の項目の条件（`IsEmpty`・`IsNotEmpty`では、`value`を使わない） */
 { kind: "text"; field: TextField; op: TextOp; value: string } | 
-/**  数値の項目の条件（`value_to`は、`Between`の上端） */
+/**  数値の項目の条件（`value_to`は、`Between`の上端。`IsEmpty`・`IsNotEmpty`では、値を使わない） */
 { kind: "number"; field: NumberField; op: NumberOp; value: number; valueTo?: number | null } | 
-/**  日付の項目の条件（`IsEmpty`・`IsNotEmpty`では、`days`を使わない） */
-{ kind: "date"; field: DateField; op: DateOp; days: number } | 
+/**
+ *  日付の項目の条件（`days`は、`InLast`・`NotInLast`だけで使う。`from`・`to`は、`Between`の最初の日と
+ *  最後の日（`YYYY-MM-DD`）で、日の境目は手元の時間帯で決める）
+ */
+{ kind: "date"; field: DateField; op: DateOp; days: number; from?: string | null; to?: string | null } | 
 /**  お気に入りかどうか */
 { kind: "favorite"; value: boolean } | 
+/**  コンピレーションの印があるか（ADR-093） */
+{ kind: "compilation"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**
@@ -3232,18 +3241,25 @@ export type SmartRule_Deserialize =
 /**  ほかのオートプレイリストの曲か（その条件に合う曲。ADR-116・ADR-127） */
 { kind: "smartPlaylist"; op: PlaylistOp; playlistId: string } | 
 /**  ファイルが見つからない曲か（ADR-023） */
-{ kind: "missing"; value: boolean };
+{ kind: "missing"; value: boolean } | 
+/**  条件のまとまり（中の条件を`matchMode`で組み合わせる。中に、まとまりは入れられない。ADR-181） */
+{ kind: "group"; matchMode: MatchMode; rules: SmartRule_Deserialize[] };
 
 /**  1つの条件 */
 export type SmartRule_Serialize = 
 /**  文字列の項目の条件（`IsEmpty`・`IsNotEmpty`では、`value`を使わない） */
 { kind: "text"; field: TextField; op: TextOp; value: string } | 
-/**  数値の項目の条件（`value_to`は、`Between`の上端） */
+/**  数値の項目の条件（`value_to`は、`Between`の上端。`IsEmpty`・`IsNotEmpty`では、値を使わない） */
 { kind: "number"; field: NumberField; op: NumberOp; value: number; valueTo: number | null } | 
-/**  日付の項目の条件（`IsEmpty`・`IsNotEmpty`では、`days`を使わない） */
-{ kind: "date"; field: DateField; op: DateOp; days: number } | 
+/**
+ *  日付の項目の条件（`days`は、`InLast`・`NotInLast`だけで使う。`from`・`to`は、`Between`の最初の日と
+ *  最後の日（`YYYY-MM-DD`）で、日の境目は手元の時間帯で決める）
+ */
+{ kind: "date"; field: DateField; op: DateOp; days: number; from: string | null; to: string | null } | 
 /**  お気に入りかどうか */
 { kind: "favorite"; value: boolean } | 
+/**  コンピレーションの印があるか（ADR-093） */
+{ kind: "compilation"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**
@@ -3256,7 +3272,9 @@ export type SmartRule_Serialize =
 /**  ほかのオートプレイリストの曲か（その条件に合う曲。ADR-116・ADR-127） */
 { kind: "smartPlaylist"; op: PlaylistOp; playlistId: string } | 
 /**  ファイルが見つからない曲か（ADR-023） */
-{ kind: "missing"; value: boolean };
+{ kind: "missing"; value: boolean } | 
+/**  条件のまとまり（中の条件を`matchMode`で組み合わせる。中に、まとまりは入れられない。ADR-181） */
+{ kind: "group"; matchMode: MatchMode; rules: SmartRule_Serialize[] };
 
 /**  オートプレイリストの条件 */
 export type SmartRules = SmartRules_Serialize;

@@ -105,7 +105,7 @@ impl AppState {
     /// オートプレイリストの条件から曲を求める時の状況（現在の日時と、ランダムな並びの種）
     pub fn smart_playlist_context(&self) -> EvalContext {
         EvalContext {
-            now: jiff::Timestamp::now(),
+            now: jiff::ZonedDateTime::now(),
             shuffle_seed: self.shuffle_seed.load(Ordering::Relaxed),
         }
     }

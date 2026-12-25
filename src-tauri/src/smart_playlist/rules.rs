@@ -4,6 +4,10 @@
 //! 並び順、曲数の上限からなる。条件は`smart_playlists.rules`にJSONで保存し、曲の一覧は開くたびに
 //! 条件から求め直す（曲の評価・再生回数などの変更に追随する）。
 //!
+//! 条件は、まとまり（`SmartRule::Group`）にして、まとまりごとに組み合わせ方を選べる（「Aかつ（BまたはC）」。
+//! ADR-181）。入れ子は1段だけにする。条件の種類を見て回る時は、まとまりの中の条件が抜けないように、
+//! `flat_rules`を使う。
+//!
 //! 条件からSQLを作るが、項目・演算子は列挙型から決まった式を選び、値はすべてプレースホルダーで
 //! 渡す（入力した文字列をSQLへ埋め込まない）。
 //!
@@ -22,7 +26,8 @@ use crate::error::{AppError, AppResult, db_error};
 use crate::models::Track;
 use crate::multi_value::MatchOp;
 use crate::repository::{ALBUM_ARTIST, TRACK_COLUMNS, query_tracks};
-use jiff::{SignedDuration, Timestamp};
+use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use rusqlite::{Connection, ToSql};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -40,6 +45,9 @@ const MAX_NUMBER: i32 = 1_000_000;
 
 /// 日付の条件の日数の上限（100年）
 const MAX_DAYS: u32 = 36_500;
+
+/// 期間の条件の日付として指定できる年
+const DATE_YEARS: std::ops::RangeInclusive<i16> = 1900..=2999;
 
 /// 曲数の上限として指定できる最大の値
 const MAX_LIMIT: u32 = 100_000;
@@ -126,6 +134,9 @@ pub enum NumberOp {
     AtMost,
     /// `value`以上・`valueTo`以下
     Between,
+    /// 値がない（タグにない・読めなかった。0も、値がないものとして扱う。ADR-181）
+    IsEmpty,
+    IsNotEmpty,
 }
 
 /// 日付の項目
@@ -146,6 +157,8 @@ pub enum DateOp {
     InLast,
     /// 過去`days`日より前（日付のない曲を含む。「長く聴いていない曲」には、未再生の曲も入る）
     NotInLast,
+    /// `from`の日から`to`の日まで（どちらの日も含む。片方がなければ、その側は限らない。ADR-181）
+    Between,
     /// 日付がない（未再生）
     IsEmpty,
     IsNotEmpty,
@@ -183,7 +196,7 @@ pub enum SmartRule {
         op: TextOp,
         value: String,
     },
-    /// 数値の項目の条件（`value_to`は、`Between`の上端）
+    /// 数値の項目の条件（`value_to`は、`Between`の上端。`IsEmpty`・`IsNotEmpty`では、値を使わない）
     Number {
         field: NumberField,
         op: NumberOp,
@@ -191,14 +204,19 @@ pub enum SmartRule {
         #[serde(rename = "valueTo")]
         value_to: Option<i32>,
     },
-    /// 日付の項目の条件（`IsEmpty`・`IsNotEmpty`では、`days`を使わない）
+    /// 日付の項目の条件（`days`は、`InLast`・`NotInLast`だけで使う。`from`・`to`は、`Between`の最初の日と
+    /// 最後の日（`YYYY-MM-DD`）で、日の境目は手元の時間帯で決める）
     Date {
         field: DateField,
         op: DateOp,
         days: u32,
+        from: Option<String>,
+        to: Option<String>,
     },
     /// お気に入りかどうか
     Favorite { value: bool },
+    /// コンピレーションの印があるか（ADR-093）
+    Compilation { value: bool },
     /// 音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084）
     InMusicFolder { value: bool },
     /// 曲の解析で求めたキー（`value`は、主音の音名 + 12 × 調（0は長調・1は短調）。0はハ長調、
@@ -218,6 +236,12 @@ pub enum SmartRule {
     },
     /// ファイルが見つからない曲か（ADR-023）
     Missing { value: bool },
+    /// 条件のまとまり（中の条件を`matchMode`で組み合わせる。中に、まとまりは入れられない。ADR-181）
+    Group {
+        #[serde(rename = "matchMode")]
+        match_mode: MatchMode,
+        rules: Vec<SmartRule>,
+    },
 }
 
 /// 並び順に使う項目
@@ -276,19 +300,44 @@ impl SmartRules {
 }
 
 /// 条件から曲を求める時の状況
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct EvalContext {
-    /// 現在の日時（日付の条件「過去N日以内」の基準）
-    pub now: Timestamp,
+    /// 現在の日時（日付の条件「過去N日以内」の基準）。時間帯は、期間の条件の日の境目に使う
+    pub now: ZonedDateTime,
     /// ランダムな並びの種（同じ種なら、同じ並びになる）
     pub shuffle_seed: u64,
+}
+
+/// 条件を、まとまりの中のものも含めて、1つずつ取り出す（まとまり自体は含まない）
+///
+/// 条件の種類を見て回る処理（条件の数・条件にしたプレイリストの検証・循環の検査）は、これを使う
+/// （`SmartRules::rules`を直に見ると、まとまりの中の条件が抜ける）。
+fn flat_rules(rules: &[SmartRule]) -> Vec<&SmartRule> {
+    rules
+        .iter()
+        .flat_map(|rule| match rule {
+            SmartRule::Group { rules, .. } => flat_rules(rules),
+            rule => vec![rule],
+        })
+        .collect()
+}
+
+/// 期間の条件の日付を読む（`YYYY-MM-DD`だけ。ほかの形・ない日付・範囲の外の年はNone）
+fn parse_rule_date(value: &str) -> Option<Date> {
+    // 桁の足りない日付（`2026-1-1`）は、読めても使わない（保存する形を1つにする）
+    if value.len() != "YYYY-MM-DD".len() {
+        return None;
+    }
+    Date::strptime("%Y-%m-%d", value)
+        .ok()
+        .filter(|date| DATE_YEARS.contains(&date.year()))
 }
 
 /// 条件を検証する
 pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
     let invalid = |message: &str| Err(AppError::Validation(message.to_string()));
 
-    if rules.rules.len() > MAX_RULES {
+    if flat_rules(&rules.rules).len() > MAX_RULES {
         return invalid(crate::error::reason::RULES_TOO_MANY);
     }
     if rules
@@ -300,71 +349,113 @@ pub fn validate_rules(rules: &SmartRules) -> AppResult<()> {
 
     for rule in &rules.rules {
         match rule {
-            SmartRule::Text { op, value, .. } => {
-                let needs_value = !matches!(op, TextOp::IsEmpty | TextOp::IsNotEmpty);
-                if needs_value && value.trim().is_empty() {
-                    return invalid(crate::error::reason::RULE_VALUE_EMPTY);
-                }
-                if value.chars().count() > MAX_TEXT_LENGTH {
-                    return invalid(crate::error::reason::RULE_VALUE_TOO_LONG);
-                }
+            SmartRule::Group { rules, .. } if rules.is_empty() => {
+                return invalid("条件のまとまりに、条件がありません");
             }
-            SmartRule::Number {
-                field,
-                op,
-                value,
-                value_to,
-            } => {
-                let max = if *field == NumberField::Rating {
-                    *crate::rating_tag::RATING_RANGE.end()
-                } else {
-                    MAX_NUMBER
-                };
-                let in_range = |number: i32| (0..=max).contains(&number);
-                if !in_range(*value) {
-                    return invalid(crate::error::reason::RULE_NUMBER_OUT_OF_RANGE);
-                }
-                if *op == NumberOp::Between {
-                    match value_to {
-                        Some(value_to) if in_range(*value_to) && value_to >= value => {}
-                        _ => {
-                            return invalid(crate::error::reason::RULE_RANGE_ORDER);
-                        }
+            SmartRule::Group { rules, .. } => rules.iter().try_for_each(validate_rule)?,
+            rule => validate_rule(rule)?,
+        }
+    }
+    Ok(())
+}
+
+/// 1つの条件（まとまりの外のものと、まとまりの中のもの）を検証する
+fn validate_rule(rule: &SmartRule) -> AppResult<()> {
+    let invalid = |message: &str| Err(AppError::Validation(message.to_string()));
+
+    match rule {
+        SmartRule::Text { op, value, .. } => {
+            let needs_value = !matches!(op, TextOp::IsEmpty | TextOp::IsNotEmpty);
+            if needs_value && value.trim().is_empty() {
+                return invalid(crate::error::reason::RULE_VALUE_EMPTY);
+            }
+            if value.chars().count() > MAX_TEXT_LENGTH {
+                return invalid(crate::error::reason::RULE_VALUE_TOO_LONG);
+            }
+        }
+        SmartRule::Number {
+            field,
+            op,
+            value,
+            value_to,
+        } => {
+            // 値を使わない比べ方では、値を見ない
+            if matches!(op, NumberOp::IsEmpty | NumberOp::IsNotEmpty) {
+                return Ok(());
+            }
+            let max = if *field == NumberField::Rating {
+                *crate::rating_tag::RATING_RANGE.end()
+            } else {
+                MAX_NUMBER
+            };
+            let in_range = |number: i32| (0..=max).contains(&number);
+            if !in_range(*value) {
+                return invalid(crate::error::reason::RULE_NUMBER_OUT_OF_RANGE);
+            }
+            if *op == NumberOp::Between {
+                match value_to {
+                    Some(value_to) if in_range(*value_to) && value_to >= value => {}
+                    _ => {
+                        return invalid(crate::error::reason::RULE_RANGE_ORDER);
                     }
                 }
             }
-            SmartRule::Date { op, days, .. } => {
-                let needs_days = matches!(op, DateOp::InLast | DateOp::NotInLast);
-                if needs_days && !(1..=MAX_DAYS).contains(days) {
+        }
+        SmartRule::Date {
+            op, days, from, to, ..
+        } => match op {
+            DateOp::InLast | DateOp::NotInLast => {
+                if !(1..=MAX_DAYS).contains(days) {
                     return invalid(crate::error::reason::RULE_DAYS_OUT_OF_RANGE);
                 }
             }
-            SmartRule::Key { op, value } => {
-                let needs_value = matches!(op, KeyOp::Is | KeyOp::IsNot);
-                if needs_value && !(0..=MAX_KEY).contains(value) {
-                    return invalid("キーの条件の値が範囲の外です");
+            DateOp::Between => {
+                if from.is_none() && to.is_none() {
+                    return invalid(crate::error::reason::RULE_VALUE_EMPTY);
+                }
+                let dates = [from, to].map(|date| date.as_deref().map(parse_rule_date));
+                if dates.contains(&Some(None)) {
+                    return invalid("期間の条件の日付が正しくありません");
+                }
+                if let [Some(from), Some(to)] = dates
+                    && from > to
+                {
+                    return invalid(crate::error::reason::RULE_RANGE_ORDER);
                 }
             }
-            SmartRule::Playlist { playlist_id, .. } => {
-                crate::validation::validate_playlist_id(playlist_id)?;
+            DateOp::IsEmpty | DateOp::IsNotEmpty => {}
+        },
+        SmartRule::Key { op, value } => {
+            let needs_value = matches!(op, KeyOp::Is | KeyOp::IsNot);
+            if needs_value && !(0..=MAX_KEY).contains(value) {
+                return invalid("キーの条件の値が範囲の外です");
             }
-            SmartRule::SmartPlaylist { playlist_id, .. } => {
-                crate::validation::validate_smart_playlist_id(playlist_id)?;
-            }
-            SmartRule::Favorite { .. }
-            | SmartRule::InMusicFolder { .. }
-            | SmartRule::Missing { .. } => {}
         }
+        SmartRule::Playlist { playlist_id, .. } => {
+            crate::validation::validate_playlist_id(playlist_id)?;
+        }
+        SmartRule::SmartPlaylist { playlist_id, .. } => {
+            crate::validation::validate_smart_playlist_id(playlist_id)?;
+        }
+        SmartRule::Group { .. } => {
+            return invalid("条件のまとまりの中に、まとまりは入れられません");
+        }
+        SmartRule::Favorite { .. }
+        | SmartRule::Compilation { .. }
+        | SmartRule::InMusicFolder { .. }
+        | SmartRule::Missing { .. } => {}
     }
     Ok(())
 }
 
 /// 条件にしたオートプレイリスト（同じものを2回条件にした場合は、2回返す）
 fn referenced_smart_playlists(rules: &SmartRules) -> impl Iterator<Item = &str> {
-    rules.rules.iter().filter_map(|rule| match rule {
-        SmartRule::SmartPlaylist { playlist_id, .. } => Some(playlist_id.as_str()),
-        _ => None,
-    })
+    flat_rules(&rules.rules)
+        .into_iter()
+        .filter_map(|rule| match rule {
+            SmartRule::SmartPlaylist { playlist_id, .. } => Some(playlist_id.as_str()),
+            _ => None,
+        })
 }
 
 /// 条件にしたプレイリスト・オートプレイリストを検証する（保存する時に呼ぶ。`validate_rules`のあとで呼ぶ）
@@ -378,7 +469,7 @@ pub fn validate_playlist_references(
     rules: &SmartRules,
 ) -> AppResult<()> {
     let invalid = |message: &str| Err(AppError::Validation(message.to_string()));
-    for rule in &rules.rules {
+    for rule in flat_rules(&rules.rules) {
         if let SmartRule::Playlist { playlist_id, .. } = rule
             && !crate::playlist::playlist_exists(conn, playlist_id)?
         {
@@ -599,9 +690,24 @@ impl<'a> Resolver<'a> {
                         format!("{column} BETWEEN ? AND ?"),
                         vec![Box::new(*value), Box::new(value_to.unwrap_or(*value))],
                     ),
+                    // 値がない項目はNULLで持つが、タグ・ファイルに0と書かれた曲（トラック番号0・読めなかった
+                    // 長さなど）は0で入る。どの項目でも、0は意味のある値ではないため、値がないものとして扱う
+                    // （ファイルの整理と同じ）。必ず値を持つ項目（評価・再生回数など）は、画面では選べない
+                    NumberOp::IsEmpty => {
+                        Condition::new(format!("COALESCE({column}, 0) = 0"), vec![])
+                    }
+                    NumberOp::IsNotEmpty => {
+                        Condition::new(format!("COALESCE({column}, 0) != 0"), vec![])
+                    }
                 }
             }
-            SmartRule::Date { field, op, days } => {
+            SmartRule::Date {
+                field,
+                op,
+                days,
+                from,
+                to,
+            } => {
                 let column = date_column(*field);
                 // 日時は、書式（タイムゾーンの表記など）をそろえてから比べる
                 // `days`は`IsEmpty`・`IsNotEmpty`では検証しない（使わない）ため、桁があふれても止めずに端の日時にする
@@ -609,6 +715,7 @@ impl<'a> Resolver<'a> {
                 let cutoff = crate::datetime::to_rfc3339(
                     self.context
                         .now
+                        .timestamp()
                         .saturating_sub(since)
                         .unwrap_or(Timestamp::MIN),
                 );
@@ -621,12 +728,16 @@ impl<'a> Resolver<'a> {
                         format!("({column} IS NULL OR datetime({column}) < datetime(?))"),
                         vec![Box::new(cutoff)],
                     ),
+                    DateOp::Between => self.date_range(column, from.as_deref(), to.as_deref()),
                     DateOp::IsEmpty => Condition::new(format!("{column} IS NULL"), vec![]),
                     DateOp::IsNotEmpty => Condition::new(format!("{column} IS NOT NULL"), vec![]),
                 }
             }
             SmartRule::Favorite { value } => {
                 Condition::new("is_favorite = ?", vec![Box::new(i32::from(*value))])
+            }
+            SmartRule::Compilation { value } => {
+                Condition::new("compilation = ?", vec![Box::new(i32::from(*value))])
             }
             // 曲の場所が、音楽フォルダのパス＋区切り文字で始まるか（印はDBに持たず、場所から求める）
             SmartRule::InMusicFolder { value } => Condition::new(
@@ -661,8 +772,46 @@ impl<'a> Resolver<'a> {
                 "(missing_since IS NOT NULL) = ?",
                 vec![Box::new(i32::from(*value))],
             ),
+            SmartRule::Group { match_mode, rules } => {
+                self.combined_condition(*match_mode, rules)?
+            }
         };
         Ok(condition)
+    }
+
+    /// 日付が、`from`の日の始まりから`to`の日の終わりまでかを求めるSQLの条件式
+    ///
+    /// 日の境目は、手元の時間帯（`EvalContext::now`の時間帯）で決める（一覧に出す日付と合う）。
+    /// 「過去N日以内」と同じく、日時に直してから比べる。読めない日付（検証を通らない）の条件は、
+    /// どの曲にも合わない。
+    fn date_range(&self, column: &str, from: Option<&str>, to: Option<&str>) -> Condition {
+        let start_of_day = |date: Date| -> Option<String> {
+            let start = date
+                .to_zoned_datetime(self.context.now.time_zone().clone())
+                .ok()?;
+            Some(crate::datetime::to_rfc3339(start.timestamp()))
+        };
+        let since = from.map(|date| parse_rule_date(date).and_then(start_of_day));
+        // `to`の日を含めるため、次の日の始まりより前にする
+        let until = to.map(|date| {
+            parse_rule_date(date)
+                .and_then(|date| date.tomorrow().ok())
+                .and_then(start_of_day)
+        });
+
+        let mut parts = vec![format!("{column} IS NOT NULL")];
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        for (bound, comparison) in [(since, ">="), (until, "<")] {
+            match bound {
+                Some(Some(bound)) => {
+                    parts.push(format!("datetime({column}) {comparison} datetime(?)"));
+                    params.push(Box::new(bound));
+                }
+                Some(None) => return Condition::new("0", vec![]),
+                None => {}
+            }
+        }
+        Condition::new(parts.join(" AND "), params)
     }
 
     /// オートプレイリストの曲を表すSQLの条件式
@@ -698,24 +847,28 @@ impl<'a> Resolver<'a> {
         ))
     }
 
-    /// 条件の一覧を、1つのSQLの条件式にまとめる
-    fn where_condition(&mut self, rules: &SmartRules) -> AppResult<Condition> {
-        if rules.rules.is_empty() {
+    /// 条件の一覧（全体か、1つのまとまり）を、1つのSQLの条件式にまとめる
+    fn combined_condition(
+        &mut self,
+        match_mode: MatchMode,
+        rules: &[SmartRule],
+    ) -> AppResult<Condition> {
+        if rules.is_empty() {
             // 「すべてを満たす」で条件がなければすべての曲、「いずれかを満たす」で条件がなければ曲なし
-            let sql = match rules.match_mode {
+            let sql = match match_mode {
                 MatchMode::All => "1",
                 MatchMode::Any => "0",
             };
             return Ok(Condition::new(sql, vec![]));
         }
 
-        let separator = match rules.match_mode {
+        let separator = match match_mode {
             MatchMode::All => " AND ",
             MatchMode::Any => " OR ",
         };
-        let mut parts = Vec::with_capacity(rules.rules.len());
+        let mut parts = Vec::with_capacity(rules.len());
         let mut params = Vec::new();
-        for rule in &rules.rules {
+        for rule in rules {
             let condition = self.rule_condition(rule)?;
             parts.push(format!("({})", condition.sql));
             params.extend(condition.params);
@@ -727,7 +880,7 @@ impl<'a> Resolver<'a> {
     ///
     /// ランダムな並びでは、上限を付けない（取得したあとで並べて、上限の曲数にする。`limit_randomly`）。
     fn matching_query(&mut self, rules: &SmartRules, columns: &str) -> AppResult<Condition> {
-        let condition = self.where_condition(rules)?;
+        let condition = self.combined_condition(rules.match_mode, &rules.rules)?;
         let mut sql = format!(
             "SELECT {columns} FROM tracks WHERE {} ORDER BY {}",
             condition.sql,
@@ -826,16 +979,18 @@ pub fn find_tracks(
     rules: &SmartRules,
     context: EvalContext,
 ) -> AppResult<Vec<Track>> {
+    let shuffle_seed = context.shuffle_seed;
     let query = Resolver::new(conn, context).matching_query(rules, TRACK_COLUMNS)?;
     let params: Vec<&dyn ToSql> = query.params.iter().map(|param| param.as_ref()).collect();
     let mut tracks = query_tracks(conn, &query.sql, &params)?;
-    limit_randomly(&mut tracks, rules, context.shuffle_seed, |track| &track.id);
+    limit_randomly(&mut tracks, rules, shuffle_seed, |track| &track.id);
     Ok(tracks)
 }
 
 /// 条件に合う曲数（上限があれば、それを超えない）を数える（条件の編集画面で、入力のたびに出す）
 pub fn count_tracks(conn: &Connection, rules: &SmartRules, context: EvalContext) -> AppResult<u32> {
-    let condition = Resolver::new(conn, context).where_condition(rules)?;
+    let condition =
+        Resolver::new(conn, context).combined_condition(rules.match_mode, &rules.rules)?;
     let sql = format!("SELECT COUNT(*) FROM tracks WHERE {}", condition.sql);
     let params: Vec<&dyn ToSql> = condition
         .params
@@ -851,6 +1006,7 @@ pub fn count_tracks(conn: &Connection, rules: &SmartRules, context: EvalContext)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::tz::TimeZone;
 
     fn setup() -> Connection {
         crate::db::open_in_memory()
@@ -891,8 +1047,12 @@ mod tests {
         }
     }
 
-    fn now() -> Timestamp {
-        "2026-10-10T00:00:00+00:00".parse().unwrap()
+    /// 現在の日時（日本の時間帯。日付の条件の日の境目が、UTCの日付とずれる）
+    fn now() -> ZonedDateTime {
+        "2026-10-10T00:00:00+00:00"
+            .parse::<Timestamp>()
+            .unwrap()
+            .to_zoned_datetime(TimeZone::get("Asia/Tokyo").unwrap())
     }
 
     fn context(shuffle_seed: u64) -> EvalContext {
@@ -925,6 +1085,30 @@ mod tests {
             value,
             value_to: None,
         }
+    }
+
+    fn date(field: DateField, op: DateOp, days: u32) -> SmartRule {
+        SmartRule::Date {
+            field,
+            op,
+            days,
+            from: None,
+            to: None,
+        }
+    }
+
+    fn date_range(field: DateField, from: Option<&str>, to: Option<&str>) -> SmartRule {
+        SmartRule::Date {
+            field,
+            op: DateOp::Between,
+            days: 0,
+            from: from.map(str::to_string),
+            to: to.map(str::to_string),
+        }
+    }
+
+    fn group(match_mode: MatchMode, rules: Vec<SmartRule>) -> SmartRule {
+        SmartRule::Group { match_mode, rules }
     }
 
     fn library() -> Connection {
@@ -1106,12 +1290,8 @@ mod tests {
         // 最終再生日: aは昨日（タイムゾーン付き）、cは100日前、ほかは未再生
         set(&conn, "a", "last_played_at", &"2026-10-09T12:00:00+09:00");
         set(&conn, "c", "last_played_at", &"2026-07-02T00:00:00+00:00");
-        let find = |field, op, days| {
-            ids(
-                &conn,
-                &rules(MatchMode::All, vec![SmartRule::Date { field, op, days }]),
-            )
-        };
+        let find =
+            |field, op, days| ids(&conn, &rules(MatchMode::All, vec![date(field, op, days)]));
 
         assert_eq!(find(DateField::CreatedAt, DateOp::InLast, 7), ["a"]);
         assert_eq!(find(DateField::CreatedAt, DateOp::InLast, 60), ["a", "b"]);
@@ -1138,6 +1318,202 @@ mod tests {
             find(DateField::LastPlayedAt, DateOp::IsEmpty, u32::MAX),
             ["b", "d"]
         );
+    }
+
+    /// 値がないこと・あることの条件（タグに0と書かれた曲も、値がない曲として扱う）
+    #[test]
+    fn test_number_rules_for_missing_values() {
+        let conn = library();
+        set(&conn, "a", "year", &1999);
+        set(&conn, "a", "track_number", &1);
+        set(&conn, "b", "track_number", &0);
+        set(&conn, "c", "track_number", &12);
+        set(&conn, "c", "bpm", &120);
+        conn.execute(
+            "INSERT INTO track_analysis (track_id, duration, bpm, failed, analyzed_at)
+             SELECT id, duration, 124.5, id = 'b', '2026-01-01T00:00:00+00:00'
+             FROM tracks WHERE id IN ('a', 'b')",
+            [],
+        )
+        .unwrap();
+        let find = |field, op| ids(&conn, &rules(MatchMode::All, vec![number(field, op, 0)]));
+
+        for (field, present) in [
+            (NumberField::Year, vec!["a"]),
+            (NumberField::TrackNumber, vec!["a", "c"]),
+            (NumberField::DiscNumber, vec![]),
+            (NumberField::Bpm, vec!["c"]),
+            // 失敗した解析（b）は、値がない
+            (NumberField::AnalyzedBpm, vec!["a"]),
+            (NumberField::SampleRate, vec![]),
+            (NumberField::BitDepth, vec![]),
+            (NumberField::Channels, vec![]),
+        ] {
+            let missing: Vec<&str> = ["a", "b", "c", "d"]
+                .into_iter()
+                .filter(|id| !present.contains(id))
+                .collect();
+            assert_eq!(find(field, NumberOp::IsNotEmpty), present, "{field:?}");
+            assert_eq!(find(field, NumberOp::IsEmpty), missing, "{field:?}");
+        }
+    }
+
+    /// 期間の条件は、手元の時間帯の日の境目で、両端の日を含めて比べる
+    #[test]
+    fn test_date_range_rules() {
+        let conn = library();
+        // 日本時間では、a: 10月1日 0:00:00・b: 10月2日 23:59:59・c: 10月3日 0:00:00・d: 9月30日 23:59:59
+        set(&conn, "a", "created_at", &"2026-09-30T15:00:00+00:00");
+        set(
+            &conn,
+            "b",
+            "created_at",
+            &"2026-10-02T14:59:59.999999+00:00",
+        );
+        set(&conn, "c", "created_at", &"2026-10-03T00:00:00+09:00");
+        // SQLiteの`datetime('now')`が書く形（UTC）
+        set(&conn, "d", "created_at", &"2026-09-30 14:59:59");
+        let find = |from, to| {
+            ids(
+                &conn,
+                &rules(
+                    MatchMode::All,
+                    vec![date_range(DateField::CreatedAt, from, to)],
+                ),
+            )
+        };
+
+        assert_eq!(find(Some("2026-10-01"), Some("2026-10-02")), ["a", "b"]);
+        assert_eq!(find(Some("2026-10-01"), Some("2026-10-01")), ["a"]);
+        // 片方だけなら、その側は限らない
+        assert_eq!(find(Some("2026-10-02"), None), ["b", "c"]);
+        assert_eq!(find(None, Some("2026-10-01")), ["a", "d"]);
+        // 読めない日付（検証を通らない）は、どの曲にも合わない
+        assert!(find(Some("2026-02-30"), None).is_empty());
+        assert!(find(Some("2026-10-01"), Some("x")).is_empty());
+
+        // 日付のない曲（未再生）は、どの期間にも入らない
+        set(&conn, "a", "last_played_at", &"2026-10-01T00:00:00+00:00");
+        let played = |from, to| {
+            ids(
+                &conn,
+                &rules(
+                    MatchMode::All,
+                    vec![date_range(DateField::LastPlayedAt, from, to)],
+                ),
+            )
+        };
+        assert_eq!(played(None, Some("2999-12-31")), ["a"]);
+        assert_eq!(played(Some("1900-01-01"), None), ["a"]);
+    }
+
+    /// 期間の日の境目は、時間帯で変わる（夏時間の切り替わる日は、23時間・25時間になる）
+    #[test]
+    fn test_date_range_follows_the_time_zone() {
+        let conn = library();
+        // ニューヨークの2026-03-08は、夏時間が始まる日（23時間。5:00Z〜翌4:00Z）
+        for (id, created_at) in [
+            ("a", "2026-03-08T04:59:59+00:00"),
+            ("b", "2026-03-08T05:00:00+00:00"),
+            ("c", "2026-03-09T03:59:59+00:00"),
+            ("d", "2026-03-09T04:00:00+00:00"),
+        ] {
+            set(&conn, id, "created_at", &created_at);
+        }
+        let day = rules(
+            MatchMode::All,
+            vec![date_range(
+                DateField::CreatedAt,
+                Some("2026-03-08"),
+                Some("2026-03-08"),
+            )],
+        );
+        let find = |time_zone: &str| -> Vec<String> {
+            let context = EvalContext {
+                now: now().with_time_zone(TimeZone::get(time_zone).unwrap()),
+                shuffle_seed: 1,
+            };
+            find_tracks(&conn, &day, context)
+                .unwrap()
+                .into_iter()
+                .map(|track| track.id)
+                .collect()
+        };
+
+        assert_eq!(find("America/New_York"), ["b", "c"]);
+        assert_eq!(find("UTC"), ["a", "b"]);
+    }
+
+    /// 条件のまとまり（「Aかつ（BまたはC）」「（AかつB）または（CかつD）」）
+    #[test]
+    fn test_groups_combine_rules_with_their_own_match_mode() {
+        let conn = library();
+        set(&conn, "a", "is_favorite", &1);
+        set(&conn, "c", "is_favorite", &1);
+        set(&conn, "d", "is_favorite", &1);
+        set(&conn, "b", "year", &1993);
+        let favorite = SmartRule::Favorite { value: true };
+        let genre = |value: &str| text(TextField::Genre, TextOp::Is, value);
+        let artist = |value: &str| text(TextField::Artist, TextOp::Is, value);
+
+        // お気に入り かつ（J-Pop または Jazz）
+        let either = group(MatchMode::Any, vec![genre("J-Pop"), genre("Jazz")]);
+        let list = rules(MatchMode::All, vec![favorite.clone(), either.clone()]);
+        assert_eq!(ids(&conn, &list), ["a", "c"]);
+        assert_eq!(count_tracks(&conn, &list, context(1)).unwrap(), 2);
+        // まとまりを先に置いても同じ（値を渡す順が、条件の順と合う）
+        assert_eq!(
+            ids(
+                &conn,
+                &rules(MatchMode::All, vec![either.clone(), favorite.clone()])
+            ),
+            ["a", "c"]
+        );
+        // （J-Pop かつ ZARD）または（お気に入り かつ Bill Evans）
+        assert_eq!(
+            ids(
+                &conn,
+                &rules(
+                    MatchMode::Any,
+                    vec![
+                        group(MatchMode::All, vec![genre("J-Pop"), artist("ZARD")]),
+                        group(MatchMode::All, vec![favorite, artist("Bill Evans")]),
+                    ]
+                )
+            ),
+            ["b", "d"]
+        );
+        // 値のない曲（NULLになる比べ方）が中にあっても、ほかの条件は効く
+        assert_eq!(
+            ids(
+                &conn,
+                &rules(
+                    MatchMode::All,
+                    vec![group(
+                        MatchMode::Any,
+                        vec![
+                            number(NumberField::Year, NumberOp::AtLeast, 1990),
+                            genre("Jazz")
+                        ]
+                    )]
+                )
+            ),
+            ["b", "c"]
+        );
+    }
+
+    #[test]
+    fn test_compilation_rule() {
+        let conn = library();
+        set(&conn, "b", "compilation", &1);
+        let compilation = |value| {
+            ids(
+                &conn,
+                &rules(MatchMode::All, vec![SmartRule::Compilation { value }]),
+            )
+        };
+        assert_eq!(compilation(true), ["b"]);
+        assert_eq!(compilation(false), ["a", "c", "d"]);
     }
 
     /// 音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない）
@@ -1320,14 +1696,32 @@ mod tests {
         assert!(!valid(between(1999, Some(1990))));
         assert!(!valid(between(1990, None)));
 
-        let date = |op, days| SmartRule::Date {
-            field: DateField::CreatedAt,
-            op,
-            days,
-        };
-        assert!(valid(date(DateOp::InLast, 30)));
-        assert!(!valid(date(DateOp::InLast, 0)));
-        assert!(valid(date(DateOp::IsEmpty, 0)));
+        // 値を使わない比べ方では、値を見ない
+        assert!(valid(number(NumberField::Year, NumberOp::IsEmpty, -1)));
+
+        assert!(valid(date(DateField::CreatedAt, DateOp::InLast, 30)));
+        assert!(!valid(date(DateField::CreatedAt, DateOp::InLast, 0)));
+        assert!(valid(date(DateField::CreatedAt, DateOp::IsEmpty, 0)));
+
+        // 期間は、片方の日付だけでもよい。同じ日も指定できる
+        let range = |from, to| date_range(DateField::CreatedAt, from, to);
+        assert!(valid(range(Some("2026-01-01"), Some("2026-12-31"))));
+        assert!(valid(range(Some("2026-01-01"), Some("2026-01-01"))));
+        assert!(valid(range(Some("2026-01-01"), None)));
+        assert!(valid(range(None, Some("2028-02-29"))));
+        assert!(!valid(range(None, None)));
+        assert!(!valid(range(Some("2026-12-31"), Some("2026-01-01"))));
+        for wrong in [
+            "",
+            "2026-1-1",
+            "2026-02-29",
+            "2026/01/01",
+            "0002-01-01",
+            "2026-01-01T00:00:00Z",
+        ] {
+            assert!(!valid(range(Some(wrong), None)), "{wrong}");
+            assert!(!valid(range(None, Some(wrong))), "{wrong}");
+        }
 
         let mut limited = rules(MatchMode::All, vec![]);
         limited.limit = Some(0);
@@ -1339,6 +1733,43 @@ mod tests {
             vec![SmartRule::Favorite { value: true }; MAX_RULES + 1],
         );
         assert!(validate_rules(&too_many).is_err());
+    }
+
+    /// まとまりは1段だけで、中の条件も検証し、数の上限に数える
+    #[test]
+    fn test_validate_groups() {
+        let favorite = SmartRule::Favorite { value: true };
+        let valid = |list| validate_rules(&rules(MatchMode::All, list)).is_ok();
+
+        assert!(valid(vec![
+            favorite.clone(),
+            group(MatchMode::Any, vec![favorite.clone(), favorite.clone()]),
+        ]));
+        // 空のまとまり・まとまりの中のまとまり
+        assert!(!valid(vec![group(MatchMode::Any, vec![])]));
+        assert!(!valid(vec![group(
+            MatchMode::Any,
+            vec![group(MatchMode::All, vec![favorite.clone()])]
+        )]));
+        // 中の条件の誤り
+        assert!(!valid(vec![group(
+            MatchMode::Any,
+            vec![
+                favorite.clone(),
+                text(TextField::Title, TextOp::Contains, " ")
+            ]
+        )]));
+        // 条件の数は、まとまりの中も合わせて数える
+        let half = vec![favorite.clone(); MAX_RULES / 2];
+        assert!(valid(vec![
+            group(MatchMode::Any, half.clone()),
+            group(MatchMode::All, half.clone()),
+        ]));
+        assert!(!valid(vec![
+            favorite,
+            group(MatchMode::Any, half.clone()),
+            group(MatchMode::All, half),
+        ]));
     }
 
     #[test]
@@ -1353,16 +1784,16 @@ mod tests {
                     value: 1,
                     value_to: Some(5),
                 },
-                SmartRule::Date {
-                    field: DateField::LastPlayedAt,
-                    op: DateOp::NotInLast,
-                    days: 90,
-                },
+                date(DateField::LastPlayedAt, DateOp::NotInLast, 90),
                 SmartRule::Favorite { value: true },
                 SmartRule::SmartPlaylist {
                     op: PlaylistOp::IsNot,
                     playlist_id: "p1".to_string(),
                 },
+                group(
+                    MatchMode::All,
+                    vec![date_range(DateField::CreatedAt, Some("2026-01-01"), None)],
+                ),
             ],
             order: SmartOrder {
                 field: SmartOrderField::LastPlayedAt,
@@ -1382,6 +1813,10 @@ mod tests {
         assert_eq!(json["rules"][4]["kind"], "smartPlaylist");
         assert_eq!(json["rules"][4]["op"], "isNot");
         assert_eq!(json["rules"][4]["playlistId"], "p1");
+        assert_eq!(json["rules"][5]["kind"], "group");
+        assert_eq!(json["rules"][5]["matchMode"], "all");
+        assert_eq!(json["rules"][5]["rules"][0]["op"], "between");
+        assert_eq!(json["rules"][5]["rules"][0]["from"], "2026-01-01");
         assert_eq!(json["order"]["field"], "lastPlayedAt");
         assert_eq!(serde_json::from_value::<SmartRules>(json).unwrap(), rules);
     }
@@ -1416,11 +1851,7 @@ mod tests {
                     value: 60,
                     value_to: Some(600),
                 },
-                SmartRule::Date {
-                    field: DateField::CreatedAt,
-                    op: DateOp::InLast,
-                    days: 30,
-                },
+                date(DateField::CreatedAt, DateOp::InLast, 30),
                 SmartRule::Favorite { value: false },
             ]
         );
@@ -1429,6 +1860,56 @@ mod tests {
         assert!(validate_rules(&rules).is_ok());
         // 知らない項目のある条件は、読めない（保存してある条件なら、曲のないオートプレイリストにする）
         assert!(serde_json::from_str::<SmartRules>(&json.replace("trackNumber", "mood")).is_err());
+    }
+
+    /// まとまり・期間を足す前に保存した条件（すべての種類）を、そのまま読める（ADR-181）
+    #[test]
+    fn test_rules_saved_before_groups_are_still_readable() {
+        let playlist_id = uuid::Uuid::new_v4().to_string();
+        let json = r#"{"matchMode":"any","rules":[
+            {"kind":"text","field":"genre","op":"isEmpty","value":""},
+            {"kind":"number","field":"year","op":"between","value":1990,"valueTo":1999},
+            {"kind":"number","field":"rating","op":"atLeast","value":8,"valueTo":null},
+            {"kind":"date","field":"lastPlayedAt","op":"notInLast","days":90},
+            {"kind":"date","field":"lastPlayedAt","op":"isEmpty","days":0},
+            {"kind":"favorite","value":true},
+            {"kind":"inMusicFolder","value":false},
+            {"kind":"key","op":"isNot","value":21},
+            {"kind":"playlist","op":"is","playlistId":"ID"},
+            {"kind":"smartPlaylist","op":"isNot","playlistId":"ID"},
+            {"kind":"missing","value":true}
+        ],"order":{"field":"playCount","descending":true},"limit":25}"#
+            .replace("ID", &playlist_id);
+
+        let read: SmartRules = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(read.match_mode, MatchMode::Any);
+        assert_eq!(
+            read.rules,
+            [
+                text(TextField::Genre, TextOp::IsEmpty, ""),
+                SmartRule::Number {
+                    field: NumberField::Year,
+                    op: NumberOp::Between,
+                    value: 1990,
+                    value_to: Some(1999),
+                },
+                number(NumberField::Rating, NumberOp::AtLeast, 8),
+                date(DateField::LastPlayedAt, DateOp::NotInLast, 90),
+                date(DateField::LastPlayedAt, DateOp::IsEmpty, 0),
+                SmartRule::Favorite { value: true },
+                SmartRule::InMusicFolder { value: false },
+                SmartRule::Key {
+                    op: KeyOp::IsNot,
+                    value: 21
+                },
+                in_playlist(PlaylistOp::Is, &playlist_id),
+                in_smart_playlist(PlaylistOp::IsNot, &playlist_id),
+                SmartRule::Missing { value: true },
+            ]
+        );
+        assert_eq!(read.limit, Some(25));
+        assert!(validate_rules(&read).is_ok());
     }
 
     /// 作曲者・グループ・コメントの条件
@@ -1661,6 +2142,53 @@ mod tests {
         .unwrap();
 
         assert!(ids(&conn, &cyclic).is_empty());
+
+        // まとまりの中で互いを条件にしていても止まる
+        let cyclic_group = rules(
+            MatchMode::All,
+            vec![group(MatchMode::Any, cyclic.rules.clone())],
+        );
+        conn.execute(
+            "UPDATE smart_playlists SET rules = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&cyclic_group).unwrap(), first.id],
+        )
+        .unwrap();
+        assert!(ids(&conn, &cyclic_group).is_empty());
+    }
+
+    /// まとまりの中で、ほかのプレイリストを条件にできる
+    #[test]
+    fn test_playlist_rules_in_groups() {
+        let conn = library();
+        let manual = crate::playlist::create_playlist(&conn, "通常").unwrap();
+        crate::playlist::add_tracks_to_playlist(&conn, &manual.id, &["d".into()]).unwrap();
+        let jazz = rules(
+            MatchMode::All,
+            vec![text(TextField::Genre, TextOp::Is, "Jazz")],
+        );
+        let smart = super::super::create_smart_playlist(&conn, "Jazz", &jazz).unwrap();
+        let either = group(
+            MatchMode::Any,
+            vec![
+                in_playlist(PlaylistOp::Is, &manual.id),
+                in_smart_playlist(PlaylistOp::Is, &smart.id),
+            ],
+        );
+
+        let list = rules(MatchMode::All, vec![either.clone()]);
+        assert_eq!(ids(&conn, &list), ["c", "d"]);
+        // まとまりのあるオートプレイリストを、さらに条件にする
+        let grouped = super::super::create_smart_playlist(&conn, "まとまり", &list).unwrap();
+        assert_eq!(
+            ids(
+                &conn,
+                &rules(
+                    MatchMode::All,
+                    vec![in_smart_playlist(PlaylistOp::IsNot, &grouped.id)]
+                )
+            ),
+            ["a", "b"]
+        );
     }
 
     #[test]
@@ -1703,6 +2231,35 @@ mod tests {
         ));
         assert!(matches!(
             super::super::update_smart_playlist(&conn, &first.id, "A", &refers(&second.id)),
+            Err(AppError::Validation(_))
+        ));
+        // まとまりの中の条件も、同じように調べる（自分自身・互い・ないプレイリスト）
+        let in_group = |rules_: SmartRules| {
+            rules(
+                MatchMode::All,
+                vec![
+                    SmartRule::Favorite { value: true },
+                    group(MatchMode::Any, rules_.rules),
+                ],
+            )
+        };
+        assert!(validate(Some(&first.id), &in_group(refers_manual(&manual.id))).is_ok());
+        for rules_ in [
+            refers(&first.id),
+            refers(&second.id),
+            refers(&unknown),
+            refers_manual(&unknown),
+        ] {
+            assert!(matches!(
+                validate(Some(&first.id), &in_group(rules_)),
+                Err(AppError::Validation(_))
+            ));
+        }
+        // 条件にした先の、まとまりの中にある条件も辿る（まとまりの中でAを条件にしたDを、Aの条件にできない）
+        let grouped =
+            super::super::create_smart_playlist(&conn, "D", &in_group(refers(&first.id))).unwrap();
+        assert!(matches!(
+            validate(Some(&first.id), &refers(&grouped.id)),
             Err(AppError::Validation(_))
         ));
         // ほかのオートプレイリストを条件にするのはよい

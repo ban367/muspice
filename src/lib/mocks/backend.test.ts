@@ -1418,6 +1418,33 @@ describe('プレイリスト', () => {
         rejected
       );
     }
+    // まとまりの中の条件でも、同じように断る（ADR-181）
+    const group = (...rules: SmartRules['rules']): SmartRules =>
+      all([
+        { kind: 'favorite', value: true },
+        { kind: 'group', matchMode: 'any', rules }
+      ]);
+    for (const rules of [
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: excluded.id }),
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: nested.id }),
+      group({ kind: 'playlist', op: 'is', playlistId: mockPlaylistId(99) })
+    ]) {
+      await expect(commands.updateSmartPlaylist(excluded.id, '車用', rules)).rejects.toMatchObject(
+        rejected
+      );
+    }
+    // 条件にした先の、まとまりの中の条件も辿る
+    const grouped = await commands.createSmartPlaylist(
+      'まとまり',
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: excluded.id })
+    );
+    await expect(
+      commands.updateSmartPlaylist(
+        excluded.id,
+        '車用',
+        all([{ kind: 'smartPlaylist', op: 'is', playlistId: grouped.id }])
+      )
+    ).rejects.toMatchObject(rejected);
     await expect(
       commands.createSmartPlaylist(
         '消したもの',

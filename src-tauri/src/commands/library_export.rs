@@ -141,7 +141,9 @@ fn export(
                         playlist.position,
                         ExportPlaylist {
                             track_ids: crate::smart_playlist::smart_playlist_track_ids(
-                                db, &playlist, context,
+                                db,
+                                &playlist,
+                                context.clone(),
                             )?,
                             id: playlist.id,
                             name: playlist.name,
