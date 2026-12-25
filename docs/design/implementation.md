@@ -36,7 +36,8 @@ scripts/
 ├── report-audit-failure.mjs  # 定期の監査が失敗した時に、Issueで知らせる（`audit.yml`が実行する）
 ├── verify.mjs                # 変更の前後に流すチェックを、CIと同じ並びで流す（`npm run verify`。先に、`node_modules`が`package-lock.json`と合っているかを確かめる）
 ├── check-node-version.mjs    # `.node-version`が、同じメジャーの最新の版より遅れていないかを確かめ、Issueで知らせる（`node-version.yml`が実行する。ADR-124）
-└── github-issues.mjs         # ワークフローがIssueを立てる時の共通の処理（`gh`の実行・ワークフローが立てたIssueかの判定）
+├── github-issues.mjs         # ワークフローがIssueを立てる時の共通の処理（`gh`の実行・ワークフローが立てたIssueかの判定）
+└── cloud-setup.sh            # クラウドのセッション（Ubuntu）に、Node.js・Rust・システムのパッケージを入れる（ADR-175）
 ```
 
 ```text
@@ -628,6 +629,33 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 - デバイスへの転送は、デバイス上の曲を「コピー済みのトラックの集合」で再現する（配置の決定・リネーム・プレイリストのファイルは再現しない）
 - 確認できないもの: Rust側の処理（SQLite・FTS5・ファイルI/O・タグ読み書き）、実ファイルの再生（再生エンジンのデコード・出力）、CSP・capabilityによる制約。これらは`cargo test`と`npm run tauri dev`で確認する
 
+## クラウドのセッションでの開発
+
+Claude Codeのクラウドセッション（Ubuntu 24.04・x86_64のVM）でも、フロントエンドと、Rustの大半を開発できる（ADR-175）。対応するOSはmacOSだけ（ADR-090）のため、実アプリでの確認は、手元のMacで行う。
+
+準備（環境ごとに1回）:
+
+- claude.ai/codeの環境の設定の「Setup script」に、`scripts/cloud-setup.sh`の中身を貼る。ネットワークは、既定（Limited。「Allow package managers」がオン）のままでよい
+  - 入れるのは、システムのパッケージ（`ci.yml`と同じもの）、`.node-version`のNode.js、`rust-toolchain.toml`のRust。版はスクリプトに書かず、`main`のファイルを読む。`ci.yml`のパッケージを変えたら、このスクリプトも変える
+  - 入れた結果は、環境のキャッシュに残る（約2日。終わるまでに5分ほどを超えると残らない）。スクリプトを変えたら、環境の設定にも貼り直す
+- セッションの中では、`npm ci`を流してから始める。Node.js・Rustの版が違う時は、`bash scripts/cloud-setup.sh`を流し直す（リポジトリのファイルの版を入れる）
+
+| 作業                                                      | クラウド         | 補足                                                                                            |
+| --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
+| フロントエンドの実装・テスト                              | できる           | `npm run verify -- --frontend`                                                                  |
+| Rustの実装・テスト                                        | できる           | macOSだけのテスト（形式の変換・ゴミ箱など）は走らない。最初のビルドは、セッションごとにやり直す |
+| `bindings.ts`の再生成                                     | できる           | LinuxとmacOSで同じ内容になる（CIが両方で確かめる）                                              |
+| `dev:mock`での画面の確認                                  | 一部             | VMのChrome（`/usr/bin/google-chrome`）をヘッドレスで使う。プレビューのペインはない              |
+| macOSだけのコード（`cfg(target_os = "macos")`・`swift/`） | 書けるが試せない | コンパイルも含めて、CIのmacOSのジョブで確かめる                                                 |
+| 実アプリの確認・`.app` / `.dmg`のビルド                   | できない         | 手元のMacで行う                                                                                 |
+
+GitHubの操作:
+
+- GraphQLを使えないため、`gh pr`・`gh issue`・`gh repo view`は403になる。`gh api repos/ban367/muspice/...`（REST）を使う
+- RESTにないもの（自動マージの設定・レビューのスレッドのresolve）は、GitHubの画面か、手元のセッションで行う
+
+`.claude/`の共有: リポジトリに入れるのは、`launch.json`と`skills/`だけ。`settings.json`・`settings.local.json`は、手元の許可の設定のため入れない（クラウドのセッションでは、リポジトリの`allow`のルールは使われない）。`fix-pull-request`のスキルは、GraphQLを使えない時、RESTのコメントからスレッドを組み立てる。
+
 ## CI方針
 
 `.github/workflows/ci.yml` で以下を実行:
@@ -650,7 +678,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 
 対応するOSはmacOSだけ（ADR-090）で、配布の対象（`tauri.conf.json`の`bundle.targets`）は`app`・`dmg`。CIのビルドテストはLinuxで行うため、`tauri.linux.conf.json`で、Linuxの配布物を`.deb`だけにしている（ビルドが通ることの確認。macOSの配布物のビルドは、リリース用のワークフロー（#303）で行う）。
 
-Linuxでは、Tauriの依存に加えて、再生エンジンの出力（`cpal`のALSA）のために`libasound2-dev`を入れる。libopusのビルドにはcmakeが要る（GitHubのランナーには入っている。手元のmacOSでは`brew install cmake`）。
+Linuxでは、Tauriの依存に加えて、再生エンジンの出力（`cpal`のALSA）のために`libasound2-dev`を入れる（パッケージを変えたら、`scripts/cloud-setup.sh`も変える）。libopusのビルドにはcmakeが要る（GitHubのランナーには入っている。手元のmacOSでは`brew install cmake`）。
 
 `.github/workflows/audit.yml` で依存関係の脆弱性を検査する（毎週・lockfile変更PR時。詳細は `non-functional.md`）。
 
