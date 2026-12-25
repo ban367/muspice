@@ -122,11 +122,13 @@ pub struct TagHistory {
     files: Mutex<()>,
     /// 元に戻す処理を、1つずつ行う（同じ記録を、2回同時に戻さない）
     undoing: Mutex<()>,
+    /// 最後に作った記録のIDの日時（ミリ秒）
+    last_id_millis: Mutex<i64>,
 }
 
 /// ロックを持ったままパニックしたスレッドがあっても、続ける（守っているのは、ファイルの読み書きの
-/// 順序だけ）
-fn lock(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
+/// 順序と、1つの数だけ）
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -138,6 +140,7 @@ impl TagHistory {
             dir,
             files: Mutex::new(()),
             undoing: Mutex::new(()),
+            last_id_millis: Mutex::new(0),
         }
     }
 
@@ -145,7 +148,7 @@ impl TagHistory {
     pub fn recorder(&self, kind: TagWriteKind) -> TagWriteRecorder<'_> {
         TagWriteRecorder {
             history: self,
-            id: new_id(),
+            id: self.new_id(),
             entry: TagWriteEntry {
                 created_at: crate::datetime::now_rfc3339(),
                 kind,
@@ -212,6 +215,15 @@ impl TagHistory {
         self.prune(Some(id));
     }
 
+    /// 新しい記録のID（名前の順に並べると、古い順になる）
+    ///
+    /// 同じミリ秒の間に続けて作っても順が決まるように、前のIDより必ず進める。
+    fn new_id(&self) -> String {
+        let mut last = lock(&self.last_id_millis);
+        *last = jiff::Timestamp::now().as_millisecond().max(*last + 1);
+        format!("{:013}-{}", *last, uuid::Uuid::new_v4().simple())
+    }
+
     fn path(&self, id: &str) -> PathBuf {
         self.dir.join(id).with_extension(EXTENSION)
     }
@@ -263,15 +275,6 @@ impl TagHistory {
             }
         }
     }
-}
-
-/// 記録のID（名前の順に並べると、古い順になる）
-fn new_id() -> String {
-    format!(
-        "{:013}-{}",
-        jiff::Timestamp::now().as_millisecond().max(0),
-        uuid::Uuid::new_v4().simple()
-    )
 }
 
 /// 実行中の書き込みの記録
@@ -356,6 +359,15 @@ mod tests {
         recorder.finish()
     }
 
+    /// 同じミリ秒の間に続けて作っても、IDの順が、作った順になる
+    #[test]
+    fn test_ids_sort_in_the_order_they_were_created() {
+        let dir = TempDir::new();
+        let history = TagHistory::new(dir.path().join("tag-history"));
+        let ids: Vec<String> = (0..1000).map(|_| history.new_id()).collect();
+        assert!(ids.is_sorted());
+    }
+
     #[test]
     fn test_records_are_saved_listed_and_loaded() {
         let dir = TempDir::new();
@@ -364,8 +376,6 @@ mod tests {
 
         let (a, b) = (edit_of(&dir, "a.wav"), edit_of(&dir, "b.wav"));
         let first = record(&history, TagWriteKind::Single, std::slice::from_ref(&a)).unwrap();
-        // 同じミリ秒の中では、並びが決まらない
-        std::thread::sleep(Duration::from_millis(5));
         let second = record(&history, TagWriteKind::Tools, &[b.clone(), a.clone()]).unwrap();
 
         let list = history.list();
@@ -411,10 +421,7 @@ mod tests {
         let history = TagHistory::new(dir.path().join("tag-history"));
         let edit = [edit_of(&dir, "a.wav")];
         let ids: Vec<String> = (0..MAX_ENTRIES)
-            .map(|_| {
-                std::thread::sleep(Duration::from_millis(5));
-                record(&history, TagWriteKind::Single, &edit).unwrap()
-            })
+            .map(|_| record(&history, TagWriteKind::Single, &edit).unwrap())
             .collect();
 
         let remaining = history.load(&ids[0]).unwrap();
@@ -440,10 +447,7 @@ mod tests {
         let history = TagHistory::new(dir.path().join("tag-history"));
         let edit = [edit_of(&dir, "a.wav")];
         let ids: Vec<String> = (0..MAX_ENTRIES + 2)
-            .map(|_| {
-                std::thread::sleep(Duration::from_millis(5));
-                record(&history, TagWriteKind::Single, &edit).unwrap()
-            })
+            .map(|_| record(&history, TagWriteKind::Single, &edit).unwrap())
             .collect();
 
         let mut kept: Vec<String> = history.list().into_iter().map(|entry| entry.id).collect();
