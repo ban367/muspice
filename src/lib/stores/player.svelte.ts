@@ -336,6 +336,31 @@ export function toggleRepeat(): void {
   player.repeatMode = modes[nextIndex];
 }
 
+/** キー操作・メニューで、音量を1段階変える大きさ */
+export const VOLUME_STEP = 0.1;
+
+/** ミュートを解除した時に戻す音量 */
+let volumeBeforeMute = 1;
+
+/**
+ * 音量を、今の値から変える（0〜1に収める）
+ */
+export function changeVolume(delta: number): void {
+  player.volume = Math.max(0, Math.min(1, player.volume + delta));
+}
+
+/**
+ * ミュートを切り替え
+ */
+export function toggleMute(): void {
+  if (player.volume > 0) {
+    volumeBeforeMute = player.volume;
+    player.volume = 0;
+  } else {
+    player.volume = volumeBeforeMute;
+  }
+}
+
 /** ファイルが見つかるトラックだけを返す（見つからない曲は再生できないため、キューに入れない） */
 function playableTracks(tracks: readonly Track[]): Track[] {
   return tracks.filter((track) => !track.isMissing);

@@ -2,11 +2,13 @@
   import { stopListening } from '#lib/utils/listen.js';
   import { idSetOf } from '#lib/utils/collections.js';
   import {
+    VOLUME_STEP,
+    changeVolume,
     player,
-    toggleShuffle,
     toggleAiShuffle,
+    toggleMute,
     toggleRepeat,
-    type RepeatMode
+    toggleShuffle
   } from '#lib/stores/player.svelte.js';
   import { formatDuration } from '#lib/utils/format.js';
   import {
@@ -19,8 +21,11 @@
   import { resolveAutoDjSource, watchAutoDj } from '#lib/stores/autoDj.svelte.js';
   import { watchAiShuffle } from '#lib/stores/aiShuffle.svelte.js';
   import PlaybackAidsMenu from './PlaybackAidsMenu.svelte';
+  import RepeatButton from './RepeatButton.svelte';
+  import ShuffleButton from './ShuffleButton.svelte';
+  import VolumeControl from './VolumeControl.svelte';
   import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
-  import { useFavoriteTracksQuery } from '#lib/queries/tracks.js';
+  import { useFavoriteTracksQuery, useSetFavoriteMutation } from '#lib/queries/tracks.js';
   import { events, type PlaybackControl } from '#lib/bindings.js';
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -30,6 +35,7 @@
   import AlbumArt from './AlbumArt.svelte';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { isGlobalShortcutBlocked } from '#lib/utils/globalShortcuts.js';
+  import { ratioAt } from '#lib/utils/sliderBar.js';
   import MarqueeText from './MarqueeText.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import FavoriteButton from './library/FavoriteButton.svelte';
@@ -37,9 +43,7 @@
   import { Icon } from '#lib/components/ui/index.js';
 
   let progressBar = $state<HTMLElement>();
-  let volumeBar = $state<HTMLElement>();
   let isDraggingProgress = $state(false);
-  let isDraggingVolume = $state(false);
 
   // 再生の制御（エンジンの操作・キュー遷移・リピート・イコライザの設定の送信）はコントローラーに委ねる
   let playback: PlaybackController | null = null;
@@ -95,14 +99,8 @@
   // お気に入りの一覧（変更のたびに取り直される）から調べる
   const favoritesQuery = useFavoriteTracksQuery();
   const favoriteIds = $derived(idSetOf(favoritesQuery.data ?? []));
-
-  /**
-   * バー上のマウス位置を0〜1の割合に変換
-   */
-  function ratioAt(bar: HTMLElement, clientX: number): number {
-    const rect = bar.getBoundingClientRect();
-    return Math.max(0, Math.min((clientX - rect.left) / rect.width, 1));
-  }
+  // メニューバーのアイコンのメニューからの、お気に入りの切り替え
+  const setFavoriteMutation = useSetFavoriteMutation();
 
   /**
    * 進行バーの位置へシーク
@@ -125,64 +123,6 @@
     if (!isDraggingProgress) return;
     isDraggingProgress = false;
     playback?.setScrubbing(false);
-  }
-
-  /**
-   * 音量バーの位置に音量を合わせる
-   */
-  function setVolumeAt(clientX: number) {
-    if (volumeBar) player.volume = ratioAt(volumeBar, clientX);
-  }
-
-  function startDraggingVolume() {
-    isDraggingVolume = true;
-  }
-
-  function onDragVolume(event: MouseEvent) {
-    if (isDraggingVolume) setVolumeAt(event.clientX);
-  }
-
-  function stopDraggingVolume() {
-    isDraggingVolume = false;
-  }
-
-  /** キー操作・メニューで、音量を1段階変える大きさ */
-  const VOLUME_STEP = 0.1;
-
-  /**
-   * 音量を、今の値から変える（0〜1に収める）
-   */
-  function changeVolume(delta: number) {
-    player.volume = Math.max(0, Math.min(1, player.volume + delta));
-  }
-
-  // ミュート解除時に戻す音量
-  let previousVolume = 1;
-
-  /**
-   * ミュートを切り替え
-   */
-  function toggleMute() {
-    if (player.volume > 0) {
-      previousVolume = player.volume;
-      player.volume = 0;
-    } else {
-      player.volume = previousVolume || 1;
-    }
-  }
-
-  /**
-   * リピートモードのアイコンを取得
-   */
-  function getRepeatIcon(mode: RepeatMode): string {
-    switch (mode) {
-      case 'off':
-        return 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z';
-      case 'all':
-        return 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z';
-      case 'one':
-        return 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM12 12v4h-1v-3h-1v-1h2z';
-    }
   }
 
   /**
@@ -223,6 +163,10 @@
         break;
       case 'toggleRepeat':
         toggleRepeat();
+        break;
+      case 'setFavorite':
+        // 届くまでに次の曲へ移ることがあるため、再生中の曲ではなく、操作した曲を変える
+        setFavoriteMutation.mutate({ trackIds: [control.trackId], favorite: control.favorite });
         break;
     }
   }
@@ -323,14 +267,8 @@
 </script>
 
 <svelte:window
-  onmousemove={(event) => {
-    onDragProgress(event);
-    onDragVolume(event);
-  }}
-  onmouseup={() => {
-    stopDraggingProgress();
-    stopDraggingVolume();
-  }}
+  onmousemove={onDragProgress}
+  onmouseup={stopDraggingProgress}
   onkeydown={handleGlobalKeydown}
 />
 
@@ -391,25 +329,7 @@
             <Icon name="sparkles" size={18} />
           </button>
 
-          <button
-            class={['control-button', { active: player.isShuffleEnabled }]}
-            onclick={toggleShuffle}
-            title={m.player.shuffleTitle}
-            aria-label={m.player.shuffle}
-            aria-pressed={player.isShuffleEnabled}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path
-                d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"
-              />
-            </svg>
-          </button>
+          <ShuffleButton />
 
           <button
             class="control-button"
@@ -455,25 +375,7 @@
             <Icon name="next" size={20} />
           </button>
 
-          <button
-            class={['control-button', { active: player.repeatMode !== 'off' }]}
-            onclick={toggleRepeat}
-            title={m.player.repeatTitle(m.player.repeatModes[player.repeatMode])}
-            aria-label={m.player.repeat(m.player.repeatModes[player.repeatMode])}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path d={getRepeatIcon(player.repeatMode)} />
-            </svg>
-            {#if player.repeatMode === 'one'}
-              <span class="absolute bottom-0.5 right-0.5 text-[0.5rem] font-bold">1</span>
-            {/if}
-          </button>
+          <RepeatButton />
         </div>
       </div>
 
@@ -537,76 +439,7 @@
           />
         </svg>
       </button>
-      <div class="flex items-center gap-2">
-        <button
-          class="control-button small"
-          onclick={toggleMute}
-          title={player.volume === 0 ? m.player.unmuteTitle : m.player.muteTitle}
-          aria-label={player.volume === 0 ? m.player.unmute : m.player.mute}
-        >
-          {#if player.volume === 0}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path
-                d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"
-              />
-            </svg>
-          {:else if player.volume < 0.5}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path
-                d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"
-              />
-            </svg>
-          {:else}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path
-                d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
-              />
-            </svg>
-          {/if}
-        </button>
-        <div
-          bind:this={volumeBar}
-          class="volume-bar"
-          role="slider"
-          aria-label={m.player.volume}
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow={player.volume * 100}
-          tabindex="0"
-          onclick={(e) => setVolumeAt(e.clientX)}
-          onkeydown={(e) => {
-            // Cmd/Ctrl+矢印は、ウィンドウ全体のショートカット（前へ・次へ・音量）に任せる
-            if (e.metaKey || e.ctrlKey) return;
-            if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-              changeVolume(-VOLUME_STEP);
-            } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-              changeVolume(VOLUME_STEP);
-            }
-          }}
-          onmousedown={startDraggingVolume}
-        >
-          <div class="progress-fill-base" style="width: {player.volume * 100}%"></div>
-          <div class="progress-handle" style="left: {player.volume * 100}%"></div>
-        </div>
-      </div>
+      <VolumeControl />
     </div>
   {:else}
     <div class="col-span-3 flex items-center justify-center gap-3 text-text-dimmed py-4">
@@ -673,37 +506,6 @@
     @apply flex items-center gap-3;
   }
 
-  /* コントロールボタン */
-  .control-button {
-    @apply bg-transparent border-none text-text-secondary cursor-pointer
-           p-2 rounded-full transition-all duration-200
-           flex items-center justify-center relative;
-  }
-
-  .control-button:hover {
-    @apply text-text-primary bg-surface-active;
-  }
-
-  .control-button:active {
-    @apply scale-95;
-  }
-
-  .control-button:disabled {
-    @apply opacity-30 cursor-not-allowed;
-  }
-
-  .control-button:disabled:hover {
-    @apply bg-transparent text-text-secondary;
-  }
-
-  .control-button.active {
-    @apply text-secondary;
-  }
-
-  .control-button.small {
-    @apply p-1.5;
-  }
-
   /* 再生/一時停止ボタン（背景と反対の色: ダークでは白地に黒、ライトでは黒地に白） */
   .play-pause-button {
     @apply bg-text-primary text-base-100 p-2.5 rounded-full cursor-pointer
@@ -712,18 +514,5 @@
 
   .play-pause-button:hover {
     @apply scale-105;
-  }
-
-  /* 音量バー */
-  .volume-bar {
-    @apply w-20 h-1 bg-progress-bg rounded-full relative cursor-pointer;
-  }
-
-  .volume-bar:hover .progress-fill-base {
-    @apply bg-secondary;
-  }
-
-  .volume-bar:hover .progress-handle {
-    @apply opacity-100;
   }
 </style>

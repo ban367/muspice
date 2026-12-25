@@ -114,6 +114,7 @@ src-tauri/src/
 ├── device_sync.rs         # デバイス上の配置と差分の計算（ファイルシステムに触れない）
 ├── device_transfer.rs     # 同期の実行（削除・リネーム・コピー・プレイリストの書き出し）
 ├── diagnostics.rs         # panicと、画面で起きたエラーを、ログファイルに残す（panicフック・量の制限。ADR-089）
+├── dock_menu.rs           # Dockのアイコンのメニュー（再生中の曲と再生の操作。macOSだけでコンパイルする。ADR-182）
 ├── dropped_files.rs       # ウィンドウへドロップされたファイルのパスの受け取り（OSのドラッグ用のペーストボードから読む。macOS。ADR-050）
 ├── error.rs
 ├── events.rs
@@ -178,7 +179,7 @@ src-tauri/src/
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
 ├── transcode.rs           # 形式の変換（デコードした音声の一時ファイル・afconvertでのエンコード・出力先の計画。ADR-054）
 ├── trash.rs               # ファイルをOSのゴミ箱へ移す（形式の変換の置き換えと、曲のファイルごとの削除で使う。macOS）
-├── tray.rs                # メニューバー（トレイ）への常駐（アイコン・メニュー・再生中の曲の表示。ADR-046）
+├── tray.rs                # メニューバー（トレイ）への常駐（アイコン・メニュー・再生中の曲の表示・お気に入り。ADR-046・ADR-182）
 ├── validation.rs
 ├── vorbis_tag.rs          # Vorbisコメント（FLAC・Ogg Vorbis・Opus・Ogg FLAC）の保存（アプリが扱わない項目の保持。ADR-048）
 └── state.rs
@@ -313,11 +314,14 @@ src-tauri/src/
 - 再生中かどうか（`isPlaying`）は、エンジンのコマンドの結果（再生を始めた・一時停止した）と通知（失敗・出力デバイスが外れた）から更新する。再生位置（`currentTime`）は、エンジンの`position`の通知で更新する
 - エンジンへ渡す番号（トークン）は、再生する曲・続けて再生する曲ごとに増やす。通知（`PlaybackEvent`）は番号で見分け、前の曲についての通知は捨てる
 - ミニプレーヤー（ADR-046）は、別のウィンドウを作らず、メインウィンドウを小さくして`MiniPlayer`をウィンドウいっぱいに重ねる（`#lib/stores/miniPlayer.svelte`の`miniPlayer.toggle()`。`set_mini_player`でウィンドウを切り替えてから、表示を切り替える）。通常の画面と`Player`（再生コントローラーを持つ）は、下で動き続ける。プレーヤーの外から再生を操作する時は、`#lib/stores/playback.svelte`の`togglePlayback`・`skipToNextTrack`・`skipToPreviousTrack`・`seekPlayback`を使う
-- メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る
+  - お気に入り・評価・シャッフル・リピート・音量は、ポインタを置いた時と、キーボードで中へ移った時に出す（ADR-182）。隠している間も`opacity`で消すだけにし、キーボードと読み上げでたどれるようにする。通常の画面は、ミニプレーヤーの間は`inert`にする
+  - プレーヤーと同じ部品を使う: `ShuffleButton`・`RepeatButton`・`VolumeControl`（ボタンの見た目は`app.css`の`control-button`）、Now Playingの画面と共有する`CurrentTrackMarks`（再生中の曲のお気に入りと評価）。音量を変える処理は、`#lib/stores/player.svelte`の`changeVolume`・`toggleMute`に置く
+- メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る。再生中の曲のお気に入りの状態は、曲を伝え直さなくても変わるため、DBのお気に入りを変えた処理が`tray::refresh_favorite`を呼ぶ
+  - Dockのアイコンのメニュー（`dock_menu.rs`。ADR-182）は、OSが開くたびに作る（曲・言語が変わった時に、書き換えなくてよい）。アプリのデリゲートはtaoのもののまま、そのクラスに`applicationDockMenu:`を足す
   - グローバルホットキーの割り当ては、Control・Option・Commandのうち1つだけを使う組み合わせでも断らず、設定の画面で知らせる（`#lib/utils/globalShortcut`の`isRiskyShortcut`。ほかのアプリの操作を奪うため。ADR-164）。起動時に登録できなかった操作は、メインウィンドウが警告のトーストで知らせる（`#lib/stores/startupNotices`の`warnUnregisteredGlobalShortcuts`）
 - ボタンを無効にする時は、理由を画面に出す（ホバーの`title`だけにしない）。理由を書いた要素を、ボタンに`aria-describedby`で結び付ける（例: デバイスのページの「同期」。ADR-164）
   - メニューバーのアイコン（`NSStatusItem`）の作成・削除は、メインスレッドで行う（`tray::apply`が`run_on_main_thread`で渡す。コマンドのスレッドから直接行うと、macOSで異常終了する）
-  - メニューの文言の書き換え（再生中の曲・再生 / 一時停止）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
+  - メニューの項目の書き換え（再生中の曲・再生 / 一時停止・お気に入り）も、メインスレッドで行う（`tray::set_now_playing`が`run_on_main_thread`で渡し、終わるのを待たない）。トレイの状態（`TrayState`）はメインスレッドでだけ触る。Tauriのメニューの操作は、ほかのスレッドから呼ぶとメインスレッドの処理を待つため、ほかのスレッドがトレイの状態のロックを持ったまま呼ぶと、同じロックを取るメインスレッドと互いに待って止まる
   - ウィンドウを隠している間もキューの処理（フロントエンド）が動くよう、`tauri.conf.json`でメインウィンドウの`backgroundThrottling`を無効にしている
 - Now Playingの画面（`NowPlayingView`。ADR-045）は、`ui.isNowPlayingOpen`で開閉し、`(app)/+layout.svelte`がページの領域（`.main-area`）に重ねて表示する（ルートにはしない。開いていたページは、閉じると元の位置のまま戻る）。プレーヤーのアルバムアートで開閉し、Escキー・別の画面への移動・曲名のクリック（一覧で表示）で閉じる
   - 歌詞は`useTrackLyricsQuery(trackId)`で読み、`#lib/utils/lyrics`の`parseLyrics`で解釈する（時刻付きなら、行ごとの時刻。`findCurrentLine`で再生位置の行を求める）。タグを書き換えた時は、歌詞のキャッシュも無効にする（`invalidateTagQueries`）
@@ -351,7 +355,7 @@ src-tauri/src/
 - 言語は設定の`language`。どのウィンドウも、レイアウトの`SettingsSync`が`applyLanguage`で反映し、設定を読み込むまでの間は`restoreLanguage`で前回の言語を使う
 - エラー: `toErrorMessage`はcodeごとの汎用メッセージ（`m.errors.byCode`）を使う。日本語では、`NOT_FOUND`・`VALIDATION`・`BUSY`・`UNAVAILABLE`はバックエンドの日本語のメッセージをそのまま表示し、英語では汎用メッセージにする（バックエンドのメッセージは日本語のため）。ただし、利用者が画面で直せる理由は、英語でも理由の文を出す（`m.errors.byReason`。Rustの`error::reason`に置いた文で、bindingsの`TRANSLATABLE_ERRORS`（キー → 日本語の文）から、メッセージの書き出しで見分ける。ADR-151）
 - 言葉をそろえる（日本語）: 途中でやめる操作は「中止」（「中断」「止める」と書かない。取り込み・再スキャン・整理・同期・変換・音量の解析・曲の解析）。楽曲は「曲」（「トラック」は、タグの項目の「トラック番号」「トラックの総数」と、音量の正規化の方式の名前にだけ使う）。プレイリストに入れた・外した通知には、プレイリストの名前を入れる
-- Rust側にも、画面に出る文言がある: メニューバー・設定ウィンドウのタイトル（`menu.rs`）、トレイのメニュー（`tray.rs`）、編集画面のタイトル（`track_editor.rs`）、ファイル・フォルダを選ぶダイアログ、起動できない時のダイアログ（`startup.rs`）、書き出すCSVの見出し（`library_export.rs`）など。どれも、使う所で`Language`から日本語・英語を選ぶ。言語を変えて保存すると、表示したままになるメニューバー・設定ウィンドウのタイトル・トレイのメニューを、`save_settings`が作り直す
+- Rust側にも、画面に出る文言がある: メニューバー・設定ウィンドウのタイトル（`menu.rs`）、トレイのメニュー（`tray.rs`。Dockのメニューと共有する）、編集画面のタイトル（`track_editor.rs`）、ファイル・フォルダを選ぶダイアログ、起動できない時のダイアログ（`startup.rs`）、書き出すCSVの見出し（`library_export.rs`）など。どれも、使う所で`Language`から日本語・英語を選ぶ。言語を変えて保存すると、表示したままになるメニューバー・設定ウィンドウのタイトル・トレイのメニューを、`save_settings`が作り直す
 
 ### 一覧の選択とキーボード操作
 
