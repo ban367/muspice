@@ -56,7 +56,7 @@ fn write_synced(temp_path: &Path, content: &[u8]) -> io::Result<()> {
 }
 
 /// フォルダをディスクへ書き出す（置き換えた名前を残す。Windowsなど、フォルダを開けない環境では何もしない）
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     if let Ok(dir) = File::open(dir) {
         dir.sync_all().ok();
     }
