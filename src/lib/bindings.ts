@@ -2491,8 +2491,10 @@ position: number | null } |
 { type: "toggleShuffle" } | 
 /**  リピートを切り替える（オフ → 全曲 → 1曲） */
 { type: "toggleRepeat" } | 
-/**  再生中の曲をお気に入りにする・お気に入りから外す */
-{ type: "setFavorite"; favorite: boolean };
+/**  曲をお気に入りにする・お気に入りから外す */
+{ type: "setFavorite"; 
+/**  操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える） */
+trackId: string; favorite: boolean };
 
 /**  保存する再生状態のうち、キュー以外の値 */
 export type PlaybackCursor = PlaybackCursor_Serialize;

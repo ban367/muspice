@@ -165,12 +165,8 @@
         toggleRepeat();
         break;
       case 'setFavorite':
-        if (player.currentTrack) {
-          setFavoriteMutation.mutate({
-            trackIds: [player.currentTrack.id],
-            favorite: control.favorite
-          });
-        }
+        // 届くまでに次の曲へ移ることがあるため、再生中の曲ではなく、操作した曲を変える
+        setFavoriteMutation.mutate({ trackIds: [control.trackId], favorite: control.favorite });
         break;
     }
   }

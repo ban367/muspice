@@ -181,6 +181,16 @@ impl<R: Runtime> TrayState<R> {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// 再生中の曲のお気に入りを、今の反対にする操作（再生中の曲がなければNone）
+    fn toggled_favorite(&self) -> Option<PlaybackControl> {
+        self.lock_now_playing()
+            .as_ref()
+            .map(|track| PlaybackControl::SetFavorite {
+                track_id: track.track_id.clone(),
+                favorite: !track.favorite,
+            })
+    }
+
     /// 再生中の曲のお気に入りの状態を変える（変わったかを返す。その間に別の曲へ移っていたら、変えない）
     fn set_favorite(&self, track_id: &str, favorite: bool) -> bool {
         let mut now_playing = self.lock_now_playing();
@@ -435,9 +445,11 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
             // 項目のチェックは、押した時点で切り替わる。保存できるまでは、今の状態の表示へ戻しておく
             // （保存できたら、`set_favorite`が`refresh_favorite`で反映する）
             refresh_menu(app);
-            let state = app.state::<TrayState<R>>();
-            let favorite = !is_favorite(state.lock_now_playing().as_ref());
-            PlaybackControl::SetFavorite { favorite }
+            match app.state::<TrayState<R>>().toggled_favorite() {
+                Some(control) => control,
+                // 押すまでの間に、再生中の曲がなくなった
+                None => return true,
+            }
         }
         ITEM_SHOW => {
             show_main_window(app);
@@ -549,6 +561,24 @@ mod tests {
         assert!(!state.set_favorite("t1", true));
         assert!(state.set_favorite("t1", false));
         assert!(!is_favorite(state.lock_now_playing().as_ref()));
+    }
+
+    /// お気に入りの項目は、押した時に再生中だった曲を指定して、今の反対の状態を送る
+    #[test]
+    fn test_toggled_favorite_names_the_track() {
+        let state = TrayState::<tauri::Wry>::default();
+        assert_eq!(state.toggled_favorite(), None);
+
+        *state.lock_now_playing() = Some(track("曲", None, true));
+        let control = |favorite| {
+            Some(PlaybackControl::SetFavorite {
+                track_id: "t1".to_string(),
+                favorite,
+            })
+        };
+        assert_eq!(state.toggled_favorite(), control(true));
+        state.set_favorite("t1", true);
+        assert_eq!(state.toggled_favorite(), control(false));
     }
 
     /// ロックを持ったままパニックしたスレッドがあっても、再生中の曲を読み書きでき、アイコンも扱える

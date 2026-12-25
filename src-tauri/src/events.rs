@@ -238,7 +238,7 @@ pub enum PlaybackEvent {
 /// 行う。ウィンドウの中のキー操作と同じ動きになる。
 // `Play`・`Pause`・`Seek`はOSからの操作だけが使い、対応していないOS（macOS以外）では作られない
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Type, Event)]
+#[derive(Debug, Clone, PartialEq, Serialize, Type, Event)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -269,8 +269,10 @@ pub enum PlaybackControl {
     ToggleShuffle,
     /// リピートを切り替える（オフ → 全曲 → 1曲）
     ToggleRepeat,
-    /// 再生中の曲をお気に入りにする・お気に入りから外す
+    /// 曲をお気に入りにする・お気に入りから外す
     SetFavorite {
+        /// 操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える）
+        track_id: String,
         favorite: bool,
     },
 }
@@ -319,8 +321,12 @@ mod tests {
             serde_json::json!({ "type": "seek", "position": 42.5 })
         );
         assert_eq!(
-            serde_json::to_value(PlaybackControl::SetFavorite { favorite: true }).unwrap(),
-            serde_json::json!({ "type": "setFavorite", "favorite": true })
+            serde_json::to_value(PlaybackControl::SetFavorite {
+                track_id: "t1".to_string(),
+                favorite: true,
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "setFavorite", "trackId": "t1", "favorite": true })
         );
     }
 }

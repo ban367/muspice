@@ -68,11 +68,11 @@ impl DockMenuTarget {
 
 /// 項目のタグから、送る操作を求める
 fn control_for_tag(tag: isize) -> Option<PlaybackControl> {
-    CONTROLS.get(usize::try_from(tag).ok()?).copied()
+    CONTROLS.get(usize::try_from(tag).ok()?).cloned()
 }
 
 /// 操作の項目の文言
-fn control_title(control: PlaybackControl, texts: &PlaybackItemTexts) -> &'static str {
+fn control_title(control: &PlaybackControl, texts: &PlaybackItemTexts) -> &'static str {
     match control {
         PlaybackControl::Next => texts.next,
         PlaybackControl::Previous => texts.previous,
@@ -147,7 +147,7 @@ fn build_menu(target: &DockMenuTarget) -> Retained<NSMenu> {
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     for (tag, control) in (0..).zip(CONTROLS) {
         let item = menu_item(
-            control_title(control, &texts),
+            control_title(&control, &texts),
             Some(sel!(performDockMenuItem:)),
             mtm,
         );
@@ -188,7 +188,7 @@ mod tests {
         };
         let items: Vec<_> = (0..)
             .map_while(control_for_tag)
-            .map(|control| (control_title(control, &texts), control))
+            .map(|control| (control_title(&control, &texts), control))
             .collect();
 
         assert_eq!(
