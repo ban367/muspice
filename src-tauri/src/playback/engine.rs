@@ -69,6 +69,15 @@ const OUTPUT_STOP_DELAY: Duration = Duration::from_millis(200);
 /// 何も再生しなくなってから、出力を閉じるまでの時間（すぐ次の曲を再生する場合に、開き直さない）
 const OUTPUT_CLOSE_DELAY: Duration = Duration::from_secs(3);
 
+/// 出力先が変わってから、使っていたデバイスが外れていないことを確かめる時間
+///
+/// 既定のデバイスが切り替わった通知は、デバイスの一覧から外れるより先に届くことがある。
+/// この間は音を出さず、外れなければ、新しい出力先で続ける。
+const DEVICE_CHECK_TIME: Duration = Duration::from_millis(300);
+
+/// 使っていたデバイスが外れていないかを確かめる間隔
+const DEVICE_CHECK_INTERVAL: Duration = Duration::from_millis(50);
+
 /// これより短い時間しか残っていなければ、クロスフェードせずに切れ目なく続ける（秒）
 const MIN_CROSSFADE_SECONDS: f64 = 0.05;
 
@@ -465,6 +474,16 @@ impl Output {
     }
 }
 
+/// 出力先が変わった後の、使っていたデバイスが外れていないかの確認（`DEVICE_CHECK_TIME`の間）
+struct DeviceCheck {
+    /// 使っていたデバイスのID
+    device_id: String,
+    /// 次に確かめる時刻
+    next_at: Instant,
+    /// 外れていなければ、出力を開き直して続ける時刻
+    resume_at: Instant,
+}
+
 /// エンジンのスレッドの状態
 struct Engine {
     backend: Box<dyn OutputBackend>,
@@ -477,6 +496,12 @@ struct Engine {
     speed: f32,
     paused: bool,
     output: Option<Output>,
+    /// 再生中・一時停止中の曲を残したまま、出力を閉じているなら、その曲の再生位置（秒）
+    ///
+    /// 使っていたデバイスが外れた時（再開で、その時に使えるデバイスを開く）と、`device_check`の間。
+    held_position: Option<f64>,
+    /// 出力先が変わり、使っていたデバイスが外れていないかを確かめている途中なら、その状態
+    device_check: Option<DeviceCheck>,
     /// 出力を開くたびに増やす番号（閉じた出力からの遅れた通知を無視する）
     output_generation: u64,
     /// デコードしている曲（鳴っている曲か、その続きの曲）
@@ -551,6 +576,8 @@ impl Engine {
             speed: 1.0,
             paused: false,
             output: None,
+            held_position: None,
+            device_check: None,
             output_generation: 0,
             current: None,
             decode_finished: false,
@@ -682,6 +709,8 @@ impl Engine {
                 if !self.segments.is_empty() && !self.paused {
                     self.set_paused(true);
                     self.idle_since = Some(Instant::now());
+                    // 確かめている途中なら、出力は再開で開く
+                    self.device_check = None;
                     self.report_position(true);
                 }
             }
@@ -689,14 +718,21 @@ impl Engine {
                 if !self.segments.is_empty() && self.paused {
                     self.set_paused(false);
                     self.idle_since = None;
-                    // 出力を動かす前に、鳴らす音声を書いておく（一時停止中に出力を開き直した場合は、
-                    // リングバッファが空のため）
-                    self.pump();
-                    self.start_output();
+                    if self.held_position.is_some() {
+                        // デバイスが外れて、出力を閉じていた: 今使えるデバイスで開いて続ける
+                        self.reopen_output();
+                    } else {
+                        // 出力を動かす前に、鳴らす音声を書いておく（一時停止中に出力を開き直した
+                        // 場合は、リングバッファが空のため）
+                        self.pump();
+                        self.start_output();
+                    }
                 }
             }
             Command::Seek(seconds) => {
-                if !self.segments.is_empty() {
+                if self.held_position.is_some() {
+                    self.move_held_position(seconds);
+                } else if !self.segments.is_empty() {
                     match self.reposition(seconds) {
                         Ok(()) => self.report_position(true),
                         Err(e) => self.fail(e),
@@ -719,7 +755,11 @@ impl Engine {
             Command::SetOutputDevice(device_id) => {
                 if self.device_id != device_id {
                     self.device_id = device_id;
-                    self.reopen_output();
+                    self.device_check = None;
+                    // デバイスが外れて一時停止しているなら、再開した時に開く
+                    if !(self.paused && self.held_position.is_some()) {
+                        self.reopen_output();
+                    }
                 }
             }
             Command::SetNormalization(normalization) => {
@@ -740,9 +780,7 @@ impl Engine {
             }
             Command::Output { generation, event } => {
                 if generation == self.output_generation {
-                    match event {
-                        OutputEvent::DeviceChanged => self.reopen_output(),
-                    }
+                    self.handle_output_event(event);
                 }
             }
             Command::Shutdown => return false,
@@ -750,8 +788,10 @@ impl Engine {
         true
     }
 
-    /// 定期的な処理: リングバッファの補充、鳴っている曲の確認、再生位置の通知、使っていない出力の停止
+    /// 定期的な処理: 外れたデバイスの確認、リングバッファの補充、鳴っている曲の確認、
+    /// 再生位置の通知、使っていない出力の停止
     fn tick(&mut self) {
+        self.continue_device_check();
         self.pump();
         self.log_underruns();
         self.update_audible();
@@ -909,11 +949,12 @@ impl Engine {
         };
         let gain = self.gain_of(&opening.request.replay_gain);
         let deck = Deck::new(opening.request, decoder, gain);
-        if self.decode_finished && self.deferred_failure.is_none() {
+        if self.decode_finished && self.deferred_failure.is_none() && self.output.is_some() {
             // 再生中の曲のデコードは終わっている（鳴り終わるのを待っている）ため、すぐに続ける
             self.start_next(deck);
         } else {
-            // デコードの途中か、失敗した曲が鳴り終わるのを待っている（失敗を知らせた時に、手放す）
+            // デコードの途中か、失敗した曲が鳴り終わるのを待っている（失敗を知らせた時に、手放す）。
+            // デバイスが外れて出力を閉じている間も、再開するまで持っておく
             self.next = Some(deck);
         }
         opening.reply.send(Ok(()));
@@ -935,6 +976,8 @@ impl Engine {
         self.segments.clear();
         self.end_frame = None;
         self.deferred_failure = None;
+        self.held_position = None;
+        self.device_check = None;
         self.set_paused(false);
         self.idle_since = Some(Instant::now());
     }
@@ -1458,8 +1501,8 @@ impl Engine {
 
     // ---------- 鳴っている位置 ----------
 
-    /// 取り出されたフレーム数から、鳴っている曲の切り替わりと、再生の終わりを確かめる
-    fn update_audible(&mut self) {
+    /// 取り出されたフレーム数から、鳴っている曲の切り替わりを確かめて知らせる
+    fn advance_audible(&mut self) {
         let Some(output) = &self.output else {
             return;
         };
@@ -1478,6 +1521,15 @@ impl Engine {
         if advanced {
             self.report_position(true);
         }
+    }
+
+    /// 取り出されたフレーム数から、鳴っている曲の切り替わりと、再生の終わりを確かめる
+    fn update_audible(&mut self) {
+        self.advance_audible();
+        let Some(output) = &self.output else {
+            return;
+        };
+        let frames_read = output.shared.frames_read();
 
         if let Some(end_frame) = self.end_frame
             && frames_read >= end_frame
@@ -1500,6 +1552,9 @@ impl Engine {
     /// 鳴っている曲の番号と、再生位置（秒）
     fn position(&self) -> Option<(u32, f64)> {
         let front = self.segments.front()?;
+        if let Some(position) = self.held_position {
+            return Some((front.token, position));
+        }
         let output = self.output.as_ref()?;
         let played = output
             .shared
@@ -1529,8 +1584,10 @@ impl Engine {
         self.output_generation += 1;
         let generation = self.output_generation;
         let commands = self.commands.clone();
-        let (volume, speed, paused) = (self.volume, self.speed, self.paused);
         let effects = self.effects.clone();
+        let shared = RenderShared::new(self.volume, self.paused);
+        shared.set_speed(self.speed);
+        let event_shared = shared.clone();
 
         let mut link = None;
         let handle = self.backend.open(
@@ -1538,16 +1595,17 @@ impl Engine {
             &mut |sample_rate| {
                 let frames = ((f64::from(sample_rate) * BUFFER_SECONDS) as usize).max(1024);
                 let (producer, consumer) = rtrb::RingBuffer::new(frames * OUTPUT_CHANNELS);
-                let shared = RenderShared::new(volume, paused);
-                shared.set_speed(speed);
-                link = Some((producer, shared.clone(), sample_rate));
-                Renderer::new(consumer, shared, sample_rate).with_effects(effects.clone())
+                link = Some((producer, sample_rate));
+                Renderer::new(consumer, shared.clone(), sample_rate).with_effects(effects.clone())
             },
             Box::new(move |event| {
+                // OSの既定のデバイスで開いた出力は、外れると、OSが次の既定のデバイスへつなぎ替える。
+                // エンジンが出力を閉じるまでの間に、そこから音が出続けないよう、先に音を止める
+                event_shared.set_paused(true);
                 let _ = commands.send(Command::Output { generation, event });
             }),
         )?;
-        let (producer, shared, sample_rate) = link.ok_or_else(output_closed)?;
+        let (producer, sample_rate) = link.ok_or_else(output_closed)?;
         self.output = Some(Output {
             handle,
             producer,
@@ -1579,9 +1637,101 @@ impl Engine {
         Ok(())
     }
 
+    /// 出力から、出力先の変更・デバイスが外れたことの通知が届いた
+    ///
+    /// 使っていたデバイスが外れたら、一時停止する（ほかのデバイスから、いきなり音を出さない）。
+    /// 利用者が出力先を切り替えただけなら（使っていたデバイスは残っている）、続ける。
+    fn handle_output_event(&mut self, event: OutputEvent) {
+        if self.segments.is_empty() {
+            // 再生していなければ、次に再生するときに開く
+            self.output = None;
+            return;
+        }
+        // 確かめている途中に届いた通知では、出力はもう閉じている
+        let device_id = match (&self.device_check, &self.output) {
+            (Some(check), _) => Some(check.device_id.clone()),
+            (None, Some(output)) => output.handle.device_id().map(str::to_string),
+            // 外れて一時停止した後に、同じ出力から遅れて届いた
+            (None, None) => return,
+        };
+        let is_lost = event == OutputEvent::DeviceLost
+            || device_id
+                .as_deref()
+                .is_some_and(|id| !self.backend.is_available(id));
+        if is_lost {
+            self.pause_for_lost_device();
+        } else if self.device_check.is_some() {
+            // 続けて変わった: 今の確認を続ける
+        } else if let Some(device_id) = device_id.filter(|_| !self.paused) {
+            let now = Instant::now();
+            self.hold_output();
+            self.device_check = Some(DeviceCheck {
+                device_id,
+                next_at: now + DEVICE_CHECK_INTERVAL,
+                resume_at: now + DEVICE_CHECK_TIME,
+            });
+        } else {
+            self.reopen_output();
+        }
+    }
+
+    /// 出力先が変わった後の確認を進める: 使っていたデバイスが外れたら一時停止し、
+    /// 確かめる時間が過ぎたら、出力を開き直して続ける
+    fn continue_device_check(&mut self) {
+        let now = Instant::now();
+        let Some(check) = self
+            .device_check
+            .as_mut()
+            .filter(|check| now >= check.next_at)
+        else {
+            return;
+        };
+        check.next_at = now + DEVICE_CHECK_INTERVAL;
+        if !self.backend.is_available(&check.device_id) {
+            self.pause_for_lost_device();
+        } else if now >= check.resume_at {
+            self.reopen_output();
+        }
+    }
+
+    /// 使っていたデバイスが外れた: 出力を閉じて一時停止し、再生中だったなら知らせる
+    ///
+    /// 出力は、再開した時に開く。デバイスが戻っても、自動では再開しない。
+    fn pause_for_lost_device(&mut self) {
+        self.hold_output();
+        self.device_check = None;
+        if self.paused {
+            return;
+        }
+        log::info!("Paused because the output device was lost");
+        self.set_paused(true);
+        self.idle_since = Some(Instant::now());
+        self.report_position(true);
+        if let Some(token) = self.segments.front().map(|segment| segment.token) {
+            (self.emit)(PlaybackEvent::DeviceLost { token });
+        }
+    }
+
+    /// 再生中の曲を残したまま出力を閉じ、鳴っていた位置を覚えておく
+    fn hold_output(&mut self) {
+        // 次の曲へ切り替わった直後なら、先に知らせておく（位置を、前の曲の終わりとして覚えない）
+        self.advance_audible();
+        self.held_position = Some(self.position().map_or(0.0, |(_, position)| position));
+        self.output = None;
+    }
+
+    /// 出力を閉じている間のシーク: 再開する位置だけを動かす
+    fn move_held_position(&mut self, seconds: f64) {
+        let duration = self.segments.front().and_then(|front| front.duration);
+        self.held_position = Some(seconds.clamp(0.0, duration.unwrap_or(f64::MAX).max(0.0)));
+        self.report_position(true);
+    }
+
     /// 出力を開き直し、鳴っていた曲を同じ位置から続ける（出力先・デバイスの設定が変わった場合）
     fn reopen_output(&mut self) {
         let position = self.position().map_or(0.0, |(_, position)| position);
+        let check = self.device_check.take();
+        self.held_position = None;
         self.output = None;
         if self.segments.is_empty() {
             // 再生していなければ、次に再生するときに開く
@@ -1592,11 +1742,15 @@ impl Engine {
             .and_then(|()| self.reposition(position))
             .and_then(|()| {
                 if self.paused {
-                    Ok(())
-                } else {
-                    self.pump();
-                    self.try_start_output()
+                    return Ok(());
                 }
+                // 開いている間（0.2秒ほど）に外れていたら、鳴らさずに一時停止する
+                if check.is_some_and(|check| !self.backend.is_available(&check.device_id)) {
+                    self.pause_for_lost_device();
+                    return Ok(());
+                }
+                self.pump();
+                self.try_start_output()
             });
         if let Err(e) = reopened {
             self.fail(e);

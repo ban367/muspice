@@ -385,7 +385,8 @@ export const en: Messages = {
     mute: 'Mute',
     unmuteTitle: 'Unmute (M)',
     unmute: 'Unmute',
-    volume: 'Volume'
+    volume: 'Volume',
+    outputDeviceLost: 'Paused because the output device was disconnected'
   },
 
   sidebar: {

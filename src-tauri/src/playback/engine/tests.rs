@@ -9,6 +9,13 @@ use std::sync::Mutex;
 /// テスト用の出力のサンプルレート
 const RATE: u32 = 8_000;
 
+/// OSの既定のデバイスとしてつないであるイヤホンと、外れた時に既定になる内蔵スピーカー
+const HEADPHONES: &str = "headphones";
+const SPEAKER: &str = "speaker";
+
+/// 設定で選ぶデバイス
+const USB_DAC: &str = "usb-dac";
+
 /// 音声デバイスの代わりに、テストから音声を取り出せる出力
 #[derive(Default)]
 struct FakeOutput {
@@ -18,6 +25,12 @@ struct FakeOutput {
     /// 出力を開いた回数と、最後に開いたときのデバイス
     opened: usize,
     device_id: Option<String>,
+    /// つながっているデバイス（先頭が、OSの既定のデバイス）
+    devices: Vec<String>,
+    /// 最後に開いたデバイス（`device_id`のデバイスがつながっていなければ、既定のデバイス）
+    opened_device: Option<String>,
+    /// 次に出力を開いている間に、このデバイスが外れる
+    unplug_while_opening: Option<String>,
     sample_rate: u32,
     /// 次に出力を動かすときに失敗させる
     fail_next_start: bool,
@@ -48,15 +61,53 @@ impl OutputBackend for FakeBackend {
         output.running = false;
         output.opened += 1;
         output.device_id = device_id.map(str::to_string);
-        Ok(Box::new(FakeHandle(self.0.clone())))
+        let opened_device = output
+            .devices
+            .iter()
+            .find(|device| Some(device.as_str()) == device_id)
+            .or(output.devices.first())
+            .cloned();
+        output.opened_device = opened_device.clone();
+        if let Some(device) = output.unplug_while_opening.take() {
+            output.unplug(&device);
+        }
+        Ok(Box::new(FakeHandle {
+            output: self.0.clone(),
+            device_id: opened_device,
+        }))
+    }
+
+    fn is_available(&self, device_id: &str) -> bool {
+        let output = self.0.lock().unwrap();
+        output.devices.iter().any(|device| device == device_id)
     }
 }
 
-struct FakeHandle(Arc<Mutex<FakeOutput>>);
+impl FakeOutput {
+    /// デバイスを外す（一覧からなくなる。通知は、`Harness::fire_output_event`で起こす）
+    fn unplug(&mut self, device_id: &str) {
+        self.devices.retain(|device| device != device_id);
+    }
+
+    /// デバイスをつなぎ、OSの既定のデバイスにする
+    fn plug_as_default(&mut self, device_id: &str) {
+        self.unplug(device_id);
+        self.devices.insert(0, device_id.to_string());
+    }
+}
+
+struct FakeHandle {
+    output: Arc<Mutex<FakeOutput>>,
+    device_id: Option<String>,
+}
 
 impl OutputHandle for FakeHandle {
+    fn device_id(&self) -> Option<&str> {
+        self.device_id.as_deref()
+    }
+
     fn start(&mut self) -> AppResult<()> {
-        let mut output = self.0.lock().unwrap();
+        let mut output = self.output.lock().unwrap();
         if output.fail_all_starts || std::mem::take(&mut output.fail_next_start) {
             return Err(AppError::Playback("start failed".to_string()));
         }
@@ -65,8 +116,18 @@ impl OutputHandle for FakeHandle {
     }
 
     fn stop(&mut self) -> AppResult<()> {
-        self.0.lock().unwrap().running = false;
+        self.output.lock().unwrap().running = false;
         Ok(())
+    }
+}
+
+/// 出力を閉じた（実際の出力と同じく、音は出なくなる）
+impl Drop for FakeHandle {
+    fn drop(&mut self) {
+        // テストの失敗でロックが壊れていても、重ねてパニックしない
+        if let Ok(mut output) = self.output.lock() {
+            output.running = false;
+        }
     }
 }
 
@@ -156,6 +217,7 @@ impl Harness {
     fn with_options(options: PlaybackOptions) -> Self {
         let output = Arc::new(Mutex::new(FakeOutput {
             sample_rate: RATE,
+            devices: [HEADPHONES, SPEAKER].map(str::to_string).to_vec(),
             ..FakeOutput::default()
         }));
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -328,12 +390,54 @@ impl Harness {
 
     /// 出力からの通知（デバイスの変更など）を起こし、エンジンに処理させる
     fn fire_output_event(&mut self, event: OutputEvent) {
+        self.fire_output_events(&[event]);
+    }
+
+    fn fire_output_events(&mut self, events: &[OutputEvent]) {
         let mut on_event = self.output.lock().unwrap().on_event.take().unwrap();
-        on_event(event);
+        for event in events {
+            on_event(*event);
+        }
         while let Ok(command) = self.commands.try_recv() {
             assert!(self.engine.handle(command));
         }
         self.engine.tick();
+    }
+
+    /// 使っていたイヤホンが外れ、既定のデバイスが切り替わったことを、エンジンに知らせる
+    fn unplug_headphones(&mut self) {
+        self.output.lock().unwrap().unplug(HEADPHONES);
+        self.fire_output_event(OutputEvent::DeviceChanged);
+    }
+
+    /// 出力先が変わった後の確認で、次に確かめる時刻まで進める
+    fn check_device(&mut self) {
+        self.engine
+            .device_check
+            .as_mut()
+            .expect("no device check is running")
+            .next_at = Instant::now();
+        self.engine.tick();
+    }
+
+    /// 出力先が変わった後の確認で、確かめる時間が過ぎるまで進める
+    fn finish_device_check(&mut self) {
+        self.engine
+            .device_check
+            .as_mut()
+            .expect("no device check is running")
+            .resume_at = Instant::now();
+        self.check_device();
+    }
+
+    /// 最後に開いたデバイスと、出力を開いた回数
+    fn opened_device(&self) -> (Option<String>, usize) {
+        let output = self.output.lock().unwrap();
+        (output.opened_device.clone(), output.opened)
+    }
+
+    fn is_running(&self) -> bool {
+        self.output.lock().unwrap().running
     }
 
     fn take_events(&self) -> Vec<PlaybackEvent> {
@@ -1234,6 +1338,7 @@ fn test_speed_is_kept_when_the_output_is_reopened() {
     let before = harness.position();
 
     harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.finish_device_check();
     harness.pump(4_000);
     // 開き直した後の0.5秒で、曲は1秒ほど進む
     let advanced = harness.position() - before;
@@ -1251,6 +1356,14 @@ fn test_output_change_reopens_and_continues_from_the_same_position() {
     harness.output.lock().unwrap().sample_rate = RATE * 2;
     harness.fire_output_event(OutputEvent::DeviceChanged);
 
+    // 使っていたデバイスが外れていないことを確かめる間は、音を出さずに待つ
+    assert!(!harness.output.lock().unwrap().running);
+    assert!((harness.position() - 0.25).abs() < 1e-9);
+    assert_eq!(harness.engine.wait_duration(), Some(TICK));
+    harness.check_device();
+    assert_eq!(harness.output.lock().unwrap().opened, 1);
+
+    harness.finish_device_check();
     assert_eq!(harness.output.lock().unwrap().opened, 2);
     assert!(harness.output.lock().unwrap().running);
     assert!((harness.position() - 0.25).abs() < 1e-9);
@@ -1316,6 +1429,488 @@ fn test_output_that_fails_to_start_is_reopened() {
     assert!(harness.output.lock().unwrap().running);
     assert!((harness.position() - paused_at).abs() < 1e-9);
     assert_eq!(harness.render(500).len(), 500);
+}
+
+// ---------- 使っていた出力デバイスが外れた時（ADR-179） ----------
+
+#[test]
+fn test_unplugging_the_default_device_pauses_and_resumes_from_the_same_position() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+    assert_eq!(harness.opened_device(), (Some(HEADPHONES.to_string()), 1));
+    harness.take_events();
+
+    harness.unplug_headphones();
+
+    // 内蔵スピーカーで続けずに、一時停止して知らせる（位置は、その前に届く）
+    assert_eq!(
+        harness.take_events(),
+        vec![
+            PlaybackEvent::Position {
+                token: 1,
+                position: 0.25
+            },
+            PlaybackEvent::DeviceLost { token: 1 }
+        ]
+    );
+    assert!(harness.engine.paused);
+    assert!(harness.engine.output.is_none());
+    assert_eq!(harness.opened_device().1, 1);
+    // 再開するまで、エンジンは起きない
+    assert_eq!(harness.engine.wait_duration(), None);
+
+    // デバイスが戻っても、自動では再開しない
+    harness.output.lock().unwrap().plug_as_default(HEADPHONES);
+    harness.engine.tick();
+    assert!(!harness.is_running());
+    harness.output.lock().unwrap().unplug(HEADPHONES);
+
+    // 再生を押すと、その時の既定のデバイスで、止めた位置から続ける
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device(), (Some(SPEAKER.to_string()), 2));
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+    assert_eq!(harness.render(8_000).len(), 5_000);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::Ended { token: 1 }]
+    );
+}
+
+#[test]
+fn test_device_that_disappears_shortly_after_the_change_pauses() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+
+    // 既定のデバイスが切り替わった通知が、一覧から外れるより先に届いた
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.check_device();
+    assert!(harness.take_transitions().is_empty());
+    harness.output.lock().unwrap().unplug(HEADPHONES);
+    harness.check_device();
+
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::DeviceLost { token: 1 }]
+    );
+    assert_eq!(harness.opened_device().1, 1);
+    assert!((harness.position() - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn test_device_that_disappears_while_reopening_pauses_without_a_sound() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+
+    harness.output.lock().unwrap().unplug_while_opening = Some(HEADPHONES.to_string());
+    harness.finish_device_check();
+
+    // 出力は開いたが、動かさずに閉じる
+    assert_eq!(harness.opened_device().1, 2);
+    assert!(!harness.is_running());
+    assert!(harness.engine.output.is_none());
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::DeviceLost { token: 1 }]
+    );
+    harness.send(Command::Resume);
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+}
+
+#[test]
+fn test_selected_device_is_used_again_when_it_is_back_before_resuming() {
+    let mut harness = Harness::with_options(PlaybackOptions {
+        output_device_id: Some(USB_DAC.to_string()),
+        ..options()
+    });
+    harness
+        .output
+        .lock()
+        .unwrap()
+        .devices
+        .push(USB_DAC.to_string());
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(1_000);
+    assert_eq!(harness.opened_device().0.as_deref(), Some(USB_DAC));
+
+    // 選んだデバイスが外れた通知は、一覧にまだ残っていても、外れたものとして扱う
+    harness.fire_output_event(OutputEvent::DeviceLost);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::DeviceLost { token: 1 }]
+    );
+    harness.output.lock().unwrap().unplug(USB_DAC);
+
+    // 外れたまま再開すると、既定のデバイスで続ける
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device().0.as_deref(), Some(HEADPHONES));
+    harness.render(1_000);
+
+    // 既定のデバイスも外れた後、選んだデバイスが戻ってから再開すると、選んだデバイスで続ける
+    harness.unplug_headphones();
+    harness
+        .output
+        .lock()
+        .unwrap()
+        .devices
+        .push(USB_DAC.to_string());
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device(), (Some(USB_DAC.to_string()), 3));
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+}
+
+#[test]
+fn test_repeated_notifications_pause_and_notify_only_once() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+
+    // サンプルレートの変更に続いて、外れた通知が、同じ出力から何度も届いた
+    harness.fire_output_events(&[
+        OutputEvent::DeviceChanged,
+        OutputEvent::DeviceChanged,
+        OutputEvent::DeviceLost,
+        OutputEvent::DeviceLost,
+        OutputEvent::DeviceChanged,
+    ]);
+
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::DeviceLost { token: 1 }]
+    );
+    assert_eq!(harness.opened_device().1, 1);
+    assert!((harness.position() - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn test_output_is_silenced_before_the_engine_handles_the_notification() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(1_000);
+
+    // 通知は届いたが、エンジンのスレッドはまだ処理していない（出力は、既定のデバイスへ
+    // つなぎ替えられて、動き続けている）
+    let mut on_event = harness.output.lock().unwrap().on_event.take().unwrap();
+    on_event(OutputEvent::DeviceChanged);
+
+    let mut buffer = [1.0f32; 1_000 * 2];
+    let mut output = harness.output.lock().unwrap();
+    output.renderer.as_mut().unwrap().render(&mut buffer, 2);
+    // 音量を下げきる15ms（120フレーム）の後は、無音
+    assert!(buffer[125 * 2..].iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn test_losing_the_device_during_the_crossfade_resumes_in_the_new_track() {
+    let mut harness = crossfading(1);
+    let first = harness.track("a.wav", 16_000);
+    let second = harness.track("b.wav", 24_000);
+    harness.play(1, &first).unwrap();
+    harness.set_next(2, &second).unwrap();
+    // 重なりの途中まで鳴らす（鳴っている曲は、2曲目に切り替わっている）
+    harness.render(10_000);
+    assert_eq!(harness.take_transitions().len(), 1);
+
+    harness.unplug_headphones();
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::DeviceLost { token: 2 }]
+    );
+
+    // シークと同じく、2曲目だけを、止めた位置から通常の音量で続ける
+    harness.send(Command::Resume);
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+    assert_eq!(harness.render(40_000).len(), 24_000 - 3_000);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::Ended { token: 2 }]
+    );
+}
+
+#[test]
+fn test_losing_the_device_before_the_crossfade_is_heard_keeps_the_next_track() {
+    let mut harness = crossfading(1);
+    let first = harness.track("a.wav", 16_000);
+    let second = harness.track("b.wav", 24_000);
+    harness.play(1, &first).unwrap();
+    harness.set_next(2, &second).unwrap();
+    // 重なりの直前まで鳴らす（重なりの頭は、もうバッファに書かれている）
+    harness.render(7_500);
+    assert!(harness.engine.fade.is_some());
+
+    harness.unplug_headphones();
+    harness.send(Command::Resume);
+
+    // 1曲目を続け、あらためて2曲目へクロスフェードする
+    let played = harness.render(400);
+    assert_sample(&played, 300, 7_800);
+    assert_eq!(
+        harness.render(40_000).len(),
+        16_000 - 7_900 + 24_000 - 8_000
+    );
+    assert_eq!(
+        harness.take_transitions(),
+        vec![
+            PlaybackEvent::DeviceLost { token: 1 },
+            PlaybackEvent::Advanced {
+                token: 2,
+                duration: Some(3.0)
+            },
+            PlaybackEvent::Ended { token: 2 }
+        ]
+    );
+}
+
+#[test]
+fn test_buffered_next_track_still_follows_after_the_device_was_lost() {
+    let mut harness = Harness::new();
+    let first = harness.track("a.wav", 6_000);
+    let second = harness.track("b.wav", 8_000);
+    harness.play(1, &first).unwrap();
+    harness.set_next(2, &second).unwrap();
+    // 1曲目のデコードは終わり、2曲目の頭がバッファに書かれている
+    harness.render(4_000);
+    assert_eq!(harness.engine.segments.len(), 2);
+
+    harness.unplug_headphones();
+    harness.send(Command::Resume);
+
+    let played = harness.render(3_000);
+    assert_sample(&played, 1_999, 5_999);
+    assert_sample(&played, 2_000, 0);
+    assert_sample(&played, 2_999, 999);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![
+            PlaybackEvent::DeviceLost { token: 1 },
+            PlaybackEvent::Advanced {
+                token: 2,
+                duration: Some(1.0)
+            }
+        ]
+    );
+}
+
+#[test]
+fn test_track_change_heard_just_before_the_device_was_lost_is_notified_first() {
+    let mut harness = Harness::new();
+    let first = harness.track("a.wav", 6_000);
+    let second = harness.track("b.wav", 8_000);
+    harness.play(1, &first).unwrap();
+    harness.set_next(2, &second).unwrap();
+    harness.render(5_900);
+    assert!(harness.take_transitions().is_empty());
+
+    // 曲の切り替わりを過ぎて鳴らした所で、エンジンが位置を確かめる前に外れた
+    {
+        let mut output = harness.output.lock().unwrap();
+        let renderer = output.renderer.as_mut().unwrap();
+        renderer.render(&mut [0.0; 900 * 2], 2);
+    }
+    harness.unplug_headphones();
+
+    assert_eq!(
+        harness.take_transitions(),
+        vec![
+            PlaybackEvent::Advanced {
+                token: 2,
+                duration: Some(1.0)
+            },
+            PlaybackEvent::DeviceLost { token: 2 }
+        ]
+    );
+    assert!((harness.position() - 0.1).abs() < 1e-9);
+}
+
+#[test]
+fn test_next_track_opened_after_the_device_was_lost_follows_after_resuming() {
+    let mut harness = Harness::new();
+    // 1曲目は短く、デコードが終わっている（続けて再生する曲が開くのを待っている）
+    let first = harness.track("a.wav", 2_000);
+    let second = harness.track("b.wav", 3_000);
+    let release = harness.hold_opening(&second);
+    harness.play(1, &first).unwrap();
+    let result = harness.send_next(Some(request(2, &second)));
+    harness.render(500);
+    assert!(harness.engine.decode_finished);
+
+    harness.output.lock().unwrap().unplug(HEADPHONES);
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    drop(release);
+    harness.wait_opened();
+    assert_eq!(result.try_recv().unwrap(), Ok(()));
+
+    harness.send(Command::Resume);
+    let played = harness.render(2_000);
+    assert_sample(&played, 1_499, 1_999);
+    assert_sample(&played, 1_500, 0);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![
+            PlaybackEvent::DeviceLost { token: 1 },
+            PlaybackEvent::Advanced {
+                token: 2,
+                duration: Some(0.375)
+            }
+        ]
+    );
+}
+
+#[test]
+fn test_losing_the_device_while_paused_is_not_notified() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 16_000);
+    harness.play(1, &path).unwrap();
+    harness.render(1_000);
+    harness.send(Command::Pause);
+    harness.render(500);
+    let paused_at = harness.position();
+    harness.take_events();
+
+    harness.unplug_headphones();
+    assert!(harness.take_events().is_empty());
+    assert!((harness.position() - paused_at).abs() < 1e-9);
+    assert_eq!(harness.engine.wait_duration(), None);
+
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device(), (Some(SPEAKER.to_string()), 2));
+    assert_eq!(harness.render(500).len(), 500);
+    assert!((harness.position() - paused_at - 0.0625).abs() < 1e-9);
+}
+
+#[test]
+fn test_losing_the_device_after_playback_ended_only_closes_the_output() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 2_000);
+    harness.play(1, &path).unwrap();
+    harness.render(3_000);
+    harness.take_events();
+    assert!(harness.engine.output.is_some());
+
+    harness.unplug_headphones();
+    assert!(harness.take_events().is_empty());
+    assert!(harness.engine.output.is_none());
+
+    // 次の再生は、その時の既定のデバイスで始まる
+    harness.play(2, &path).unwrap();
+    assert_eq!(harness.opened_device(), (Some(SPEAKER.to_string()), 2));
+    assert_eq!(harness.render(3_000).len(), 2_000);
+}
+
+#[test]
+fn test_seek_while_the_device_is_lost_moves_the_position_to_resume_from() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+    harness.unplug_headphones();
+    harness.take_events();
+
+    // 曲の長さを超える位置は、曲の終わりにする
+    harness.send(Command::Seek(5.0));
+    harness.send(Command::Seek(0.5));
+    assert_eq!(
+        harness.take_events(),
+        [1.0, 0.5].map(|position| PlaybackEvent::Position { token: 1, position })
+    );
+    assert_eq!(harness.opened_device().1, 1);
+
+    harness.send(Command::Resume);
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 4_500);
+}
+
+#[test]
+fn test_choosing_a_device_while_the_device_is_lost_stays_paused() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+    harness.unplug_headphones();
+    harness
+        .output
+        .lock()
+        .unwrap()
+        .devices
+        .push(USB_DAC.to_string());
+
+    harness.send(Command::SetOutputDevice(Some(USB_DAC.to_string())));
+    assert_eq!(harness.opened_device().1, 1);
+    assert!(!harness.is_running());
+
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device(), (Some(USB_DAC.to_string()), 2));
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+}
+
+#[test]
+fn test_operations_while_checking_the_device() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+
+    // 一時停止: 確認をやめ、再開した時に開く
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.send(Command::Pause);
+    assert!(harness.engine.device_check.is_none());
+    assert_eq!(harness.engine.wait_duration(), None);
+    harness.send(Command::Resume);
+    assert_eq!(harness.opened_device().1, 2);
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 2_500);
+
+    // 出力デバイスを選ぶ: 確認を待たずに、選んだデバイスで続ける
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.send(Command::SetOutputDevice(Some(SPEAKER.to_string())));
+    assert!(harness.engine.device_check.is_none());
+    assert_eq!(harness.opened_device(), (Some(SPEAKER.to_string()), 3));
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 3_500);
+
+    // 別の曲を再生する: その曲を頭から再生する
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.play(2, &path).unwrap();
+    assert!(harness.engine.device_check.is_none());
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 500);
+    assert!(harness.take_transitions().is_empty());
+}
+
+#[test]
+fn test_stopping_or_playing_another_track_while_the_device_is_lost() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    harness.play(1, &path).unwrap();
+    harness.render(2_000);
+    harness.unplug_headphones();
+    harness.take_events();
+
+    harness.play(2, &path).unwrap();
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 500);
+
+    harness.output.lock().unwrap().plug_as_default(HEADPHONES);
+    harness.play(3, &path).unwrap();
+    harness.output.lock().unwrap().unplug(SPEAKER);
+    harness.fire_output_event(OutputEvent::DeviceChanged);
+    harness.send(Command::Stop);
+    assert!(harness.engine.position().is_none());
+    assert_eq!(harness.engine.wait_duration(), None);
 }
 
 #[test]
@@ -2191,6 +2786,9 @@ fn real_output_plays_files_in_real_time() {
             }
             Ok(PlaybackEvent::Failed { token, error }) => {
                 panic!("{} failed {token}: {error}", elapsed());
+            }
+            Ok(PlaybackEvent::DeviceLost { token }) => {
+                panic!("{} device lost {token}", elapsed());
             }
             // 一時停止の間（1秒）を除き、再生位置の通知が届き続ける
             Err(_) => assert!(

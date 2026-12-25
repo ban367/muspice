@@ -330,7 +330,9 @@ export const ja = {
     mute: 'ミュート',
     unmuteTitle: 'ミュートを解除 (M)',
     unmute: 'ミュートを解除',
-    volume: '音量'
+    volume: '音量',
+    /** イヤホンなどが外れて、再生を一時停止した（ADR-179） */
+    outputDeviceLost: '出力デバイスが外れたため、一時停止しました'
   },
 
   sidebar: {
