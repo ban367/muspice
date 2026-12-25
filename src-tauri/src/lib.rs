@@ -14,6 +14,8 @@ mod device_manifest;
 mod device_sync;
 mod device_transfer;
 mod diagnostics;
+#[cfg(target_os = "macos")]
+mod dock_menu;
 mod dropped_files;
 mod error;
 mod events;
@@ -598,6 +600,9 @@ pub fn run() {
                 initial_settings.stay_in_menu_bar,
                 initial_settings.language,
             );
+            // Dockのアイコンのメニュー（再生中の曲と再生の操作。常駐の設定によらず出す）
+            #[cfg(target_os = "macos")]
+            dock_menu::install(app.handle());
             global_shortcuts::apply(
                 app.handle(),
                 initial_settings.global_shortcuts,

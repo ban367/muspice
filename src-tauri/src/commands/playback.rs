@@ -194,7 +194,7 @@ pub async fn set_now_playing(update: Option<NowPlayingUpdate>, app: AppHandle) -
     .await
 }
 
-/// 再生中の曲を、メニューバーのアイコンのメニューへ反映し、曲が変わっていたら通知する
+/// 再生中の曲を、メニューバーとDockのアイコンのメニューへ反映し、曲が変わっていたら通知する
 ///
 /// OSのNow Playing（macOSだけ）とは別に、どのOSでも行う。曲の情報を読めない場合（ライブラリから
 /// 外した曲など）は、再生している曲がないものとして扱う。
@@ -210,12 +210,14 @@ fn announce_now_playing(app: &AppHandle, update: Option<&NowPlayingUpdate>) {
     crate::tray::set_now_playing(
         app,
         track.as_ref().map(|track| crate::tray::TrayNowPlaying {
+            track_id: track.id.clone(),
             title: track
                 .title
                 .clone()
                 .unwrap_or_else(|| track.file_name.clone()),
             artist: track.artist.clone(),
             playing,
+            favorite: track.is_favorite,
         }),
     );
 

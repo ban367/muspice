@@ -206,7 +206,8 @@
 <QueryClientProvider client={queryClient}>
   <Toast />
   <SettingsSync />
-  <div class="app-container" inert={ui.isTrackEditorOpen}>
+  <!-- ミニプレーヤーの間は、下に隠れる通常の画面を、キーボードと読み上げでたどらせない（ADR-182） -->
+  <div class="app-container" inert={ui.isTrackEditorOpen || miniPlayer.isActive}>
     <!-- モバイル用オーバーレイ -->
     {#if ui.isSidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
