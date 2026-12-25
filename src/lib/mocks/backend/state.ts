@@ -11,6 +11,8 @@ import {
   DEFAULT_MUSIC_FOLDER_TEMPLATE
 } from '#lib/bindings.js';
 import type {
+  BackupFolderProblem,
+  BackupFolderStatus,
   LibraryFolder,
   Metadata,
   NowPlayingUpdate,
@@ -67,6 +69,9 @@ const DEFAULT_RELOCATION_FOLDER = '/Volumes/Backup/Music';
 
 /** バックアップの保存・復元で、既定で選んだことにするファイル（`setBackupFile`で切り替える） */
 const DEFAULT_BACKUP_FILE = '/Users/demo/Documents/Muspice Backup.muspicebackup';
+
+/** 自動のバックアップの追加の保存先で、既定で選んだことにするフォルダ（`setBackupFolder`で切り替える） */
+const DEFAULT_BACKUP_FOLDER = '/Volumes/Backup/Muspice';
 
 /** 音楽フォルダのドライブの、既定の空き容量（バイト） */
 const MUSIC_FOLDER_FREE_BYTES = 200 * 1024 ** 3;
@@ -166,6 +171,10 @@ export interface MockState {
   /** バックアップの保存・復元で選んだことにするファイルと、預かっている復元するファイル */
   backupFile: string | null;
   pendingRestore: string | null;
+  /** 自動のバックアップの、追加の保存先の状態と、選んだことにするフォルダ・作れない理由 */
+  backupFolder: BackupFolderStatus;
+  pickedBackupFolder: string | null;
+  backupFolderProblem: BackupFolderProblem | null;
   /** 転送先デバイス（connectedは「接続されているか」。外れた状態も再現する） */
   syncDevices: MockSyncDevice[];
   isSyncRunning: boolean;
@@ -334,6 +343,9 @@ export function createMockState(options: MockBackendOptions): MockState {
   s.pickedMusicFolder = null;
   s.backupFile = DEFAULT_BACKUP_FILE;
   s.pendingRestore = null;
+  s.backupFolder = { folder: null, lastBackupAt: null, isRunning: false, failure: null };
+  s.pickedBackupFolder = DEFAULT_BACKUP_FOLDER;
+  s.backupFolderProblem = null;
   s.syncDevices = [
     {
       id: crypto.randomUUID(),

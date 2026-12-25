@@ -20,7 +20,7 @@
  * 曲の切り替わりだけが、時計に合わせて進む。
  */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { NowPlayingUpdate } from '#lib/types/models.js';
+import type { BackupFolderProblem, NowPlayingUpdate } from '#lib/types/models.js';
 import tauriConfig from '../../../src-tauri/tauri.conf.json';
 import {
   createMockBackend,
@@ -96,6 +96,11 @@ interface MuspiceMockHandle {
   clearMusicFolder(): void;
   /** 音楽フォルダのドライブの空き容量（バイト）を切り替える（取り込む曲のコピーの確認用） */
   setMusicFolderFreeBytes(bytes: number): void;
+  /**
+   * 自動のバックアップの追加の保存先で、選んだことにするフォルダ（nullは、選ばなかった）と、作れないことに
+   * する理由（例: `setBackupFolder({ problem: 'notFound' })`。nullで、作れるように戻す）を切り替える
+   */
+  setBackupFolder(options: { path?: string | null; problem?: BackupFolderProblem | null }): void;
 }
 
 /** モックで使う`__TAURI_INTERNALS__`の一部（公開型がないため最小限を定義する） */
@@ -230,7 +235,8 @@ export function setupTauriMock(): void {
     setMusicFolderFileCount: (count) => backend.setMusicFolderFileCount(count),
     markMusicFolder: (path) => backend.markMusicFolder(path),
     clearMusicFolder: () => backend.clearMusicFolder(),
-    setMusicFolderFreeBytes: (bytes) => backend.setMusicFolderFreeBytes(bytes)
+    setMusicFolderFreeBytes: (bytes) => backend.setMusicFolderFreeBytes(bytes),
+    setBackupFolder: (options) => backend.setBackupFolder(options)
   };
 
   console.info('[mock] Mocking Tauri IPC (npm run dev:mock)');

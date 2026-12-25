@@ -22,7 +22,7 @@ use crate::state::AppState;
 use crate::validation::validate_track_id;
 use serde::Serialize;
 use specta::Type;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::Event;
@@ -66,25 +66,28 @@ pub struct TrackEditorPosition {
 }
 
 impl TrackEditorState {
+    /// ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは曲のIDだけで、途中の
+    /// 状態にならない。黙って何もしないと、再起動するまで、編集画面に曲が出ない。ADR-158）
+    fn lock(&self) -> MutexGuard<'_, EditorTracks> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// 編集する曲を預かる（`sequence`は、1曲の編集で、その曲を含む時だけ預かる）
     fn set(&self, track_ids: Vec<String>, sequence: Vec<String>) {
         let sequence = match track_ids.as_slice() {
             [track_id] if sequence.contains(track_id) => sequence,
             _ => Vec::new(),
         };
-        if let Ok(mut current) = self.inner.lock() {
-            *current = EditorTracks {
-                track_ids,
-                sequence,
-            };
-        }
+        *self.lock() = EditorTracks {
+            track_ids,
+            sequence,
+        };
     }
 
     fn get(&self) -> Vec<String> {
-        self.inner
-            .lock()
-            .map(|inner| inner.track_ids.clone())
-            .unwrap_or_default()
+        self.lock().track_ids.clone()
     }
 
     fn clear(&self) {
@@ -93,7 +96,7 @@ impl TrackEditorState {
 
     /// 編集している曲の、一覧の並びでの位置（並びを預かっていなければNone）
     fn position(&self) -> Option<TrackEditorPosition> {
-        let inner = self.inner.lock().ok()?;
+        let inner = self.lock();
         let [track_id] = inner.track_ids.as_slice() else {
             return None;
         };
@@ -108,9 +111,7 @@ impl TrackEditorState {
     ///
     /// 移ったらtrue。並びの端・並びを預かっていない時はfalse（編集する曲は変えない）。
     fn step(&self, offset: i32, exists: impl Fn(&str) -> bool) -> bool {
-        let Ok(mut inner) = self.inner.lock() else {
-            return false;
-        };
+        let mut inner = self.lock();
         let current = match inner.track_ids.as_slice() {
             [track_id] => inner.sequence.iter().position(|id| id == track_id),
             _ => None,
@@ -293,6 +294,7 @@ pub fn on_track_editor_closed<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::poison;
 
     fn ids(count: usize) -> Vec<String> {
         (0..count)
@@ -330,6 +332,24 @@ mod tests {
         assert_eq!(state.get(), ids(2));
         state.clear();
         assert!(state.get().is_empty());
+    }
+
+    /// ロックを持ったままパニックしたスレッドがあっても、編集する曲を読めて、移れて、預かり直せる
+    #[test]
+    fn test_editor_state_recovers_a_poisoned_lock() {
+        let all = ids(3);
+        let state = TrackEditorState::default();
+        state.set(vec![all[0].clone()], all.clone());
+        poison(&state.inner);
+
+        assert_eq!(state.get(), [all[0].clone()]);
+        assert!(state.step(1, |_| true));
+        assert_eq!(
+            state.position(),
+            Some(TrackEditorPosition { index: 1, count: 3 })
+        );
+        state.set(ids(2), Vec::new());
+        assert_eq!(state.get(), ids(2));
     }
 
     #[test]

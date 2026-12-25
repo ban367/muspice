@@ -75,7 +75,7 @@ src-tauri/src/
 │   ├── mod.rs             # コマンドの公開（re-export）と、共通の処理（ダイアログ・`run_blocking`）
 │   ├── ai.rs              # 曲の解析（開始・中止・状態・結果の削除）とAIシャッフルの選曲
 │   ├── album_art.rs       # アルバムアートの埋め込み・取り除き・情報の取得（ADR-035）
-│   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）
+│   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）、自動のバックアップの追加の保存先（ADR-180）
 │   ├── convert.rs         # 形式の変換（計画の取得・書き出し・置き換え・実行の状態。ADR-054）
 │   ├── devices.rs         # 転送先デバイスの登録・設定・同期
 │   ├── import.rs
@@ -105,6 +105,7 @@ src-tauri/src/
 ├── atomic_file.rs         # 一時ファイルに書いて、ディスクへ書き出してから置き換える（アプリのデータ: `replace_file`。利用者が選んだ場所への書き出し: `write_exported_file`）
 ├── ape_tag.rs             # APEv2タグ（WavPack・APE）の読み書き（BPM・評価・画像と、アプリが扱わない項目の保持。ADR-047）
 ├── backup.rs              # ライブラリのデータ（DB・設定）のバックアップの作成・確認、復元の用意と起動時の置き換え、自動のバックアップ（ADR-073）
+├── backup_folder.rs       # 自動のバックアップの追加の保存先（選んだフォルダと記録・写す処理・世代の整理・作れていない時の通知。ADR-180）
 ├── cancel_scope.rs        # 実行中の処理の中止の印を、その処理を実行しているスレッドにだけ見せる仕組み（取り込み・再スキャンの中止。ADR-142）
 ├── datetime.rs            # 日時（jiff）。DBに書くRFC 3339の文字列の形と、DBの日時の読み方（ADR-131）
 ├── db.rs                  # DBを開く・表を作る（スキーマ）。SQLの層の書き込みをまとめる`atomically`（セーブポイント。ADR-159）
@@ -261,7 +262,7 @@ src-tauri/src/
   - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
 - ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`Icon`が描く（ほかの所でも使う形は、`#lib/utils/icons`の表から使う）
   - **画面を足す時**: Rustの`SidebarItem`（`settings.rs`）に値を足して`bindings.ts`を作り直す → 表に1行足す（足さないと、型チェックが通らない。パスにルートがないと、`resolve`へ渡す所で型チェックが通らず、`libraryNav.test.ts`も落ちる） → ルート（`routes/(app)/library/…/+page.svelte`）を作り、見出しに`<PageHeader screen="…" />`を置く → `sidebar`の文言（日英）を足す
-- 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
+- 選んだ曲への操作（どの操作ができるかと、その実行）は、`#lib/utils/trackActions`に置く（ADR-154）。右クリックのメニュー（`ContextMenu`）・メニューバーの「曲」（`menuCommands`）・右サイドバーのパネルは、ここを呼び、判定を自分で書かない（入口によって、見つからない曲・CUEシートの曲の扱いが変わらないようにする）。ファイルの場所（`fileLocationAction`・`runFileLocationAction`: ある曲は開く・見つからない曲は場所を指定する・見つからないCUEシートの曲はできない理由を知らせる）、ファイルを書き換える操作の画面（`canRewrite`・`openRewriteDialog`）、曲の情報の編集（`editTracks`）、評価（`rateTracks`。CUEシートの曲にも付けられる。ADR-176）。操作を足す時・入口を足す時は、ここに足して、`trackActions.test.ts`の曲の状態ごとの表に足す
 - 選んだ曲への操作の画面（タグの一括ツール・ファイルの整理・形式の変換・音量の解析・曲の削除）は、どれも`xxxDialog.open(tracks)`で開き、`(app)/+layout.svelte`が1か所で表示する（開閉の状態は`#lib/stores/trackDialog.svelte`の`TrackDialogState`。一覧・メニューの側にダイアログを置かない。置くと、置いていない一覧のメニューに、その操作が出なくなる。ADR-153）。曲の削除（`deleteTrackDialog.open(tracks, onClose)`）は、閉じた時に呼ぶものを渡せる（一覧が、選択を解除するのに使う。`ContextMenu`の`onDeleteClose`）
 - タグの一括ツール（`TagToolsDialog`。曲の右クリックのメニューから`tagToolsDialog.open(tracks)`で開く）は、変更の計算を`#lib/utils/tagTools`の純粋な関数（`guessFromFileName`・`renumberTracks`・`searchAndReplace`）に分けている。どれも曲ごとの変更（前 → 後）を返すだけで、画面はそれを一覧に出し、「適用」で`toMetadataChanges`の結果を`useApplyMetadataChangesMutation`へ渡す（ADR-037）
 - 形式の変換（`ConvertDialog`。曲の右クリックのメニューから`convertDialog.open(tracks)`で開く）は、変換先にできる形式（`useConvertFormatsQuery`）が空でない環境でだけ、メニューに項目を出す（`ConvertDialogHost`が、形式を取得してから画面を出す）。出力先を決めるのはRust側で、画面は`plan_conversion`の結果を`#lib/utils/convert`の`summarizeConvertPlan`で集計して出す（変換する曲・変換しない曲・音質が戻らない変換の数）。実行の状態は`conversion`（`#lib/stores/convert.svelte`）が持ち、画面を閉じても変換は続く。前回の指定は覚えるが、出力先はいつも「書き出す」から始める（置き換えは、毎回選ばせる）
@@ -465,7 +466,7 @@ src-tauri/src/
 - フロントエンドでは `handleError` を必ず経由し、codeでエラーを分類する（部分文字列マッチは行わない。例外は、英語の表示で理由を出す文の見分けだけで、Rustから生成した一覧`TRANSLATABLE_ERRORS`の文と、メッセージの書き出しを比べる。ADR-151）
   - `handleError`は、トーストで知らせ、元のエラーをログファイルに残す（`#lib/utils/errorLog`の`reportError`。ADR-089）。利用者には見せないが、後から調べたい失敗（裏で行う処理の失敗など）は、`console.error`だけにせず、`reportError(error, '英語の文脈')`を呼ぶ
   - 描画・`$effect`の中の例外は、エラー境界（`<svelte:boundary>`）が受け止める。ウィンドウ全体は`routes/+layout.svelte`、メインウィンドウのページの領域は`routes/(app)/+layout.svelte`（サイドバー・プレイヤーは動かし続け、別の画面へ移ると元に戻す）。代わりに出す画面は`ErrorScreen`
-  - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・曲とファイルの削除。ADR-143）。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
+  - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・曲とファイルの削除・評価。ADR-143）。画面を開かずに行う操作（評価）の結果は、`stores/ratingFailures.svelte.ts`に渡し、`(app)/+layout.svelte`が出す。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
   - 利用者の操作を待たずに繰り返す処理（AIシャッフル・Auto DJの選曲）の失敗は、続けて失敗している間、最初の1回だけ通知する（曲が変わるたびに同じ通知を出さない。成功したら、次の失敗をまた知らせる）
 - 時間のかかる処理（同時に実行できるのは1つで、途中で中止できるもの）の「実行中・中止」の状態は、`job_state::JobState`を使う（`job_state!`で、処理ごとの状態の型を作る。ADR-158）。自分で`AtomicBool`を並べない
   - `begin()`が返すガードが、実行中の印を持つ（破棄すると外れる。失敗しても、パニックしても外れる）。実行中なら`None`が返るので、`BUSY`にする
@@ -613,6 +614,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
 - ネイティブメニューのイベントや確認ダイアログの回答は、開発者ツールから`window.__MUSPICE_MOCK__`で操作する
   - `window.__MUSPICE_MOCK__.emit('open-import-dialog')`（`import-files-requested` / `toggle-sidebar` / `toggle-mini-player` / `show-about-dialog`も同様）
   - `window.__MUSPICE_MOCK__.emit('playback-control', { type: 'next' })`で、「再生」メニュー・OSのメディアキーの操作を再現する
+  - `window.__MUSPICE_MOCK__.emit('menu-command', { type: 'setRating', rating: 8 })`で、「曲」メニューの操作を再現する（メニューのキーは、ブラウザでは使えない）
   - `window.__MUSPICE_MOCK__.nowPlaying()`で、OSのNow Playingへ伝えた内容を確認する（ブラウザにはOSの表示がないため）
   - `window.__MUSPICE_MOCK__.loseOutputDevice()`で、再生に使っていた出力デバイスが外れたことにする（再生中なら一時停止し、トーストが出る。ADR-179）
   - `window.__MUSPICE_MOCK__.setStartupNotices([{ kind: 'databaseQuarantined', quarantinedPath: '/data/muspice-unreadable-20261113-093000.db', hasBackups: true }])`で、起動時の知らせ（ADR-088）を用意する。画面は起動した時にだけ受け取るため、用意した後に`#lib/stores/startupNotices`の`showStartupNotices()`を呼んで確かめる
@@ -624,6 +626,7 @@ Tauriのウィンドウ（macOSではWKWebView）はブラウザ自動化ツー�
   - `window.__MUSPICE_MOCK__.setAlbumArtPickMode('cancel')`で、アルバムアートの埋め込みで選んだことにする画像を切り替える（`pick`: 埋め込める画像（既定。選ぶたびに違う色の画像になる）・`cancel`: 選ばなかった・`tooLarge`: 大きすぎる画像）。フィクスチャでは、「Midnight Circuit」がフォルダの画像（`cover.jpg`）、「Quiet Rooms」がアートなし、ほかは埋め込みの画像
   - `window.__MUSPICE_MOCK__.setExclusionFolder('/Users/demo/Music/Podcasts')`で、読み込まないフォルダの追加で選んだことにするフォルダを変える（`null`は、選ばなかった）。既定は、ライブラリフォルダの中で曲のある、まだ除外していない最初のフォルダ（中の曲を外すかの確認が出る）。`/Users/demo/Music`には、既知のアプリのフォルダ（`Music`・`MusicBee`）を除外として入れてある。除外を外した時の再スキャンは「変更なし」にする
   - 音楽フォルダは、はじめはOSの音楽フォルダ`/Users/demo/Music`（ライブラリフォルダとして登録してあり、既定のフォルダ`/Users/demo/Music/Muspice`を含むため、起動時にこのフォルダに印を付けた状態。ADR-139）。既定のフォルダには曲がないため、「既定のフォルダ（Muspice）を使う」はライブラリの置き換えの確認を出す（ADR-086）。ほかのフォルダは`setFolderResult`のフォルダを選んだことにする（`setFolderResult('/')`は、すべての曲を含むため、確かめずに音楽フォルダにする）。置き換えずに音楽フォルダの印だけを付け替えた状態（音楽フォルダの外にも曲があるライブラリ）は、`window.__MUSPICE_MOCK__.markMusicFolder(path)`で作る（整理・コピー・外の曲の印の確認用）。起動時に既定の音楽フォルダを用意できなかった状態（音楽フォルダがない）は、`window.__MUSPICE_MOCK__.clearMusicFolder()`で作る。新しく登録するフォルダで見つかったことにする曲の数は、`window.__MUSPICE_MOCK__.setMusicFolderFileCount(0)`で変える（0は空のフォルダ。既定はフォルダのインポートと同じ6曲）。取り込む曲は、設定（取り込む曲を音楽フォルダへコピーする。既定はオン）に従って、音楽フォルダへコピーしたことにする（曲の場所を、書式どおりの場所にする。ライブラリの外のフォルダ（`/Volumes/Backup/Album`など）を選ぶと、参照かコピーかを選ぶ画面が出る）。音楽フォルダのドライブの空き容量は`window.__MUSPICE_MOCK__.setMusicFolderFreeBytes(1024)`で変える（既定は200 GB）。見つからない音楽フォルダは、`markMusicFolder('/Volumes/External/Music')`（外れたドライブのライブラリフォルダ）で確かめられる。ライブラリが空の画面は、開発者ツールから`#lib/bindings`の`commands`で、すべての曲をライブラリから外して（`deleteTracksCommand`）から`library-changed`を送ると出る（音楽フォルダのライブラリフォルダは削除できない）
+  - `window.__MUSPICE_MOCK__.setBackupFolder({ problem: 'notFound' })`で、自動のバックアップの追加の保存先に作れないことにする（`problem`は`BackupFolderProblem`の値。`null`で、作れるように戻す）。`path`で、選んだことにするフォルダを変える（`null`は、選ばなかった）
   - `window.__MUSPICE_MOCK__.setConfirmResult(false)`で、以降の確認ダイアログを「キャンセル」にする
   - `window.__MUSPICE_MOCK__.setFolderResult('/Volumes/NEW_SD')`で、以降のフォルダを選ぶダイアログ（Rust側が開く。フォルダのインポート・デバイスの登録・転送先の変更）で選んだことにするフォルダを変える。`null`にすると、選ばずに閉じたことにする。既定のパス（`/Users/demo/Music/Mock Import`）はライブラリフォルダの中のため、転送先デバイスの追加を確認するときはライブラリの外のパスにする
 - 音は鳴らない（再生位置と曲の切り替わりだけが進む）。音の確認は、実アプリで行う

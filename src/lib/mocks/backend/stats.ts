@@ -3,6 +3,7 @@
  *
  * Rustの`commands/stats.rs`のコマンドと、その中で使う関数。
  */
+import type { SetRatingResult } from '#lib/types/models.js';
 import { compareAsc, fail, now, validateTrackId } from './shared.js';
 import type { MockState } from './state.js';
 import { findTrack } from './tracks.js';
@@ -41,19 +42,35 @@ export function statsHandlers(
       }
       return null;
     },
-    setRating: (trackId, rating) => {
-      validateTrackId(trackId);
+    setRating: (trackIds, rating) => {
+      if (trackIds.length === 0) fail('VALIDATION', 'トラックIDが指定されていません');
+      trackIds.forEach(validateTrackId);
       // 評価は半分の星の単位（0〜10。ADR-082）
       if (!Number.isInteger(rating) || rating < 0 || rating > 10) {
         fail('VALIDATION', '評価は、星0から5までを0.5刻みで指定してください');
       }
-      // 実装と同じく、存在しないトラックはエラーにせず無視する
-      const track = s.tracks.find((t) => t.id === trackId);
-      if (track) {
+      const result: SetRatingResult = { updatedTrackIds: [], failedTracks: [] };
+      for (const trackId of new Set(trackIds)) {
+        const track = s.tracks.find((t) => t.id === trackId);
+        // 付けられない曲は、理由を結果に入れて、残りを続ける。CUEシートの曲は、ファイルに書かない
+        // ため、見つからなくても付けられる（ADR-123）
+        if (!track || (track.isMissing && track.cue === null)) {
+          result.failedTracks.push({
+            trackId,
+            error: {
+              code: 'NOT_FOUND',
+              message: track ? 'ファイルが見つかりません' : '指定されたトラックが見つかりません'
+            },
+            // モックは1回ずつ処理を終えるため、先に付けていた処理は残っていない
+            currentRating: null
+          });
+          continue;
+        }
         track.rating = rating;
         track.updatedAt = now();
+        result.updatedTrackIds.push(trackId);
       }
-      return null;
+      return result;
     },
     incrementPlayCount: (trackId) => {
       validateTrackId(trackId);

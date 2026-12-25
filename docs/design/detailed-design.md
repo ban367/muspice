@@ -579,6 +579,28 @@ export interface SmartPlaylist {
 - 別のMacで復元した場合などで、ライブラリフォルダが見つからない時は、設定の「ライブラリ」の「場所を変更...」で付け替える（上の「ライブラリフォルダの場所の付け替え」）
 - 自動のバックアップ（設定`autoBackup`。既定はオン）: 起動の1分後と、その後1時間ごとに確かめ、その日（ローカル時刻）の自動のバックアップがなければ、`backups/auto-日時.muspicebackup`を作り、新しい7件（`AUTO_BACKUP_KEEP`）を残す。曲もプレイリストもないライブラリでは作らない
 
+#### 自動のバックアップの追加の保存先（`backup_folder.rs`・`commands/backup.rs`）
+
+利用者が選んだフォルダ（外付けドライブ・NASなど）にも、自動のバックアップを作る（ADR-180）。既定は、選んでいない（`backups/`だけに作る）。
+
+| コマンド               | 引数 | 戻り値                       | 備考                                                                                                                                                                                               |
+| ---------------------- | ---- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_backup_folder`    | なし | `BackupFolderStatus`         | 今の状態。フォルダには触れず、記録から返す                                                                                                                                                         |
+| `choose_backup_folder` | なし | `BackupFolderStatus \| null` | Rust側のダイアログ（呼び出したウィンドウの上）で選び、すぐに作り始める（終わるのは待たない。`autoBackup`がオフなら作らない）。アプリのデータのフォルダの中は`VALIDATION`。選ばなかった場合は`null` |
+| `clear_backup_folder`  | なし | `BackupFolderStatus`         | 解除する。フォルダにあるバックアップは消さない                                                                                                                                                     |
+| `show_backup_folder`   | なし | `void`                       | Finderで開く。選んでいない・フォルダが見つからない場合は`NOT_FOUND`                                                                                                                                |
+
+`BackupFolderStatus`: `{ folder: string | null, lastBackupAt: string | null, isRunning, failure: { problem, since } | null }`。`problem`は`notFound`（フォルダが見つからない）・`notWritable`（書き込めない）・`noSpace`（空き容量が足りない）・`notResponding`（応答しない）・`other`。`since`は、続けて失敗した最初の日時。
+
+- 記録は、アプリデータの`backup-folder.json`に持つ（フォルダ・Macを見分ける値・最後に作れた日時・最後に写した手元のバックアップ・失敗）。`settings.json`とバックアップには含めない。読めない値の項目は、ないものとして扱う
+- 自動のバックアップの確認（1時間ごとと、フォルダを選んだ時）の最後に、`backups/`のいちばん新しい自動のバックアップを写す。DBには触れない。写し終えたものは記録し、次のバックアップができるまで、フォルダに触れない
+- 写すのは、専用のスレッド（`backup-folder`）で行い、終わるのを待たない。30分（`UNRESPONSIVE_AFTER`）たっても終わらなければ、`notResponding`として記録し、重ねて始めない。フォルダを変えた・解除した時は、写している途中のものをやめる
+- ファイル名は`Muspice-auto-<Macを見分ける値>-<日時>.muspicebackup`。Macを見分ける値は、ランダムな12桁の16進数（`backup-folder.json`に持つ。OSが返すMacの値が記録と違えば、作り直す）
+- 写す前に、`backups/`の一時ファイル（`.folder-copy-*.partial`）で`PRAGMA quick_check`を通し、`backup_meta`に`kind`（`auto`）と`machine_id`を足す。形式の版は変えない。追加の保存先では`.<ファイル名>.<ID>.partial`に書き、ディスクへ書き出してから名前を変える。途中で終わったものは、次に写す時に消す（このMacの名前のものだけ）
+- 写した後、新しい7件を残して古いものを消す。数えて消すのは、名前と、中の`kind`・`machine_id`の両方が、このMacのものと確かめられたファイルだけ。手動のバックアップ・別のMacの分・読めないファイルは残す
+- フォルダがなければ、作らずに`notFound`にする（外れたドライブの場所に、フォルダを作らない）。失敗したら、次の確認の時（1時間後）にやり直す。続けて7日（`OVERDUE_AFTER`）作れていなければ、OSの通知で1回だけ知らせる
+- 復元は、「バックアップから復元...」で、追加の保存先のファイルを選ぶ
+
 ### カスタムプロトコル
 
 | URL                                                                                | 応答                                                                                                                                                                                                                                                                                                                                                                                                                                            | 備考                                                                                                                                                                                                                        |
@@ -623,19 +645,20 @@ export interface SmartPlaylist {
 | Muspice    | Muspice について・設定...（⌘,）・サービス・Muspice を隠す（⌘H）・ほかを隠す（⌥⌘H）・すべてを表示・Muspice を終了（⌘Q）                                                                     |
 | ファイル   | 新規プレイリスト...（⌘N）・新規オートプレイリスト...（⌥⌘N）・フォルダをインポート...（⌘O）・ファイルをインポート...（⇧⌘O）・ライブラリの再読み込み...（ADR-128）・ウインドウを閉じる（⌘W） |
 | 編集       | 取り消す・やり直す・カット・コピー・ペースト・すべてを選択・検索（⌘F）                                                                                                                     |
-| 曲         | 曲の情報を編集...（⌘I）・ファイルの場所を開く（⇧⌘R）・アルバムへ移動・アーティストへ移動（ADR-110）                                                                                        |
+| 曲         | 曲の情報を編集...（⌘I）・ファイルの場所を開く（⇧⌘R）・評価（なし（⌥⌘0）・星1〜5（⌥⌘1〜5）。ADR-176）・アルバムへ移動・アーティストへ移動（ADR-110）                                        |
 | 表示       | フルスクリーン切替（⌃⌘F）・サイドバーを表示/隠す（⌘\）・ミニプレーヤー（⇧⌘M）                                                                                                              |
 | 再生       | 再生 / 一時停止・次の曲・前の曲・音量・ミュート・シャッフル・リピート（キーなし。`PlaybackControl`）                                                                                       |
 | ウインドウ | しまう（⌘M）・拡大/縮小・すべてを手前に移動（OSがウインドウの一覧を足す。`WINDOW_SUBMENU_ID`）                                                                                             |
 | ヘルプ     | Muspice について・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                                                                       |
 
-- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）
+- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`と、`{ type: 'setRating', rating }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）。評価（`setRating`）だけは、メインウィンドウを前面にしていない時は送らない（ADR-176）
 - メインウィンドウでダイアログを開く・表示を切り替える項目（「フォルダをインポート...」「ファイルをインポート...」「Muspice について」「ミニプレーヤー」。イベントは`OpenImportDialog`・`ImportFilesRequested`・`ShowAboutDialog`・`ToggleMiniPlayer`）も、`MenuCommand`と同じ決まりで送る（`menu::send_to_main_window`: 曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し、ほかの時はメインウィンドウを前面に出してから送る。メニューバーに常駐して隠している間に選んでも、見えない所でダイアログを開かない）。フロントエンドは、ダイアログを開いている間は受け付けない（`menuCommands`の`isMenuBlocked`。開いているダイアログの上に、別のダイアログを重ねない。ADR-156）
 - フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索は、ミニプレーヤーの間は通常の表示に戻してから行う
   - 新規プレイリスト: サイドバーの「+」と同じく、名前の入力を開く（サイドバーのプレイリストの一覧が受け持つ）
   - 検索: 表示中の画面の一覧の検索欄（`LibraryHeader`の入力欄）へ移り、文字を選ぶ。検索欄のない画面では、曲の画面を開いてから移る。Now Playingの画面は閉じる
   - ライブラリの再読み込み: 確かめてから、すべての曲の情報をファイルから読み込み直す（`refresh_library_metadata`。メインウィンドウのレイアウトが受け持ち、`stores/libraryReload.ts`が行う）。始めた時と終わった時にトーストで知らせ、終わったら曲の一覧のキャッシュを取り直させる。確かめている間・読み込んでいる間に選んでも、始め直さない（読み込んでいる間は、読み込み中であることを知らせる。ADR-128）
   - 曲の情報を編集・ファイルの場所を開く・アルバムへ移動・アーティストへ移動: 一覧で選んでいる曲（`followSelectedTrack`で一覧が出している曲。`ui.selectedTrack`の`tracks`）が対象で、右クリックのメニューと同じ動き（編集画面は選んでいる曲を一覧の順で、ほかは最後に選んだ曲。複数のアーティストの曲は、最初のアーティストへ移る）。選んでいない・ミニプレーヤーの間は何もしない
+  - 評価: 一覧で選んでいる曲すべてに付ける（右クリックのメニューの「評価」と同じ。`#lib/utils/trackActions`の`rateTracks`）。確かめる画面を挟まずにファイルへ書くため、ほかの項目の決まりに加えて、入力欄にフォーカスがある時と、Now Playingの画面を一覧に重ねている間も何もしない（ADR-176）
 - 「再生」メニューにキーを割り当てないのは、ウィンドウの中のキー操作（Space・Sなど）と同じキーをメニューに割り当てると、入力欄への入力中にもメニューが受け取るため。メインウィンドウで行う操作のキーは、どれも⌘付きで、入力欄で使うキーと重ならない
 
 ### メタデータ編集
@@ -976,7 +999,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 | `save_playback_state`    | `cursor: PlaybackCursor`, `queue: PlaybackQueue \| null` | `void`                  |
 | `get_playback_state`     | なし                                                     | `RestoredPlaybackState` |
 | `set_favorite`           | `trackIds: string[]`, `favorite: boolean`                | `void`                  |
-| `set_rating`             | `trackId`, `rating`                                      | `void`                  |
+| `set_rating`             | `trackIds: string[]`, `rating`                           | `SetRatingResult`       |
 | `increment_play_count`   | `trackId`                                                | `PlayCountUpdate`       |
 | `increment_skip_count`   | `trackId`                                                | `number`                |
 | `get_favorite_tracks`    | なし                                                     | `Track[]`               |
@@ -990,6 +1013,10 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 
 `set_rating`は、評価をファイルのタグへ書き込み、同じ値をDBに記録する（0は評価のタグを取り除く）。評価は半分の星の単位（0〜10。7は星3.5）で持つ（ADR-082）。評価は`ItemKey::Popularimeter`（ID3v2 `POPM` / Vorbis `RATING` / MP4 `rate` / RIFF `IRTD`）で読み書きし、インポート・再スキャン・`refresh_library_metadata`でタグから読み込む（読み書きは`rating_tag.rs`）。
 
+- 複数の曲をまとめて指定できる（ADR-176）。1曲ずつ、曲のファイルのロック（`lock_track_file`）を取って、ファイルとDBに書く。付けられなかった曲は、DBも変えずに結果へ入れ、残りを続ける。曲が空・IDや評価の値が不正な時は、1曲も変えずに`VALIDATION`。同じIDは1曲として扱う
+- `SetRatingResult`: `updatedTrackIds[]`, `failedTracks[]`（`{ trackId, error: AppError, currentRating: number | null }`。ファイルが見つからない曲・ライブラリにない曲は`NOT_FOUND`）。画面は、`updatedTrackIds`の曲と、`currentRating`のある曲だけ、キャッシュの評価を書き換える
+- まとめて付けている間に、その中の曲へ別の評価を付け直した時は、後から付けた評価を残す（曲ごとに、最後に受け付けた`set_rating`の番号を持つ。先に受け付けた方は、その曲を飛ばし、`updatedTrackIds`にも入れない）。付け直した方が失敗した時は、先に受け付けた方が書いた評価が残っていることがあるため、DBの今の評価を`currentRating`で返す
+- CUEシートの曲は、DBだけに記録する（ADR-123）
 - 書く値は、MusicBee・MediaMonkeyと同じにする。ID3v2の`POPM`は、星0.5〜5を13・1・54・64・118・128・186・196・242・255で書く（整数の星は、Windows Media Playerと同じ1・64・128・196・255）。MP4の`rate`とVorbisコメント・APEv2タグの`RATING`は、0〜100の10刻み（星3.5は70）
 - 読む時は、`POPM`をKodiと同じしきい値で半分の星にする（Picardの書き手`users@musicbrainz.org`は、星1つを51とする付け方で読み書きする）。0〜100の値は、近い方の半分の星にする
 - 評価の数値の付け方は書き込んだアプリごとに違うため、すでに評価があるファイルではその書き手（`POPM`のemail）と再生回数のまま星の数だけを変え、ない場合はMusicBeeの書き手で書く

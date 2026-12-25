@@ -5,14 +5,17 @@
  * ここを呼ぶ。入口ごとに判定を書くと、見つからない曲・CUEシートの曲の扱いが入口によって変わる
  * （メニューでは「ファイルの場所を指定...」に切り替わるのに、メニューバーではエラーになる、など）。
  */
+import type { QueryClient } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
 import type { Track } from '#lib/types/models.js';
 import { withErrorToast } from '#lib/queries/shared.js';
 import { openTrackEditor } from '#lib/queries/trackEditor.js';
+import { setTracksRating } from '#lib/queries/tracks.js';
 import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
 import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
+import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
 import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { notifyCueTracksSkipped, rewritableTracks } from './cueTracks.js';
@@ -124,4 +127,45 @@ export async function editTracks(
     .catch(() => {
       // トーストで知らせ済み
     });
+}
+
+/**
+ * 選んだ曲すべてに、評価を付ける（失敗を投げない。ADR-176）
+ *
+ * 付けられなかった曲があれば、曲と理由の一覧をダイアログに出す（ADR-143）。2曲以上に付けた時は、
+ * 終わったことをトーストで知らせる（評価の列を隠していても分かるように。1曲の時は、星を押した時と
+ * 同じく知らせない）。CUEシートの曲にも付けられる（データベースだけに記録する。ADR-123）。
+ * @param rating - 評価（半分の星の単位。0は評価を外す）
+ */
+export async function rateTracks(
+  queryClient: QueryClient,
+  selected: readonly Pick<Track, 'id' | 'filePath'>[],
+  rating: number
+): Promise<void> {
+  if (selected.length === 0) return;
+  const result = await withErrorToast(m.operations.setRating, () =>
+    setTracksRating(
+      queryClient,
+      selected.map((track) => track.id),
+      rating
+    )
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (result === null) return;
+
+  const updatedCount = result.updatedTrackIds.length;
+  if (result.failedTracks.length > 0) {
+    const paths = new Map(selected.map((track) => [track.id, track.filePath]));
+    ratingFailuresDialog.show({
+      summary:
+        updatedCount === 0
+          ? m.notices.allTracksRatingFailed
+          : m.notices.tracksPartiallyRated(updatedCount, result.failedTracks.length),
+      errors: result.failedTracks.map(
+        ({ trackId, error }) => `${paths.get(trackId) ?? trackId}: ${error.message}`
+      )
+    });
+  } else if (updatedCount > 1) {
+    showSuccess(m.notices.tracksRated(updatedCount));
+  }
 }
