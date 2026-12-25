@@ -47,6 +47,11 @@ pub struct SetRatingResult {
 pub struct RatingFailure {
     pub track_id: String,
     pub error: AppError,
+    /// 付け直す前の処理が書いた、今の評価（画面の評価を、これに合わせる）
+    ///
+    /// 同じ曲に先に付けていた処理が終わる前に付け直し、それが失敗した時だけ入る。先の処理の結果には
+    /// この曲が入らないため、書いた評価を、こちらで返す。
+    pub current_rating: Option<i32>,
 }
 
 /// 評価を設定（ファイルのタグへ書き込み、同じ値をデータベースに記録する。複数のトラックをまとめて指定できる）
@@ -110,6 +115,8 @@ struct RatingRequest<'a> {
     number: u64,
     /// 渡された順（同じIDは1つにする。再生履歴の一覧などで、同じ曲を2回選べる）
     track_ids: Vec<String>,
+    /// 先に受け付けた処理が、まだ終わっていなかった曲（その処理の結果には入らなくなる）
+    taken_over: HashSet<String>,
 }
 
 impl<'a> RatingRequest<'a> {
@@ -120,14 +127,18 @@ impl<'a> RatingRequest<'a> {
         let mut locked = lock_requests(requests);
         locked.last_number += 1;
         let number = locked.last_number;
+        let mut taken_over = HashSet::new();
         for track_id in &track_ids {
-            locked.latest.insert(track_id.clone(), number);
+            if locked.latest.insert(track_id.clone(), number).is_some() {
+                taken_over.insert(track_id.clone());
+            }
         }
         drop(locked);
         Self {
             requests,
             number,
             track_ids,
+            taken_over,
         }
     }
 
@@ -169,9 +180,18 @@ fn rate_tracks(state: &AppState, request: RatingRequest<'_>, rating: i32) -> Set
             Ok(()) => result.updated_track_ids.push(track_id.clone()),
             Err(error) => {
                 log::warn!("Failed to set the rating of a track: {}", error);
+                let current_rating = if request.taken_over.contains(track_id) {
+                    state
+                        .with_db(|db| crate::repository::find_track_by_id(db, track_id))
+                        .ok()
+                        .map(|track| track.rating)
+                } else {
+                    None
+                };
                 result.failed_tracks.push(RatingFailure {
                     track_id: track_id.clone(),
                     error,
+                    current_rating,
                 });
             }
         }
@@ -180,6 +200,11 @@ fn rate_tracks(state: &AppState, request: RatingRequest<'_>, rating: i32) -> Set
     result
         .updated_track_ids
         .retain(|track_id| request.is_latest(track_id));
+    for failure in &mut result.failed_tracks {
+        if !request.is_latest(&failure.track_id) {
+            failure.current_rating = None;
+        }
+    }
     result
 }
 
@@ -386,6 +411,13 @@ mod tests {
             result.failed_tracks[2].error,
             AppError::NotFound(_)
         ));
+        // 先に付けていた処理がないため、画面の評価は変えさせない
+        assert!(
+            result
+                .failed_tracks
+                .iter()
+                .all(|failure| failure.current_rating.is_none())
+        );
         assert_eq!(fixture.track("missing").rating, 0);
         assert_eq!(fixture.track("broken").rating, 0);
         assert_eq!(fixture.track("a").rating, 6);
@@ -455,5 +487,62 @@ mod tests {
         });
         assert_eq!(fixture.track("a").rating, 10);
         assert_eq!(fixture.track("b").rating, 6);
+    }
+
+    /// まとめて付けている途中の付け直しが失敗したら、先に書いた評価を、付け直した方の結果で返す
+    #[test]
+    fn test_rate_tracks_reports_the_recorded_rating_when_rating_again_fails() {
+        let fixture = Fixture::new();
+        let a = fixture.add_track("a", true);
+        fixture.add_track("b", true);
+        let bulk = fixture.begin(&["a", "b"]);
+
+        std::thread::scope(|scope| {
+            // 2曲目で待たせる
+            let writing = fixture.state.lock_track_file("b");
+            let state = &fixture.state;
+            let running = scope.spawn(move || rate_tracks(state, bulk, 6));
+            while fixture.track("a").rating != 6 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::fs::remove_file(&a).unwrap();
+            let again = fixture.rate(&["a"], 10);
+            assert_eq!(again.updated_track_ids, Vec::<String>::new());
+            assert_eq!(again.failed_tracks[0].current_rating, Some(6));
+            drop(writing);
+
+            // 先の方の結果には入らない（付け直した方が返している）
+            assert_eq!(running.join().unwrap().updated_track_ids, ["b"]);
+        });
+        assert_eq!(fixture.track("a").rating, 6);
+    }
+
+    /// 付け直しが失敗した後、終わる前にもう一度付け直された曲は、最後の処理に任せる
+    #[test]
+    fn test_rate_tracks_leaves_the_recorded_rating_to_the_last_request() {
+        let fixture = Fixture::new();
+        fixture.add_track("missing", false);
+        fixture.add_track("a", true);
+        fixture.add_track("b", true);
+        let _first = fixture.begin(&["missing"]);
+        let second = fixture.begin(&["missing", "a", "b"]);
+
+        std::thread::scope(|scope| {
+            // 3曲目で待たせる
+            let writing = fixture.state.lock_track_file("b");
+            let state = &fixture.state;
+            let running = scope.spawn(move || rate_tracks(state, second, 6));
+            while fixture.track("a").rating != 6 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let third = fixture.begin(&["missing"]);
+            drop(writing);
+
+            let result = running.join().unwrap();
+            assert_eq!(result.failed_tracks[0].track_id, "missing");
+            assert_eq!(result.failed_tracks[0].current_rating, None);
+            let result = rate_tracks(&fixture.state, third, 10);
+            assert_eq!(result.failed_tracks[0].current_rating, Some(0));
+        });
     }
 }

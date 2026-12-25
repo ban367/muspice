@@ -60,7 +60,9 @@ export function statsHandlers(
             error: {
               code: 'NOT_FOUND',
               message: track ? 'ファイルが見つかりません' : '指定されたトラックが見つかりません'
-            }
+            },
+            // モックは1回ずつ処理を終えるため、先に付けていた処理は残っていない
+            currentRating: null
           });
           continue;
         }

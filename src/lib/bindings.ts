@@ -797,7 +797,7 @@ export const commands = {
 	 * ファイルへ書き込めなかったトラックは、データベースも変えずに結果の`failedTracks`へ理由を入れ、
 	 * 残りのトラックを続ける。IDと評価の値が不正な場合は、1曲も変えずにエラーにする。
 	 */
-	setRating: (trackIds: string[], rating: number, options?: InvokeOptions) => __TAURI_INVOKE<SetRatingResult>("set_rating", { trackIds, rating }, options),
+	setRating: (trackIds: string[], rating: number, options?: InvokeOptions) => __TAURI_INVOKE<SetRatingResult_Serialize>("set_rating", { trackIds, rating }, options),
 	/**
 	 * 再生回数をインクリメントし、再生履歴に追加する（新しい再生回数と、最後に再生した日時を返す）
 	 * 
@@ -2613,9 +2613,32 @@ export type PlaylistsExportResult = {
 };
 
 /**  評価を付けられなかったトラック */
-export type RatingFailure = {
+export type RatingFailure = RatingFailure_Serialize;
+
+/**  評価を付けられなかったトラック */
+export type RatingFailure_Deserialize = {
 	trackId: string,
 	error: AppError,
+	/**
+	 *  付け直す前の処理が書いた、今の評価（画面の評価を、これに合わせる）
+	 * 
+	 *  同じ曲に先に付けていた処理が終わる前に付け直し、それが失敗した時だけ入る。先の処理の結果には
+	 *  この曲が入らないため、書いた評価を、こちらで返す。
+	 */
+	currentRating?: number | null,
+};
+
+/**  評価を付けられなかったトラック */
+export type RatingFailure_Serialize = {
+	trackId: string,
+	error: AppError,
+	/**
+	 *  付け直す前の処理が書いた、今の評価（画面の評価を、これに合わせる）
+	 * 
+	 *  同じ曲に先に付けていた処理が終わる前に付け直し、それが失敗した時だけ入る。先の処理の結果には
+	 *  この曲が入らないため、書いた評価を、こちらで返す。
+	 */
+	currentRating: number | null,
 };
 
 /**  メタデータ更新の結果 */
@@ -2827,7 +2850,10 @@ export type RestoredPlaybackState_Serialize = {
 };
 
 /**  評価を設定した結果（ADR-176） */
-export type SetRatingResult = {
+export type SetRatingResult = SetRatingResult_Serialize;
+
+/**  評価を設定した結果（ADR-176） */
+export type SetRatingResult_Deserialize = {
 	/**
 	 *  評価を付けられたトラックのID（画面は、この曲の評価だけを書き換える）
 	 * 
@@ -2835,7 +2861,19 @@ export type SetRatingResult = {
 	 */
 	updatedTrackIds: string[],
 	/**  評価を付けられなかったトラックと、その理由 */
-	failedTracks: RatingFailure[],
+	failedTracks: RatingFailure_Deserialize[],
+};
+
+/**  評価を設定した結果（ADR-176） */
+export type SetRatingResult_Serialize = {
+	/**
+	 *  評価を付けられたトラックのID（画面は、この曲の評価だけを書き換える）
+	 * 
+	 *  処理の途中で、同じ曲に別の評価を付け直した場合、その曲は入らない（後から付けた方の結果に入る）。
+	 */
+	updatedTrackIds: string[],
+	/**  評価を付けられなかったトラックと、その理由 */
+	failedTracks: RatingFailure_Serialize[],
 };
 
 /**  アプリケーション設定 */

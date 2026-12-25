@@ -204,7 +204,11 @@ describe('評価', () => {
     vi.mocked(commands.setRating).mockResolvedValueOnce({
       updatedTrackIds: ['a'],
       failedTracks: [
-        { trackId: 'b', error: { code: 'NOT_FOUND', message: 'ファイルが見つかりません' } }
+        {
+          trackId: 'b',
+          error: { code: 'NOT_FOUND', message: 'ファイルが見つかりません' },
+          currentRating: null
+        }
       ]
     });
     const tracks = [rated('a'), rated('b', 2)];
@@ -220,11 +224,35 @@ describe('評価', () => {
     expect(messages()).toEqual([]);
   });
 
+  it('付け直しに失敗した曲は、先に付けていた処理が書いた評価へ書き換える', async () => {
+    const error = { code: 'NOT_FOUND', message: 'x' } as const;
+    vi.mocked(commands.setRating).mockResolvedValueOnce({
+      updatedTrackIds: ['a'],
+      failedTracks: [
+        { trackId: 'b', error, currentRating: 6 },
+        { trackId: 'c', error, currentRating: 10 },
+        { trackId: 'd', error, currentRating: null }
+      ]
+    });
+    const tracks = [rated('a'), rated('b', 2), rated('c', 2), rated('d', 2)];
+    const { queryClient, ratings } = setup(tracks);
+
+    await rateTracks(queryClient, tracks, 10);
+
+    expect(ratings()).toEqual([10, 6, 10, 2]);
+  });
+
   it('ほかの結果を出している間に失敗した分は、閉じた後に出す', async () => {
     const error = { code: 'NOT_FOUND', message: 'x' } as const;
     vi.mocked(commands.setRating)
-      .mockResolvedValueOnce({ updatedTrackIds: [], failedTracks: [{ trackId: 'a', error }] })
-      .mockResolvedValueOnce({ updatedTrackIds: [], failedTracks: [{ trackId: 'b', error }] });
+      .mockResolvedValueOnce({
+        updatedTrackIds: [],
+        failedTracks: [{ trackId: 'a', error, currentRating: null }]
+      })
+      .mockResolvedValueOnce({
+        updatedTrackIds: [],
+        failedTracks: [{ trackId: 'b', error, currentRating: null }]
+      });
     const { queryClient, invalidate } = setup([]);
 
     await rateTracks(queryClient, [rated('a')], 2);

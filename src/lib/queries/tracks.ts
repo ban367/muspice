@@ -354,7 +354,8 @@ export function useSetFavoriteMutation() {
  * 曲の一覧は取り直さない）
  *
  * 書き換えるのは、評価を付けられた曲だけ。付けられなかった曲は、結果の`failedTracks`に理由が入る
- * （残りの曲には付く。ADR-176）。
+ * （残りの曲には付く。ADR-176）。ただし、先に付けていた処理が書いた評価が残っている曲
+ * （`currentRating`がある曲）は、先の処理の結果に入らないため、その評価へ書き換える。
  */
 export async function setTracksRating(
   queryClient: QueryClient,
@@ -362,8 +363,19 @@ export async function setTracksRating(
   rating: number
 ): Promise<SetRatingResult> {
   const result = await commands.setRating(trackIds, rating);
-  if (result.updatedTrackIds.length > 0) {
-    patchTracksInCache(queryClient, result.updatedTrackIds, { rating });
+  // 書き換える評価ごとに、曲をまとめる（キャッシュの書き換えは、1回ごとに一覧をすべて見る）
+  const idsByRating = new Map<number, string[]>();
+  if (result.updatedTrackIds.length > 0) idsByRating.set(rating, [...result.updatedTrackIds]);
+  for (const { trackId, currentRating } of result.failedTracks) {
+    if (currentRating === null) continue;
+    const ids = idsByRating.get(currentRating);
+    if (ids) ids.push(trackId);
+    else idsByRating.set(currentRating, [trackId]);
+  }
+  for (const [recorded, ids] of idsByRating) {
+    patchTracksInCache(queryClient, ids, { rating: recorded });
+  }
+  if (idsByRating.size > 0) {
     // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
     invalidateSyncSummaries(queryClient);
   }

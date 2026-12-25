@@ -992,8 +992,8 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 `set_rating`は、評価をファイルのタグへ書き込み、同じ値をDBに記録する（0は評価のタグを取り除く）。評価は半分の星の単位（0〜10。7は星3.5）で持つ（ADR-082）。評価は`ItemKey::Popularimeter`（ID3v2 `POPM` / Vorbis `RATING` / MP4 `rate` / RIFF `IRTD`）で読み書きし、インポート・再スキャン・`refresh_library_metadata`でタグから読み込む（読み書きは`rating_tag.rs`）。
 
 - 複数の曲をまとめて指定できる（ADR-176）。1曲ずつ、曲のファイルのロック（`lock_track_file`）を取って、ファイルとDBに書く。付けられなかった曲は、DBも変えずに結果へ入れ、残りを続ける。曲が空・IDや評価の値が不正な時は、1曲も変えずに`VALIDATION`。同じIDは1曲として扱う
-- `SetRatingResult`: `updatedTrackIds[]`, `failedTracks[]`（`{ trackId, error: AppError }`。ファイルが見つからない曲・ライブラリにない曲は`NOT_FOUND`）。画面は、`updatedTrackIds`の曲だけ、キャッシュの評価を書き換える
-- まとめて付けている間に、その中の曲へ別の評価を付け直した時は、後から付けた評価を残す（曲ごとに、最後に受け付けた`set_rating`の番号を持つ。先に受け付けた方は、その曲を飛ばし、`updatedTrackIds`にも入れない）
+- `SetRatingResult`: `updatedTrackIds[]`, `failedTracks[]`（`{ trackId, error: AppError, currentRating: number | null }`。ファイルが見つからない曲・ライブラリにない曲は`NOT_FOUND`）。画面は、`updatedTrackIds`の曲と、`currentRating`のある曲だけ、キャッシュの評価を書き換える
+- まとめて付けている間に、その中の曲へ別の評価を付け直した時は、後から付けた評価を残す（曲ごとに、最後に受け付けた`set_rating`の番号を持つ。先に受け付けた方は、その曲を飛ばし、`updatedTrackIds`にも入れない）。付け直した方が失敗した時は、先に受け付けた方が書いた評価が残っていることがあるため、DBの今の評価を`currentRating`で返す
 - CUEシートの曲は、DBだけに記録する（ADR-123）
 - 書く値は、MusicBee・MediaMonkeyと同じにする。ID3v2の`POPM`は、星0.5〜5を13・1・54・64・118・128・186・196・242・255で書く（整数の星は、Windows Media Playerと同じ1・64・128・196・255）。MP4の`rate`とVorbisコメント・APEv2タグの`RATING`は、0〜100の10刻み（星3.5は70）
 - 読む時は、`POPM`をKodiと同じしきい値で半分の星にする（Picardの書き手`users@musicbrainz.org`は、星1つを51とする付け方で読み書きする）。0〜100の値は、近い方の半分の星にする
