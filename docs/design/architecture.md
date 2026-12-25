@@ -169,6 +169,7 @@ sequenceDiagram
 3. 「復元して再起動」で`restore_library_backup`を呼ぶ。Rust側は、復元するDBと設定を`restore/`へ用意し、今のDBと設定をアプリのデータの`backups/`へ退避してから、アプリを再起動する（退避を先にすると、世代の整理で、復元の元に選んだ古い退避が消えうる）
 4. 起動時（`lib.rs`の`setup`）に、DBと設定を開く前に、用意してある復元を当てる（`backup::apply_staged_restore`）。当てられなかった時は、起動を続けて、画面で知らせる（`startup::StartupNotice`。ADR-088）。別のMacで復元してライブラリフォルダが見つからない場合は、上の「ライブラリフォルダの場所の付け替え」で新しい場所へ付け替える
 5. 自動のバックアップ（設定`autoBackup`）は、別スレッド（`backup::start`）が1時間ごとに確かめ、その日の分がなければ`backups/`へ作る
+6. 追加の保存先（`BackupFolderSettings`で選ぶ。ADR-180）があれば、`backups/`のいちばん新しい自動のバックアップを、専用のスレッドがそのフォルダへ写す（`backup_folder.rs`）。画面は、`get_backup_folder`で、最後に作れた日時と、作れなかった理由を出す
 
 ### デバイスへの転送
 

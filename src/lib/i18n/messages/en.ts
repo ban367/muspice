@@ -174,6 +174,10 @@ export const en: Messages = {
         'A folder is waiting for you to choose how to import it (reference or copy). Choose or cancel first, then import.',
       libraryXmlNoTracks:
         'This file has no tracks that can be imported. Choose a library XML file in the iTunes format.',
+      backupFolderInAppData:
+        "A folder inside the app data folder can't be used as the additional backup folder.",
+      backupFolderMissing:
+        'The additional backup folder is not found. Check the connection to the drive.',
       locateFileInLibrary: 'The chosen file is already in the library as another track.',
       locateFileUnsupported: 'The chosen file is not a supported music file.',
       locateFileAlreadyFound: "This track's file has already been found.",
@@ -256,6 +260,10 @@ export const en: Messages = {
     exportLibraryBackup: 'Saving the backup',
     planLibraryRestore: 'Checking the backup',
     restoreLibraryBackup: 'Restoring from the backup',
+    fetchBackupFolder: 'Loading the additional backup folder',
+    chooseBackupFolder: 'Choosing the additional backup folder',
+    clearBackupFolder: 'Removing the additional backup folder',
+    showBackupFolder: 'Showing the additional backup folder',
     removeMissingTracks: 'Removing missing tracks',
     locateTrackFile: 'Locating the file',
     findMissingTracksInFolder: 'Searching for missing tracks',
@@ -1625,6 +1633,28 @@ export const en: Messages = {
     autoBackup: 'Back up automatically',
     autoBackupHint: (keep) =>
       `Makes a backup in the app data folder once a day and keeps the newest ${keep}. "Restore from Backup..." opens this folder.`,
+    folderTitle: 'Additional folder for automatic backups',
+    folderHint: (keep) =>
+      `Also makes the automatic backups in the folder you choose. With an external drive or a NAS, the library data survives a failure of this Mac's disk. The newest ${keep} backups made on this Mac are kept, and other files are never deleted.`,
+    folderNotSet: 'Not chosen',
+    folderPick: 'Choose Folder...',
+    folderChange: 'Change Folder...',
+    folderShow: 'Show in Finder',
+    folderClear: 'Remove',
+    folderCleared: 'Removed the additional folder (the backups in it are kept)',
+    folderRunning: 'Making a backup...',
+    folderLastBackup: (at) => `Last backup: ${at}`,
+    folderNoBackup: 'No backup has been made in this folder yet',
+    folderDisabled: 'No backups are made while "Back up automatically" is off',
+    folderFailure: (reason, since) =>
+      `${reason} (no backups since ${since}; trying again every hour)`,
+    folderProblems: {
+      notFound: 'The folder is not found. Check the connection to the drive or network',
+      notWritable: 'The folder cannot be written to. Check its permissions',
+      noSpace: 'There is not enough free space',
+      notResponding: 'The folder is not responding. Check the connection to the drive or network',
+      other: 'The backup could not be made. The details are in the log'
+    },
     restoreTitle: 'Restore from Backup',
     restoreFile: 'File',
     restoreCreatedAt: 'Created',

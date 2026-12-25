@@ -2,25 +2,28 @@
 //!
 //! 保存先・復元するファイルは、Rust側のダイアログで選ぶ（WebViewからパスを受け取らない。ADR-065）。
 //! 復元は、選んだファイルを調べて預かり（`PendingRestore`）、画面で確かめてから行う。
+//! 自動のバックアップの追加の保存先（ADR-180）も、Rust側のダイアログで選ぶ。
 
-use super::{completed_save_path, run_blocking};
+use super::{completed_save_path, pick_folder, run_blocking};
 use crate::backup::{
     BACKUP_EXTENSION, BackupKind, BackupMeta, BackupProblem, backups_dir, create_backup_in,
     discard_staged_restore, inspect_backup, settings_json, stage_restore, write_backup,
 };
-use crate::error::{AppError, AppResult};
+use crate::backup_folder::{BackupFolderState, BackupFolderStatus};
+use crate::error::{AppError, AppResult, reason};
 use crate::settings::{Language, SettingsState};
 use crate::state::AppState;
 use serde::Serialize;
 use specta::Type;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 /// ダイアログの文言（設定の言語に合わせる）
 struct Labels {
     save_title: &'static str,
     restore_title: &'static str,
+    folder_title: &'static str,
     filter: &'static str,
     /// 保存するファイルの、既定の名前（日付の前）
     file_name: &'static str,
@@ -32,12 +35,14 @@ impl Labels {
             Language::Ja => Self {
                 save_title: "ライブラリのバックアップを保存",
                 restore_title: "復元するバックアップを選択",
+                folder_title: "自動のバックアップの追加の保存先を選択",
                 filter: "Muspiceのバックアップ",
                 file_name: "Muspiceのバックアップ",
             },
             Language::En => Self {
                 save_title: "Save a Library Backup",
                 restore_title: "Select a Backup to Restore",
+                folder_title: "Select an Additional Folder for Automatic Backups",
                 filter: "Muspice Backups",
                 file_name: "Muspice Backup",
             },
@@ -314,6 +319,86 @@ pub fn cancel_library_restore(pending: tauri::State<'_, PendingRestore>) -> AppR
     Ok(())
 }
 
+/// 自動のバックアップの、追加の保存先の状態（フォルダには触れず、記録から返す）
+#[tauri::command]
+pub async fn get_backup_folder(
+    state: State<'_, BackupFolderState>,
+) -> AppResult<BackupFolderStatus> {
+    Ok(state.status())
+}
+
+/// 自動のバックアップの追加の保存先を、フォルダを選ぶダイアログ（Rust側。呼び出したウィンドウの上に出す）で
+/// 選ぶ
+///
+/// 選んだら、すぐにそのフォルダへ作り始める（終わるのは待たない。設定`autoBackup`がオフなら作らない）。
+/// アプリのデータのフォルダの中は`VALIDATION`。
+/// @returns 選んだ後の状態（選ばずに閉じた場合はnull）
+#[tauri::command]
+pub async fn choose_backup_folder(
+    window: WebviewWindow,
+    app_handle: AppHandle,
+) -> AppResult<Option<BackupFolderStatus>> {
+    run_blocking(move || {
+        let labels = Labels::for_language(crate::menu::current_language(&app_handle));
+        let dialog = app_handle
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(labels.folder_title);
+        let Some(folder) = pick_folder(dialog)? else {
+            return Ok(None);
+        };
+        ensure_outside_app_data(&folder, &app_data_dir(&app_handle)?)?;
+
+        let state = app_handle.state::<BackupFolderState>();
+        state.set_folder(Some(folder))?;
+        // 選んだことは保存できているため、作れなくても失敗にしない（次の確認の時に、やり直す）
+        if let Err(e) = crate::backup::check_auto_backup(&app_handle) {
+            log::warn!("Automatic backup failed: {}", e);
+        }
+        Ok(Some(state.status()))
+    })
+    .await
+}
+
+/// 追加の保存先が、アプリのデータのフォルダの中ではないことを確かめる（同じ場所に作っても、守りにならない）
+fn ensure_outside_app_data(folder: &Path, app_data_dir: &Path) -> AppResult<()> {
+    let resolve = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if resolve(folder).starts_with(resolve(app_data_dir)) {
+        return Err(AppError::Validation(
+            reason::BACKUP_FOLDER_IN_APP_DATA.to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// 自動のバックアップの追加の保存先を解除する（フォルダにあるバックアップは消さない）
+#[tauri::command]
+pub async fn clear_backup_folder(
+    state: State<'_, BackupFolderState>,
+) -> AppResult<BackupFolderStatus> {
+    state.set_folder(None)?;
+    Ok(state.status())
+}
+
+/// 自動のバックアップの追加の保存先を、システムのファイルマネージャーで開く
+///
+/// 選んでいない・フォルダが見つからない場合は`NOT_FOUND`。
+#[tauri::command]
+pub async fn show_backup_folder(app_handle: AppHandle) -> AppResult<()> {
+    // 止まったドライブでは、フォルダを確かめるだけでも戻らないことがある
+    run_blocking(move || {
+        let folder = app_handle
+            .state::<BackupFolderState>()
+            .folder()
+            .filter(|folder| folder.is_dir())
+            .ok_or_else(|| AppError::NotFound(reason::BACKUP_FOLDER_MISSING.to_string()))?;
+        tauri_plugin_opener::open_path(&folder, None::<&str>)
+            .map_err(|e| AppError::Io(format!("フォルダを開けませんでした: {}", e)))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +483,27 @@ mod tests {
                 file_name: "a.muspicebackup".to_string()
             }
         );
+    }
+
+    /// アプリのデータのフォルダと、その中は、追加の保存先にできない
+    #[test]
+    fn test_backup_folder_must_be_outside_app_data() {
+        let dir = TempDir::new();
+        let app_data = dir.path().join("app");
+        let backups = backups_dir(&app_data);
+        let outside = dir.path().join("app data copy");
+        fs::create_dir_all(&backups).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        for folder in [&app_data, &backups] {
+            assert!(matches!(
+                ensure_outside_app_data(folder, &app_data),
+                Err(AppError::Validation(_))
+            ));
+        }
+        assert!(ensure_outside_app_data(&outside, &app_data).is_ok());
+        // アプリのデータを含むフォルダは、選べる
+        assert!(ensure_outside_app_data(dir.path(), &app_data).is_ok());
     }
 
     fn meta() -> BackupMeta<'static> {

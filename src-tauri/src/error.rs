@@ -142,6 +142,8 @@ translatable_reasons! {
     IMPORT_NO_MUSIC_FILES = "importNoMusicFiles" => "インポートできる音楽ファイルがありません";
     IMPORT_CHOICE_PENDING = "importChoicePending" => "取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください";
     LIBRARY_XML_NO_TRACKS = "libraryXmlNoTracks" => "このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）";
+    BACKUP_FOLDER_IN_APP_DATA = "backupFolderInAppData" => "アプリのデータのフォルダの中は、追加の保存先にできません";
+    BACKUP_FOLDER_MISSING = "backupFolderMissing" => "追加の保存先のフォルダが見つかりません（ドライブの接続を確かめてください）";
     LOCATE_FILE_IN_LIBRARY = "locateFileInLibrary" => "選んだファイルは、ほかの曲としてライブラリにあります";
     LOCATE_FILE_UNSUPPORTED = "locateFileUnsupported" => "選んだファイルは、対応している音楽ファイルではありません";
     LOCATE_FILE_ALREADY_FOUND = "locateFileAlreadyFound" => "この曲のファイルは見つかっています";
