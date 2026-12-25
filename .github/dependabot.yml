@@ -30,8 +30,8 @@ updates:
           - 'minor'
           - 'patch'
     ignore:
-      # TypeScript 7は、svelte-check・typescript-eslint・@sveltejs/kitのpeerが`typescript` 6までのため見送る
-      # （#152）。3つとも7に対応したら、この指定を外して上げる
+      # TypeScript 7は、typescript-eslintのpeerが`typescript` 6.0までのため見送る（#119。svelte-checkと
+      # @sveltejs/kitは対応済み）。typescript-eslintが7に対応したら、この指定を外して上げる
       - dependency-name: 'typescript'
         versions:
           - '>=7.0.0'
