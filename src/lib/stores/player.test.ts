@@ -17,8 +17,10 @@ import {
   removeFromQueue,
   resetPlayer,
   restoreQueue,
+  toggleMute,
   toggleRepeat,
   toggleShuffle,
+  changeVolume,
   aiShuffleExcludedTrackIds,
   aiShuffleTarget,
   queueAiShuffleTrack,
@@ -44,6 +46,7 @@ beforeEach(() => {
   player.isShuffleEnabled = false;
   player.isAiShuffleEnabled = false;
   player.repeatMode = 'off';
+  player.volume = 1;
 });
 
 afterEach(() => {
@@ -320,6 +323,35 @@ describe('toggleRepeat', () => {
     expect(player.repeatMode).toBe('one');
     toggleRepeat();
     expect(player.repeatMode).toBe('off');
+  });
+});
+
+describe('changeVolume / toggleMute', () => {
+  it('音量を、0〜1に収めて変える', () => {
+    player.volume = 0.5;
+    changeVolume(0.25);
+    expect(player.volume).toBe(0.75);
+    changeVolume(0.5);
+    expect(player.volume).toBe(1);
+    changeVolume(-2);
+    expect(player.volume).toBe(0);
+  });
+
+  it('ミュートを解除すると、ミュートする前の音量に戻す', () => {
+    player.volume = 0.3;
+    toggleMute();
+    expect(player.volume).toBe(0);
+    toggleMute();
+    expect(player.volume).toBe(0.3);
+  });
+
+  it('音量を0まで下げた後に解除すると、最後にミュートした時の音量に戻す', () => {
+    player.volume = 0.6;
+    toggleMute();
+    toggleMute();
+    changeVolume(-1);
+    toggleMute();
+    expect(player.volume).toBe(0.6);
   });
 });
 

@@ -1,6 +1,8 @@
 <!--
   @component MiniPlayer
-  ミニプレーヤー（メインウィンドウの小さな表示）。アルバムアート・曲名・基本の操作だけを出す。
+  ミニプレーヤー（メインウィンドウの小さな表示）。アルバムアート・曲名・基本の操作だけを出し、
+  お気に入り・評価・シャッフル・リピート・音量は、ポインタを置いた時と、キーボードで中へ移った時に
+  出す（`extra`。見えない間も、キーボードと読み上げでは、いつもたどれる。ADR-182）。
 
   ウィンドウの大きさは`miniPlayer`（`set_mini_player`）が変える。この部品は、ウィンドウいっぱいに
   重ねて表示する（下では、通常の画面とプレーヤーが動き続ける。再生の制御はそちらが持つ）。
@@ -16,19 +18,30 @@
   } from '#lib/stores/playback.svelte.js';
   import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
+  import { ratioAt } from '#lib/utils/sliderBar.js';
   import AlbumArt from './AlbumArt.svelte';
+  import CurrentTrackMarks from './CurrentTrackMarks.svelte';
   import MarqueeText from './MarqueeText.svelte';
+  import RepeatButton from './RepeatButton.svelte';
+  import ShuffleButton from './ShuffleButton.svelte';
+  import VolumeControl from './VolumeControl.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import { Icon } from '#lib/components/ui/index.js';
 
   const track = $derived(player.currentTrack);
 
+  /**
+   * キーボードで中へ移っているか（隠している操作を出す）
+   *
+   * 押した時のフォーカスでは出さない（ポインタを離した後も、出たままになるため）。CSSの
+   * `:has(:focus-visible)`は、フォーカスが移っても描き直されないことがあるため、使わない。
+   */
+  let hasKeyboardFocus = $state(false);
+
   /** 進行バーを押した位置へ移る */
   function seekTo(event: MouseEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    if (rect.width <= 0 || player.duration <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    seekPlayback(ratio * player.duration);
+    if (player.duration <= 0) return;
+    seekPlayback(ratioAt(event.currentTarget as HTMLElement, event.clientX) * player.duration);
   }
 
   function handleProgressKeydown(event: KeyboardEvent) {
@@ -39,7 +52,12 @@
   }
 </script>
 
-<section class="mini-player" aria-label={m.miniPlayer.title}>
+<section
+  class={['mini-player', { 'keyboard-focus': hasKeyboardFocus }]}
+  aria-label={m.miniPlayer.title}
+  onfocusin={(event) => (hasKeyboardFocus = (event.target as Element).matches(':focus-visible'))}
+  onfocusout={() => (hasKeyboardFocus = false)}
+>
   <div class="art">
     <AlbumArt
       src={track ? albumArtUrl(track.id) : null}
@@ -54,7 +72,15 @@
       <div class="titles">
         {#if track}
           <MarqueeText text={track.title || track.fileName} class="mini-title" />
-          <MarqueeText text={track.artist || m.common.unknownArtist} class="mini-artist" />
+          <!-- アーティスト名と、お気に入り・評価を、同じ場所で入れ替える -->
+          <div class="subline">
+            <div class="artist">
+              <MarqueeText text={track.artist || m.common.unknownArtist} class="mini-artist" />
+            </div>
+            <div class="extra marks">
+              <CurrentTrackMarks {track} size="small" />
+            </div>
+          </div>
         {:else}
           <span class="mini-title">{m.player.noTrack}</span>
         {/if}
@@ -143,23 +169,31 @@
       >
         <Icon name="next" size={18} />
       </button>
-      <span class="time">
-        {formatDuration(player.currentTime, '0:00')} / {formatDuration(player.duration, '0:00')}
-      </span>
+      <div class="extra modes">
+        <ShuffleButton small />
+        <RepeatButton small />
+      </div>
+      <div class="extra volume">
+        <VolumeControl />
+      </div>
     </div>
 
-    <div
-      class="progress"
-      role="slider"
-      aria-label={m.player.seek}
-      aria-valuemin="0"
-      aria-valuemax="100"
-      aria-valuenow={Math.round(player.progress)}
-      tabindex="0"
-      onclick={seekTo}
-      onkeydown={handleProgressKeydown}
-    >
-      <div class="progress-fill" style="width: {player.progress}%"></div>
+    <div class="timeline">
+      <span class="time">{formatDuration(player.currentTime, '0:00')}</span>
+      <div
+        class="progress"
+        role="slider"
+        aria-label={m.player.seek}
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={Math.round(player.progress)}
+        tabindex="0"
+        onclick={seekTo}
+        onkeydown={handleProgressKeydown}
+      >
+        <div class="progress-fill" style="width: {player.progress}%"></div>
+      </div>
+      <span class="time">{formatDuration(player.duration, '0:00')}</span>
     </div>
   </div>
 </section>
@@ -169,7 +203,8 @@
 
   /* ウィンドウいっぱいに重ねる（通常の画面・プレーヤー・右サイドバーより手前） */
   .mini-player {
-    @apply fixed inset-0 flex items-center gap-3 p-3 bg-base-200 text-text-primary;
+    /* 音量のバーのドラッグで、曲名・時間の文字を選択しない */
+    @apply fixed inset-0 flex items-center gap-3 p-3 bg-base-200 text-text-primary select-none;
     z-index: 60;
   }
 
@@ -198,12 +233,50 @@
     @apply text-xs text-text-secondary;
   }
 
+  /* アーティスト名と、お気に入り・評価を重ねて置く（入れ替えても、ほかの位置が動かない） */
+  .subline {
+    @apply grid items-center;
+  }
+
+  .subline > * {
+    @apply min-w-0;
+    grid-area: 1 / 1;
+  }
+
+  .artist {
+    @apply transition-opacity duration-150;
+  }
+
+  /* 普段は隠す操作（場所は空けておき、出した時に、ほかの位置が動かない） */
+  .extra {
+    @apply opacity-0 transition-opacity duration-150;
+  }
+
+  /* ポインタを置いた時と、キーボードで中へ移った時に出す。`:active`は、音量のバーを押したまま
+     ウィンドウの外へ出た間も、出しておくため */
+  .mini-player:is(:hover, :active, .keyboard-focus) .extra {
+    @apply opacity-100;
+  }
+
+  .mini-player:is(:hover, :active, .keyboard-focus) .artist {
+    /* 見えない間も重なっているため、下のお気に入り・評価を押せるようにする */
+    @apply opacity-0 pointer-events-none;
+  }
+
   .window-buttons {
     @apply flex items-center gap-0.5 shrink-0;
   }
 
   .controls {
     @apply flex items-center gap-1;
+  }
+
+  .modes {
+    @apply flex items-center ml-1;
+  }
+
+  .volume {
+    @apply flex justify-end flex-1 min-w-0;
   }
 
   .icon-button {
@@ -230,12 +303,16 @@
     @apply bg-text-primary text-base-100 opacity-90;
   }
 
+  .timeline {
+    @apply flex items-center gap-2;
+  }
+
   .time {
-    @apply ml-auto text-[0.7rem] text-text-muted tabular-nums whitespace-nowrap;
+    @apply text-[0.7rem] leading-none text-text-muted tabular-nums whitespace-nowrap;
   }
 
   .progress {
-    @apply relative h-1.5 w-full rounded-full bg-base-400 cursor-pointer overflow-hidden;
+    @apply relative h-1.5 flex-1 min-w-0 rounded-full bg-base-400 cursor-pointer overflow-hidden;
   }
 
   .progress-fill {

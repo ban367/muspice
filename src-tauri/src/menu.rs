@@ -120,7 +120,7 @@ pub fn playback_control(id: &str) -> Option<PlaybackControl> {
     PLAYBACK_ITEMS
         .iter()
         .find(|(item_id, _)| *item_id == id)
-        .map(|(_, control)| *control)
+        .map(|(_, control)| control.clone())
 }
 
 /// メインウィンドウで行う操作の項目のIDから、フロントエンドへ送る操作を決める（ほかの項目は`None`）
