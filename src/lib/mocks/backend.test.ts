@@ -1075,6 +1075,54 @@ describe('再生統計', () => {
     expect(new Set(history.map((entry) => entry.trackId)).size).toBeLessThan(history.length);
   });
 
+  it('再生回数をリセットし、元に戻せる（その間の再生は残る）', async () => {
+    const statsOf = async (id: string) => {
+      const track = (await commands.getAllTracks()).find((t) => t.id === id)!;
+      return [track.playCount, track.skipCount, track.lastPlayedAt];
+    };
+    const history = await commands.getPlayHistory();
+    const { trackId } = history[0];
+    const [playCount, skipCount] = await statsOf(trackId);
+
+    const removed = await commands.resetPlayCounts([trackId, trackId]);
+    expect(removed.changes).toHaveLength(1);
+    expect(await statsOf(trackId)).toEqual([0, 0, null]);
+    // 再生履歴は残る
+    expect(await commands.getPlayHistory()).toEqual(history);
+    // もう一度リセットしても、変わる曲はない
+    expect((await commands.resetPlayCounts([trackId])).changes).toEqual([]);
+
+    const { lastPlayedAt } = await commands.incrementPlayCount(trackId);
+    await commands.restorePlays(removed);
+    expect(await statsOf(trackId)).toEqual([Number(playCount) + 1, skipCount, lastPlayedAt]);
+  });
+
+  it('再生履歴を消すと、その分の再生回数が減り、元に戻せる', async () => {
+    const history = await commands.getPlayHistory();
+    const { trackId } = history[0];
+    const plays = history.filter((entry) => entry.trackId === trackId);
+    const before = (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+
+    const removed = await commands.deletePlayHistory([plays[0].id]);
+    expect(removed.entries).toEqual([plays[0]]);
+    const after = (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+    expect(after.playCount).toBe(before.playCount - 1);
+    expect(await commands.getPlayHistory()).toHaveLength(history.length - 1);
+
+    await commands.restorePlays(removed);
+    expect(await commands.getPlayHistory()).toEqual(history);
+    expect((await commands.getAllTracks()).find((t) => t.id === trackId)).toEqual(before);
+  });
+
+  it('再生履歴をすべて消しても、再生回数は変わらない', async () => {
+    const tracks = await commands.getAllTracks();
+    const count = (await commands.getPlayHistory()).length;
+
+    expect(await commands.clearPlayHistory()).toBe(count);
+    expect(await commands.getPlayHistory()).toEqual([]);
+    expect(await commands.getAllTracks()).toEqual(tracks);
+  });
+
   it('スキップ回数を数える（再生回数・再生履歴は変えない）', async () => {
     const trackId = mockTrackId(2);
     const before = (await commands.getAllTracks()).find((t) => t.id === trackId)!;
