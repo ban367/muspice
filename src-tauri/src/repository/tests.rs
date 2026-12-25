@@ -1164,6 +1164,19 @@ fn test_delete_play_history_keeps_a_later_last_played_date() {
 
     delete_play_history(&conn, &[play]).unwrap();
     assert_eq!(play_stats(&conn, "t1"), (3, 0, Some(DAY3.to_string())));
+
+    // 再生回数が0の曲（リセットの後に、XMLから日時だけを取り込んだ曲）で、数えていない履歴を消した時も、変えない
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 0, 0, Some(DAY3));
+    let removed = delete_play_history(&conn, &[play]).unwrap();
+    assert!(removed.changes.is_empty());
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, Some(DAY3.to_string())));
+
+    // 数えている履歴を消して、再生回数が0になった時も同じ
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 1, 0, Some(DAY3));
+    delete_play_history(&conn, &[play]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, Some(DAY3.to_string())));
 }
 
 #[test]

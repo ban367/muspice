@@ -166,11 +166,12 @@ export function statsHandlers(
         const playCount = track.playCount - counted.filter((entry) => ids.has(entry.id)).length;
         const remaining = s.playHistory.find((entry) => entry.trackId === trackId);
         const isLastPlayDeleted = plays.some((entry) => entry.playedAt === track.lastPlayedAt);
-        const lastPlayedAt = isLastPlayDeleted ? (remaining?.playedAt ?? null) : track.lastPlayedAt;
+        // 再生回数が0になった時に残る履歴は、リセットの前のもの
+        const previousPlay = playCount === 0 ? null : (remaining?.playedAt ?? null);
         return changePlayStats(track, {
           playCount,
           skipCount: track.skipCount,
-          lastPlayedAt: playCount === 0 ? null : lastPlayedAt
+          lastPlayedAt: isLastPlayDeleted ? previousPlay : track.lastPlayedAt
         });
       });
       return { entries, changes };

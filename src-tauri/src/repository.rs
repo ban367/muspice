@@ -2019,14 +2019,15 @@ fn delete_track_plays(
     let is_last_play_deleted = entries
         .values()
         .any(|entry| before.last_played_at.as_ref() == Some(&entry.played_at));
-    let last_played_at = if play_count == 0 {
+    let last_played_at = if !is_last_play_deleted {
+        before.last_played_at.clone()
+    } else if play_count == 0 {
+        // 残る履歴は、リセットの前のもの
         None
-    } else if is_last_play_deleted {
+    } else {
         conn.prepare_cached("SELECT MAX(played_at) FROM play_history WHERE track_id = ?1")
             .and_then(|mut stmt| stmt.query_row([track_id], |row| row.get(0)))
             .map_err(database)?
-    } else {
-        before.last_played_at.clone()
     };
 
     let after = PlayStats {
