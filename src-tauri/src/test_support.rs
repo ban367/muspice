@@ -14,6 +14,7 @@
 use crate::models::Track;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// テスト用の一時フォルダ（破棄すると削除する）
 pub struct TempDir(PathBuf);
@@ -89,6 +90,20 @@ pub fn track(id: impl Into<String>, file_path: impl AsRef<Path>) -> Track {
 /// `UPDATE`する。
 pub fn insert_track(conn: &Connection, track: &Track) {
     crate::repository::insert_track(conn, track, None).expect("failed to insert a test track");
+}
+
+/// ロックを持ったままパニックしたスレッドを作り、ロックを壊す（壊れたロックを回復するテストに使う）
+pub fn poison<T: Send>(mutex: &Mutex<T>) {
+    let result = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let _guard = mutex.lock().expect("the lock is not poisoned yet");
+                panic!("panic while holding the lock");
+            })
+            .join()
+    });
+    assert!(result.is_err());
+    assert!(mutex.is_poisoned());
 }
 
 /// `track`の、追加日時と更新日時

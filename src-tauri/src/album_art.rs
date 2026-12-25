@@ -412,9 +412,9 @@ fn load_picture(app: &AppHandle, track_id: &str, cached: Option<CachedArt>) -> R
 fn load_and_cache(state: &AppState, track_id: &str, file_path: &str) -> Option<EmbeddedPicture> {
     let art = CachedArt::from(load_art(Path::new(file_path)));
 
-    if let Ok(mut cache) = state.album_art_cache.lock() {
-        cache.insert(track_id.to_string(), art.clone());
-    }
+    state
+        .lock_album_art_cache()
+        .insert(track_id.to_string(), art.clone());
     art.picture
 }
 
@@ -427,11 +427,7 @@ pub fn picture_for_track(
     track_id: &str,
     file_path: &str,
 ) -> Option<EmbeddedPicture> {
-    let cached = state
-        .album_art_cache
-        .lock()
-        .ok()
-        .and_then(|mut cache| cache.get(track_id));
+    let cached = state.lock_album_art_cache().get(track_id);
     match cached {
         Some(art) if art.is_current() => art.picture,
         _ => load_and_cache(state, track_id, file_path),
@@ -452,11 +448,7 @@ pub fn handle_request(app: AppHandle, request: Request<Vec<u8>>, responder: UriS
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
 
-        let cached = state
-            .album_art_cache
-            .lock()
-            .ok()
-            .and_then(|mut cache| cache.get(&track_id));
+        let cached = state.lock_album_art_cache().get(&track_id);
         let cached = match cached {
             Some(art) if art.folder.is_none() => {
                 responder.respond(picture_response(art.picture));
@@ -759,6 +751,24 @@ mod tests {
         // 埋め込みの画像を取り除くと、フォルダの画像に戻る
         assert!(remove_file_album_art(&track).unwrap());
         assert_eq!(load_art(&track).folder_image, Some(dir.path("cover.jpg")));
+    }
+
+    /// キャッシュのロックを持ったままパニックしたスレッドがあっても、キャッシュを使い続ける
+    #[test]
+    fn test_picture_for_track_recovers_a_poisoned_cache() {
+        let dir = TempDir::new();
+        let track = dir.track("01.wav");
+        fs::write(dir.path("cover.jpg"), jpeg(20, 20)).unwrap();
+        let path = track.to_str().unwrap();
+        let state = AppState::new(rusqlite::Connection::open_in_memory().unwrap());
+        assert!(picture_for_track(&state, "a", path).is_some());
+        crate::test_support::poison(&state.album_art_cache);
+
+        let is_cached = |id: &str| state.lock_album_art_cache().get(id).is_some();
+        assert!(is_cached("a"));
+        assert!(!is_cached("b"));
+        assert!(picture_for_track(&state, "b", path).is_some());
+        assert!(is_cached("b"));
     }
 
     #[test]
