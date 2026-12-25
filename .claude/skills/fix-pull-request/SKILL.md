@@ -25,12 +25,13 @@ PR概要（`repo`と`number`は、返信の手順でも使う）:
 Claude Codeのクラウドセッションでは、GraphQLを使えず、`gh pr`・`gh issue`・`gh repo view`も403になる。
 そのため、このスキルは、手元でもクラウドでも、REST API（`gh api repos/...`）を使う。
 
-スレッド一覧の`source`で、どちらの環境かを見分ける:
+スレッド一覧の`source`で、どの方法で取れたかを見分ける（ステップ6のresolveの方法が変わる）:
 
-- `graphql`: `isResolved`が分かり、ステップ6でresolveできる
-- `rest`: `isResolved`・`id`が`null`になる（RESTでは、resolveしたかが分からない）
-  - 対応済みかは、`replies`（返信の内容）と今のコードで判断する。判断できないものは、未resolvedとして扱う
-  - resolveはできないため、ステップ6の「GraphQLを使えない時」に従う
+- `graphql`: 手元。`isResolved`と`id`（threadId）が分かる
+- `ccr`: クラウドのセッション。`isResolved`が分かる。`id`は`null`で、resolveには`commentId`を使う
+- `rest`: どちらも使えない時。`isResolved`・`id`が`null`になる
+
+`isResolved`が`null`のスレッドは、`replies`（返信の内容）と今のコードで、対応済みかを判断する。判断できないものは、未resolvedとして扱う。
 
 ## 前提チェック
 
@@ -45,7 +46,7 @@ Claude Codeのクラウドセッションでは、GraphQLを使えず、`gh pr`�
 
 上記コンテキストを読み込み、以下を整理する:
 
-- 未resolved（`isResolved: false`。`source`が`rest`の時は、未対応と判断したもの）のスレッドを全件リストアップ
+- 未resolved（`isResolved: false`。`null`の時は、未対応と判断したもの）のスレッドを全件リストアップ
 - インラインコメント（ファイル・行情報付き）と一般コメントを区別する
 - 各コメントに含まれる指摘内容・要望・質問を把握する
 - レビューの種類を確認し、優先度を判断する:
@@ -87,7 +88,7 @@ Claude Codeのクラウドセッションでは、GraphQLを使えず、`gh pr`�
 
 ### ステップ3: コード修正
 
-AGENTS.mdおよび `.github/instructions/general.instructions.md` の規約に従い実装する:
+AGENTS.mdの規約に従い実装する:
 
 - 最小限の変更にとどめる（レビューコメントへの対応のみ）
 - 1関数1機能・スコープを狭く保つ
@@ -167,9 +168,9 @@ EOF
 
 ### ステップ6: スレッドresolve
 
-対応済みスレッドを `resolveReviewThread` GraphQL mutationでresolveする。
+対応済みスレッドをresolveする。対応不要と判断したスレッドも、理由を返信したうえでresolveする。方法は、スレッド一覧の`source`で変わる。
 
-threadIdはコンテキストで取得済みの `id`（`PRRT_...` 形式）を使用する:
+**`graphql`:** `resolveReviewThread` GraphQL mutationを使う。threadIdは、スレッド一覧の `id`（`PRRT_...` 形式）:
 
 ```bash
 JFILE=$(mktemp)
@@ -180,12 +181,13 @@ jq --arg tid "<PRRT_...>" '. + {variables: {threadId: $tid}}' "$JFILE" | gh api 
 rm -f "$JFILE"
 ```
 
-対応不要と判断したスレッドも理由を返信したうえでresolveする。
+**`ccr`:** クラウドのセッションだけにある経路を使う。`<commentId>`は、スレッド一覧の`commentId`:
 
-**GraphQLを使えない時（スレッド一覧の`source`が`rest`）:**
+```bash
+gh api -X POST repos/<repo>/pulls/<number>/ccr/comments/<commentId>/resolve
+```
 
-REST APIには、スレッドをresolveする方法がない。セッションに、スレッドをresolveできるGitHubのツールがあれば、それを使う。
-なければ、resolveせずに、完了報告で、対応済みのスレッドのURL（`https://github.com/<repo>/pull/<number>#discussion_r<commentId>`）を並べ、GitHubの画面でresolveするよう、ユーザーに頼む。
+**`rest`（か、上の方法が失敗した時）:** resolveせずに、完了報告で、対応済みのスレッドのURL（`https://github.com/<repo>/pull/<number>#discussion_r<commentId>`）を並べ、GitHubの画面でresolveするよう、ユーザーに頼む。
 
 ### 完了報告
 
