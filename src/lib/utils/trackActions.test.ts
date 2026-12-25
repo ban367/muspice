@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Track } from '#lib/types/models.js';
+import type { RemovedPlays, Track } from '#lib/types/models.js';
 
 vi.mock('#lib/bindings.js', () => ({
   // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
@@ -11,6 +11,9 @@ vi.mock('#lib/bindings.js', () => ({
       updatedTrackIds: trackIds,
       failedTracks: []
     })),
+    resetPlayCounts: vi.fn(),
+    deletePlayHistory: vi.fn(),
+    restorePlays: vi.fn(),
     logFrontendMessage: vi.fn(async () => {})
   },
   events: {}
@@ -23,6 +26,7 @@ vi.mock('#lib/queries/trackEditor.js', () => ({
 import { QueryClient } from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
 import { queryKeys } from '#lib/queries/keys.js';
+import { deletePlayHistory } from '#lib/queries/tracks.js';
 import { openTrackEditor } from '#lib/queries/trackEditor.js';
 import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { notifications } from '#lib/stores/error.svelte.js';
@@ -31,12 +35,14 @@ import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
 import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
 import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import {
+  canResetPlayCounts,
   canRewrite,
   editTracks,
   fileLocationAction,
   fileLocationLabel,
   openRewriteDialog,
   rateTracks,
+  resetTrackPlayCounts,
   runFileLocationAction
 } from './trackActions.js';
 
@@ -281,5 +287,102 @@ describe('評価', () => {
   it('選んでいなければ、何もしない', async () => {
     await rateTracks(new QueryClient(), [], 2);
     expect(commands.setRating).not.toHaveBeenCalled();
+  });
+});
+
+describe('再生回数のリセットと再生履歴の削除', () => {
+  const played = (id: string, playCount: number, lastPlayedAt: string | null = null) =>
+    ({ id, playCount, skipCount: 0, lastPlayedAt }) as Track;
+  const stats = (playCount: number, lastPlayedAt: string | null = null) => ({
+    playCount,
+    skipCount: 0,
+    lastPlayedAt
+  });
+
+  function setup(tracks: Track[]) {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.tracks.list, tracks);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const invalidated = () => invalidate.mock.calls.map(([filter]) => filter?.queryKey);
+    const counts = () =>
+      queryClient.getQueryData<Track[]>(queryKeys.tracks.list)?.map((track) => track.playCount);
+    return { queryClient, invalidated, counts };
+  }
+
+  it('再生もスキップもしていない曲だけなら、リセットできない', () => {
+    expect(canResetPlayCounts([played('a', 0)])).toBe(false);
+    expect(canResetPlayCounts([played('a', 0), played('b', 1)])).toBe(true);
+    expect(canResetPlayCounts([{ ...played('a', 0), skipCount: 1 }])).toBe(true);
+    expect(canResetPlayCounts([played('a', 0, '2026-10-01T00:00:00+00:00')])).toBe(true);
+  });
+
+  it('リセットした曲だけを書き換え、「元に戻す」で、受け取った値のまま戻す', async () => {
+    const removed: RemovedPlays = {
+      entries: [],
+      changes: [{ trackId: 'a', before: stats(5), after: stats(0) }]
+    };
+    vi.mocked(commands.resetPlayCounts).mockResolvedValueOnce(removed);
+    vi.mocked(commands.restorePlays).mockResolvedValueOnce([
+      { trackId: 'a', before: stats(1), after: stats(6) }
+    ]);
+    const tracks = [played('a', 5), played('b', 0), played('c', 3)];
+    const { queryClient, invalidated, counts } = setup(tracks);
+
+    await resetTrackPlayCounts(queryClient, [tracks[0], tracks[1]]);
+
+    expect(commands.resetPlayCounts).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+    expect(counts()).toEqual([0, 0, 3]);
+    // 曲の一覧と、変わらない再生履歴は取り直さない
+    expect(invalidated()).toEqual([
+      queryKeys.tracks.mostPlayedAll,
+      queryKeys.syncSelectionSummaries
+    ]);
+    expect(messages()).toEqual(['1曲の再生回数をリセットしました']);
+
+    notifications.items[0].action?.run();
+    await vi.waitFor(() => expect(counts()).toEqual([6, 0, 3]));
+    expect(commands.restorePlays).toHaveBeenCalledExactlyOnceWith(removed);
+    expect(messages()).toContain('再生の記録を元に戻しました');
+  });
+
+  it('変わった曲がなければ、知らせない', async () => {
+    vi.mocked(commands.resetPlayCounts).mockResolvedValueOnce({ entries: [], changes: [] });
+    const { queryClient, invalidated } = setup([played('a', 0)]);
+    await resetTrackPlayCounts(queryClient, [played('a', 0)]);
+    expect(messages()).toEqual([]);
+    expect(invalidated()).toEqual([]);
+  });
+
+  it('履歴を消すと、履歴を取り直し、曲ごとの再生回数を書き換える', async () => {
+    const entry = { id: 7, trackId: 'a', playedAt: '2026-10-01T00:00:00+00:00' };
+    vi.mocked(commands.deletePlayHistory).mockResolvedValueOnce({
+      entries: [entry, { ...entry, id: 8, trackId: 'b' }],
+      changes: [
+        { trackId: 'a', before: stats(5), after: stats(4) },
+        { trackId: 'b', before: stats(2), after: stats(1) }
+      ]
+    });
+    const { queryClient, invalidated, counts } = setup([played('a', 5), played('b', 2)]);
+
+    await deletePlayHistory(queryClient, [7, 8]);
+
+    expect(commands.deletePlayHistory).toHaveBeenCalledExactlyOnceWith([7, 8]);
+    expect(counts()).toEqual([4, 1]);
+    expect(invalidated()).toContainEqual(queryKeys.playHistory);
+    expect(messages()).toEqual(['再生履歴を2件削除し、その分の再生回数を減らしました']);
+    expect(notifications.items[0].action?.label).toBe('元に戻す');
+  });
+
+  it('失敗は、トーストで知らせて、投げない', async () => {
+    const error = { code: 'DATABASE', message: 'x' };
+    vi.mocked(commands.resetPlayCounts).mockRejectedValueOnce(error);
+    vi.mocked(commands.deletePlayHistory).mockRejectedValueOnce(error);
+    const { queryClient, counts } = setup([played('a', 5)]);
+
+    await resetTrackPlayCounts(queryClient, [played('a', 5)]);
+    await deletePlayHistory(queryClient, [1]);
+
+    expect(counts()).toEqual([5]);
+    expect(notifications.items.map((item) => item.type)).toEqual(['error', 'error']);
   });
 });

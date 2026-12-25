@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { makeTrack } from '#lib/testing/factories.js';
 import type { AlbumGroup, Track } from '#lib/types/models.js';
 import { queryKeys } from './keys.js';
-import { patchTrackInCache, patchTracksData, patchTracksInCache } from './trackCache.js';
+import {
+  patchEachTrackInCache,
+  patchTrackInCache,
+  patchTracksData,
+  patchTracksInCache
+} from './trackCache.js';
 
 function track(id: string, rating = 0): Track {
   return makeTrack(id, { rating });
@@ -21,11 +26,16 @@ function album(name: string, tracks: Track[]): AlbumGroup {
   };
 }
 
+/** どの曲も同じ値で書き換える時の、曲ごとの項目 */
+function patchesFor(trackIds: string[], patch: Partial<Track>) {
+  return new Map(trackIds.map((id) => [id, patch]));
+}
+
 describe('patchTracksData（1曲）', () => {
   it('曲の一覧の中の1曲を書き換える（元のデータは変えない）', () => {
     const tracks = [track('a'), track('b')];
 
-    const patched = patchTracksData(tracks, new Set(['b']), { rating: 5 });
+    const patched = patchTracksData(tracks, patchesFor(['b'], { rating: 5 }));
 
     expect(patched.map((t) => t.rating)).toEqual([0, 5]);
     expect(tracks[1].rating).toBe(0);
@@ -36,7 +46,7 @@ describe('patchTracksData（1曲）', () => {
   it('アルバムごとの曲の中の1曲を書き換える', () => {
     const albums = [album('X', [track('a')]), album('Y', [track('b'), track('c')])];
 
-    const patched = patchTracksData(albums, new Set(['c']), { isFavorite: true });
+    const patched = patchTracksData(albums, patchesFor(['c'], { isFavorite: true }));
 
     expect(patched[1].tracks.map((t) => t.isFavorite)).toEqual([false, true]);
     expect(patched[1].name).toBe('Y');
@@ -49,10 +59,10 @@ describe('patchTracksData（1曲）', () => {
     const albums = [album('X', [track('a')])];
     const empty: Track[] = [];
 
-    expect(patchTracksData(tracks, new Set(['z']), { rating: 5 })).toBe(tracks);
-    expect(patchTracksData(albums, new Set(['z']), { rating: 5 })).toBe(albums);
-    expect(patchTracksData(empty, new Set(['z']), { rating: 5 })).toBe(empty);
-    expect(patchTracksData(undefined, new Set(['z']), { rating: 5 })).toBeUndefined();
+    expect(patchTracksData(tracks, patchesFor(['z'], { rating: 5 }))).toBe(tracks);
+    expect(patchTracksData(albums, patchesFor(['z'], { rating: 5 }))).toBe(albums);
+    expect(patchTracksData(empty, patchesFor(['z'], { rating: 5 }))).toBe(empty);
+    expect(patchTracksData(undefined, patchesFor(['z'], { rating: 5 }))).toBeUndefined();
   });
 });
 
@@ -60,7 +70,7 @@ describe('patchTracksData', () => {
   it('複数の曲をまとめて書き換える（ほかの曲は同じ参照のまま）', () => {
     const tracks = [track('a'), track('b'), track('c')];
 
-    const patched = patchTracksData(tracks, new Set(['a', 'c', 'z']), { isFavorite: true });
+    const patched = patchTracksData(tracks, patchesFor(['a', 'c', 'z'], { isFavorite: true }));
 
     expect(patched.map((t) => t.isFavorite)).toEqual([true, false, true]);
     expect(patched[1]).toBe(tracks[1]);
@@ -70,7 +80,7 @@ describe('patchTracksData', () => {
   it('アルバムごとの曲も、まとめて書き換える', () => {
     const albums = [album('X', [track('a')]), album('Y', [track('b'), track('c')])];
 
-    const patched = patchTracksData(albums, new Set(['a', 'c']), { isFavorite: true });
+    const patched = patchTracksData(albums, patchesFor(['a', 'c'], { isFavorite: true }));
 
     expect(patched[0].tracks[0].isFavorite).toBe(true);
     expect(patched[1].tracks.map((t) => t.isFavorite)).toEqual([false, true]);
@@ -79,8 +89,8 @@ describe('patchTracksData', () => {
   it('対象の曲を含まない・対象がない場合は、同じ参照のまま返す', () => {
     const tracks = [track('a')];
 
-    expect(patchTracksData(tracks, new Set(['z']), { isFavorite: true })).toBe(tracks);
-    expect(patchTracksData(tracks, new Set<string>(), { isFavorite: true })).toBe(tracks);
+    expect(patchTracksData(tracks, patchesFor(['z'], { isFavorite: true }))).toBe(tracks);
+    expect(patchTracksData(tracks, new Map())).toBe(tracks);
   });
 });
 
@@ -121,5 +131,27 @@ describe('patchTrackInCache', () => {
     ).toBe(4);
     expect(queryClient.getQueryData<Track[]>(queryKeys.tracks.playlist('p1'))?.[0].rating).toBe(0);
     expect(queryClient.getQueryData(queryKeys.albums.list)).toBe(albumList);
+  });
+});
+
+describe('patchEachTrackInCache', () => {
+  it('曲ごとに違う値で書き換える', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.tracks.list, [track('a'), track('b'), track('c')]);
+
+    patchEachTrackInCache(
+      queryClient,
+      new Map([
+        ['a', { playCount: 3 }],
+        ['c', { playCount: 1, skipCount: 2 }]
+      ])
+    );
+
+    const tracks = queryClient.getQueryData<Track[]>(queryKeys.tracks.list)!;
+    expect(tracks.map((t) => [t.playCount, t.skipCount])).toEqual([
+      [3, 0],
+      [0, 0],
+      [1, 2]
+    ]);
   });
 });

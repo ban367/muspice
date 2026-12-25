@@ -987,6 +987,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 - `LibraryXmlImportResult`: `{ fileName, trackCount, matchedCount, updatedCount, unmatchedCount, unmatched: string[], playlistCount, skippedPlaylistCount }`（`trackCount`は、XMLの中の、ファイルの場所がある曲数。`unmatched`は、対応が付かなかった曲の場所の先頭200件）
 - 曲は、XMLの`Location`とライブラリの曲のパスを、M3Uの読み込みと同じ方法で突き合わせる
 - 対応が付いた曲は、再生回数（`Play Count`）・スキップ回数（`Skip Count`）を多い方、最後に再生した日時（`Play Date UTC`）を新しい方、追加した日時（`Date Added` → `created_at`）を古い方にする。`Loved`・`Favorited`が真の曲は、お気に入りにする。更新日時（`updated_at`）・再生履歴は変えない
+  - 多い方にするため、再生回数をリセットした曲（ADR-183）は、XMLの回数に戻る
   - XMLの再生回数・スキップ回数は、負の値を0、2147483647（`playCount`・`skipCount`の上限。下の「再生回数・スキップ回数・再生履歴」）を超える値を2147483647にして取り込む
 - `includePlaylists`が`true`なら、XMLのプレイリストごとにプレイリストを作る（対応が付いた曲だけを、XMLの順で。同じ名前があれば、M3Uの読み込みと同じく番号を付け、100文字に収める）。対応する曲が1つもないプレイリストは作らず、`skippedPlaylistCount`に数える。ライブラリ全体（`Master`）・決まったプレイリスト（`Distinguished Kind`）・フォルダ（`Folder`）は対象にしない
 - プロパティリストとして読めないファイル・曲が1つもないファイルは`VALIDATION`
@@ -1018,6 +1019,10 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 | `get_favorite_tracks`    | なし                                                     | `Track[]`               |
 | `get_most_played_tracks` | `limit?`                                                 | `Track[]`               |
 | `get_play_history`       | なし                                                     | `PlayHistoryEntry[]`    |
+| `reset_play_counts`      | `trackIds: string[]`                                     | `RemovedPlays`          |
+| `delete_play_history`    | `entryIds: number[]`                                     | `RemovedPlays`          |
+| `restore_plays`          | `removed: RemovedPlays`                                  | `PlayStatsChange[]`     |
+| `clear_play_history`     | なし                                                     | `number`                |
 | `show_in_folder`         | `trackId`                                                | `void`                  |
 | `open_project_page`      | なし                                                     | `void`                  |
 | `log_frontend_message`   | `level: 'error' \| 'warn'`, `message`                    | `void`                  |
@@ -1053,6 +1058,12 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
   - スキップ回数: 再生回数に数える前に、別の曲を再生し始めた時。鳴らした時間が2秒に満たない曲・最後まで再生された曲・停止・再生の失敗では数えない
 - `get_play_history`は、再生履歴を新しい順に返す（件数の上限はない。同じ曲が何度も出る）。`PlayHistoryEntry`: `{ id: number, trackId: string, playedAt: string }`（`playedAt`はRFC 3339のUTC）。曲の情報は含めず、フロントが全曲の一覧（`get_all_tracks`のキャッシュ）からトラックIDで引く。ライブラリから外した曲の履歴は、外部キーで消える
 - `get_most_played_tracks`は、再生回数の多い順（同じ回数なら、最近再生した曲が先）に返す（`limit`の既定は50）
+- 取り消し（ADR-183）: 更新日時（`updated_at`）は、どれも変えない
+  - `reset_play_counts`は、渡した曲の再生回数・スキップ回数を0、最後に再生した日時を値なしにする。再生履歴は消さない。見つからない曲がある場合は`NOT_FOUND`で、1曲も変えない。曲の右クリックのメニューの「再生回数をリセット」が呼ぶ
+  - `delete_play_history`は、渡した履歴を消し、その分の再生回数を減らす。数えている履歴（曲の履歴の新しい方から、再生回数の数だけ）のうち、消した件数だけ減らす（リセットの前の履歴を消しても減らない）。最後に再生した日時は、その再生を消した時だけ、残る履歴の新しい日時にする（残る履歴がない・再生回数が0になった時は値なし）。スキップ回数は変えない。すでにない履歴は飛ばす。再生履歴の画面で選んだ行の、右クリックのメニューの「再生履歴から削除」とDelete・Backspaceキーが呼ぶ
+  - `RemovedPlays`: `{ entries: PlayHistoryEntry[], changes: PlayStatsChange[] }`（消した履歴と、値が変わった曲。`reset_play_counts`の`entries`は空）。`PlayStatsChange`: `{ trackId, before: PlayStats, after: PlayStats }`、`PlayStats`: `{ playCount, skipCount, lastPlayedAt }`。フロントは、キャッシュの曲を`after`で書き換え、`changes`か`entries`があれば「元に戻す」の付いた通知を出す
+  - `restore_plays`は、`RemovedPlays`を受け取って元に戻す（通知の「元に戻す」）。履歴は元のIDで戻す。回数は、減らした数（`before - after`）を今の回数に足し、最後に再生した日時は新しい方にする（取り消した後に再生・スキップした分は残る）。ライブラリにもうない曲は飛ばす。日時として読めない値・負の回数は`VALIDATION`
+  - `clear_play_history`は、再生履歴をすべて消し、消した件数を返す。再生回数・最後に再生した日時は変えない。元に戻せないため、再生履歴の画面の「履歴をすべて削除...」が、先に確かめてから呼ぶ
 
 再生状態の保存と復元（ADR-028）:
 

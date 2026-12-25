@@ -2,8 +2,8 @@
   @component ContextMenu
   トラック用コンテキストメニュー。
   再生キューへの追加（次のキューに追加して再生・次のキューに追加・キューの末尾に追加・キューを置き換えて
-  再生）、プレイリスト追加、お気に入りの切り替え、評価、曲の情報の編集（別のウィンドウ。アルバムアートの変更も
-  そこで行う）、タグの一括ツール、ファイルの整理、形式の変換、音量の解析、削除などのアクションを提供する。
+  再生）、プレイリスト追加、お気に入りの切り替え、評価、再生回数のリセット、曲の情報の編集（別のウィンドウ。
+  アルバムアートの変更もそこで行う）、タグの一括ツール、ファイルの整理、形式の変換、音量の解析、削除などのアクションを提供する。
 -->
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -26,12 +26,14 @@
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
   import {
+    canResetPlayCounts,
     canRewrite,
     editTracks,
     fileLocationAction,
     fileLocationLabel,
     openRewriteDialog,
     rateTracks,
+    resetTrackPlayCounts,
     runFileLocationAction
   } from '#lib/utils/trackActions.js';
   import { formatRatingStars } from '#lib/utils/rating.js';
@@ -49,7 +51,7 @@
     onDeleteClose?: () => void;
     /** 選択した曲を、この一覧（プレイリスト）から外す操作（指定した一覧だけに項目を出す） */
     onRemoveFromList?: () => void;
-    /** 一覧から外す項目の表示名 */
+    /** 一覧から外す項目の表示名（再生履歴では、履歴を消す項目） */
     removeFromListLabel?: string;
   }
 
@@ -115,6 +117,12 @@
   /** 選択した曲すべてに、評価を付ける（失敗は、結果のダイアログかトーストで知らせる） */
   function handleRate(rating: number) {
     void rateTracks(queryClient, selectedTracks, rating);
+    onClose();
+  }
+
+  /** 選択した曲すべての再生回数をリセットする（通知の「元に戻す」で戻せる。失敗はトースト通知する） */
+  function handleResetPlayCounts() {
+    void resetTrackPlayCounts(queryClient, selectedTracks);
     onClose();
   }
 
@@ -257,6 +265,13 @@
       {/each}
     </MenuRadioGroup>
   </MenuSub>
+
+  <MenuItem onSelect={handleResetPlayCounts} disabled={!canResetPlayCounts(selectedTracks)}>
+    {#snippet icon()}
+      <Icon name="reset" class="menu-icon" />
+    {/snippet}
+    {m.contextMenu.resetPlayCounts}
+  </MenuItem>
 
   {#if hasAlbum || artists.length > 0}
     <MenuSeparator />

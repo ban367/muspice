@@ -4,13 +4,14 @@
 //! 全てのデータベース読み取り操作はこのモジュールを経由する。
 
 use crate::error::{AppError, AppResult, db_error};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::models::{
     AlbumGroup, AlbumSummary, ArtistSummary, GenreSummary, MAX_PLAY_COUNT, Metadata,
-    PlayHistoryEntry, ReplayGain, SortTags, Track, TrackCue, TrackDetails,
+    PlayHistoryEntry, PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays, ReplayGain,
+    SortTags, Track, TrackCue, TrackDetails,
 };
 use crate::track_relink::MissingTrack;
 
@@ -410,6 +411,15 @@ pub fn find_most_played_tracks(conn: &Connection, limit: i32) -> AppResult<Vec<T
     query_tracks(conn, &sql, &[&limit])
 }
 
+/// `id, track_id, played_at`の行を、再生履歴の1件にする
+fn map_play_history_row(row: &Row) -> rusqlite::Result<PlayHistoryEntry> {
+    Ok(PlayHistoryEntry {
+        id: row.get(0)?,
+        track_id: row.get(1)?,
+        played_at: row.get(2)?,
+    })
+}
+
 /// 再生履歴を取得（新しい順。同じ曲が何度も出る）
 ///
 /// 件数の上限はない（履歴は消さずに残し、一覧は、フロントが見えている行だけを描画する）。
@@ -423,13 +433,7 @@ pub fn find_play_history(conn: &Connection) -> AppResult<Vec<PlayHistoryEntry>> 
         .map_err(db_error("クエリの準備"))?;
 
     let entries = stmt
-        .query_map([], |row| {
-            Ok(PlayHistoryEntry {
-                id: row.get(0)?,
-                track_id: row.get(1)?,
-                played_at: row.get(2)?,
-            })
-        })
+        .query_map([], map_play_history_row)
         .map_err(db_error("再生履歴の取得"))?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(db_error("再生履歴の読み取り"))?;
@@ -1865,6 +1869,251 @@ pub fn increment_track_skip_count(conn: &Connection, track_id: &str) -> AppResul
     .optional()
     .map_err(db_error("スキップ回数の更新"))?
     .ok_or_else(|| AppError::NotFound("トラックが見つかりません".to_string()))
+}
+
+/// 曲の再生の記録を読む（ライブラリにない曲は`None`）
+fn find_play_stats(conn: &Connection, track_id: &str) -> AppResult<Option<PlayStats>> {
+    conn.prepare_cached("SELECT play_count, skip_count, last_played_at FROM tracks WHERE id = ?1")
+        .and_then(|mut stmt| {
+            stmt.query_row([track_id], |row| {
+                Ok(PlayStats {
+                    play_count: row.get(0)?,
+                    skip_count: row.get(1)?,
+                    last_played_at: row.get(2)?,
+                })
+            })
+            .optional()
+        })
+        .map_err(db_error("再生回数の取得"))
+}
+
+/// 曲の再生の記録を書く（再生統計だけの変更のため、`updated_at`は変えない）
+fn write_play_stats(conn: &Connection, track_id: &str, stats: &PlayStats) -> AppResult<()> {
+    conn.prepare_cached(
+        "UPDATE tracks SET play_count = ?1, skip_count = ?2, last_played_at = ?3 WHERE id = ?4",
+    )
+    .and_then(|mut stmt| {
+        stmt.execute(rusqlite::params![
+            stats.play_count,
+            stats.skip_count,
+            stats.last_played_at,
+            track_id
+        ])
+    })
+    .map_err(db_error("再生回数の更新"))?;
+    Ok(())
+}
+
+/// 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す（ADR-183）
+///
+/// 再生履歴は消さない。もとから再生もスキップもしていない曲は、結果に入れない。見つからない曲が
+/// あれば`NotFound`で、1曲も変えない。
+pub fn reset_play_stats(conn: &Connection, track_ids: &[String]) -> AppResult<RemovedPlays> {
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let mut changes = Vec::new();
+        for track_id in track_ids {
+            let before = find_play_stats(tx, track_id)?
+                .ok_or_else(|| AppError::NotFound("トラックが見つかりません".to_string()))?;
+            let after = PlayStats::default();
+            // 同じIDが2回渡された時の2回目も、ここで飛ばす
+            if before == after {
+                continue;
+            }
+            write_play_stats(tx, track_id, &after)?;
+            changes.push(PlayStatsChange {
+                track_id: track_id.clone(),
+                before,
+                after,
+            });
+        }
+        Ok(RemovedPlays {
+            entries: Vec::new(),
+            changes,
+        })
+    })
+}
+
+/// 再生履歴を消し、その分の再生回数を減らす（その再生を、なかったことにする。ADR-183）
+///
+/// - 再生回数は、曲の履歴を新しい方から再生回数の数だけ数えたものとみなし、その中で消した件数だけ
+///   減らす。再生回数をリセットした後に、リセットの前の履歴を消しても、リセットの後の回数は減らない
+///   （履歴より回数が多い曲（XMLから取り込んだ回数など）は、消した件数だけ減る）
+/// - 最後に再生した日時は、その再生を消した時だけ、残る履歴の新しい日時にする（なければ値なし）
+/// - スキップ回数は変えない
+///
+/// すでにない履歴は飛ばす。
+pub fn delete_play_history(conn: &Connection, ids: &[PlayHistoryId]) -> AppResult<RemovedPlays> {
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        let database = db_error("再生履歴の削除");
+        // 曲ごとの、消す履歴
+        let mut deleted: BTreeMap<String, BTreeMap<i64, PlayHistoryEntry>> = BTreeMap::new();
+        {
+            let mut select = tx
+                .prepare("SELECT id, track_id, played_at FROM play_history WHERE id = ?1")
+                .map_err(database)?;
+            for id in ids {
+                let entry = select
+                    .query_row([id.0], map_play_history_row)
+                    .optional()
+                    .map_err(database)?;
+                if let Some(entry) = entry {
+                    deleted
+                        .entry(entry.track_id.clone())
+                        .or_default()
+                        .insert(entry.id, entry);
+                }
+            }
+        }
+
+        let mut removed = RemovedPlays::default();
+        for (track_id, entries) in deleted {
+            let change = delete_track_plays(tx, &track_id, &entries)?;
+            removed.changes.extend(change);
+            removed.entries.extend(entries.into_values());
+        }
+        Ok(removed)
+    })
+}
+
+/// 1曲の再生履歴を消し、曲の再生の記録が変われば、変える前と後の値を返す（`delete_play_history`の1曲分）
+fn delete_track_plays(
+    conn: &Connection,
+    track_id: &str,
+    entries: &BTreeMap<i64, PlayHistoryEntry>,
+) -> AppResult<Option<PlayStatsChange>> {
+    let database = db_error("再生履歴の削除");
+    // 履歴の曲は、外部キーで必ずある
+    let Some(before) = find_play_stats(conn, track_id)? else {
+        return Ok(None);
+    };
+
+    // 再生回数に数えている履歴（新しい方から、再生回数の数だけ）のうち、消す件数
+    let counted_ids: Vec<i64> = conn
+        .prepare_cached(
+            "SELECT id FROM play_history WHERE track_id = ?1
+             ORDER BY played_at DESC, id DESC LIMIT ?2",
+        )
+        .and_then(|mut stmt| {
+            // 負の値（壊れたDB）は、SQLiteでは「上限なし」になるため、0にする
+            stmt.query_map(
+                rusqlite::params![track_id, before.play_count.max(0)],
+                |row| row.get(0),
+            )?
+            .collect()
+        })
+        .map_err(database)?;
+    let deleted_count = counted_ids
+        .iter()
+        .filter(|id| entries.contains_key(id))
+        .count();
+
+    let mut delete = conn
+        .prepare_cached("DELETE FROM play_history WHERE id = ?1")
+        .map_err(database)?;
+    for id in entries.keys() {
+        delete.execute([id]).map_err(database)?;
+    }
+
+    // 数えている履歴は、多くても再生回数の数だけのため、負にならない
+    let play_count = before.play_count - i32::try_from(deleted_count).unwrap_or(0);
+    let is_last_play_deleted = entries
+        .values()
+        .any(|entry| before.last_played_at.as_ref() == Some(&entry.played_at));
+    let last_played_at = if play_count == 0 {
+        None
+    } else if is_last_play_deleted {
+        conn.prepare_cached("SELECT MAX(played_at) FROM play_history WHERE track_id = ?1")
+            .and_then(|mut stmt| stmt.query_row([track_id], |row| row.get(0)))
+            .map_err(database)?
+    } else {
+        before.last_played_at.clone()
+    };
+
+    let after = PlayStats {
+        play_count,
+        skip_count: before.skip_count,
+        last_played_at,
+    };
+    if after == before {
+        return Ok(None);
+    }
+    write_play_stats(conn, track_id, &after)?;
+    Ok(Some(PlayStatsChange {
+        track_id: track_id.to_string(),
+        before,
+        after,
+    }))
+}
+
+/// 取り消した再生を、元に戻す（通知の「元に戻す」。ADR-183）
+///
+/// 取り消した後に再生・スキップした分は、残して足し合わせる（減らした回数を、今の回数に足す。
+/// 最後に再生した日時は、新しい方）。ライブラリにもうない曲と、すでにある履歴は飛ばす。
+/// 戻した曲の、変える前と後の値を返す。
+pub fn restore_plays(conn: &Connection, removed: &RemovedPlays) -> AppResult<Vec<PlayStatsChange>> {
+    crate::db::atomically(conn, db_error("トランザクション"), |tx| {
+        {
+            let database = db_error("再生履歴の復元");
+            let mut insert = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO play_history (id, track_id, played_at)
+                     SELECT ?1, id, ?3 FROM tracks WHERE id = ?2",
+                )
+                .map_err(database)?;
+            for entry in &removed.entries {
+                insert
+                    .execute(rusqlite::params![entry.id, entry.track_id, entry.played_at])
+                    .map_err(database)?;
+            }
+        }
+
+        let mut changes = Vec::new();
+        for change in &removed.changes {
+            let Some(current) = find_play_stats(tx, &change.track_id)? else {
+                continue;
+            };
+            let restored = PlayStats {
+                play_count: restored_count(
+                    current.play_count,
+                    change.before.play_count,
+                    change.after.play_count,
+                ),
+                skip_count: restored_count(
+                    current.skip_count,
+                    change.before.skip_count,
+                    change.after.skip_count,
+                ),
+                last_played_at: newer_stored(
+                    current.last_played_at.clone(),
+                    change.before.last_played_at.clone(),
+                ),
+            };
+            write_play_stats(tx, &change.track_id, &restored)?;
+            changes.push(PlayStatsChange {
+                track_id: change.track_id.clone(),
+                before: current,
+                after: restored,
+            });
+        }
+        Ok(changes)
+    })
+}
+
+/// 減らした分（`before - after`）を、今の回数に足す（上限で止める）
+fn restored_count(current: i32, before: i32, after: i32) -> i32 {
+    current.saturating_add(before.saturating_sub(after).max(0))
+}
+
+/// DBに保存する日時のうち、新しい方（片方しかなければ、その値）
+fn newer_stored(a: Option<String>, b: Option<String>) -> Option<String> {
+    let parsed = |value: &Option<String>| value.as_deref().and_then(crate::datetime::parse_stored);
+    if parsed(&b) > parsed(&a) { b } else { a }
+}
+
+/// 再生履歴をすべて消し、消した件数を返す（再生回数・最後に再生した日時は変えない。ADR-183）
+pub fn clear_play_history(conn: &Connection) -> AppResult<usize> {
+    conn.execute("DELETE FROM play_history", [])
+        .map_err(db_error("再生履歴の削除"))
 }
 
 /// ユニークなアーティスト一覧を取得（複数ある曲は、それぞれの値）
