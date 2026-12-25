@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@tanstack/svelte-query": "^6.4.10",
+    "@tanstack/svelte-query": "^6.4.11",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "bits-ui": "^2.24.1",
