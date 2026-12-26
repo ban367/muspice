@@ -850,6 +850,28 @@ export const commands = {
 	 */
 	getPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<PlayHistoryEntry[]>("get_play_history", undefined, options),
 	/**
+	 * 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す（複数のトラックを
+	 * まとめて指定できる。ADR-183）
+	 * 
+	 * 再生履歴は消さない。戻り値を`restore_plays`へ渡すと、元に戻せる。
+	 * 見つからないトラックがある場合は`NOT_FOUND`で、1曲も変えない。
+	 */
+	resetPlayCounts: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("reset_play_counts", { trackIds }, options),
+	/**
+	 * 選んだ再生履歴を消し、その分の再生回数を減らす（その再生を、なかったことにする。ADR-183）
+	 * 
+	 * 戻り値を`restore_plays`へ渡すと、元に戻せる。すでにない履歴は飛ばす。
+	 */
+	deletePlayHistory: (entryIds: PlayHistoryId[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("delete_play_history", { entryIds }, options),
+	/**
+	 * 取り消した再生（再生回数のリセット・再生履歴の削除）を、元に戻す（ADR-183）
+	 * 
+	 * 取り消した後に再生した分は、残して足し合わせる。戻した曲の、変える前と後の値を返す。
+	 */
+	restorePlays: (removed: RemovedPlays_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlayStatsChange_Serialize[]>("restore_plays", { removed }, options),
+	/** 再生履歴をすべて消し、消した件数を返す（再生回数と、最後に再生した日時は変えない。ADR-183） */
+	clearPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_play_history", undefined, options),
+	/**
 	 * トラックをライブラリから削除（データベースのみ）
 	 * 
 	 * ファイルは削除せず、データベースからのみ削除する。削除した曲の場所は記録し、再スキャン・フォルダの
@@ -967,6 +989,8 @@ export const MAX_CROSSFADE_SECONDS = 12 as const;
 
 export const MAX_NORMALIZATION_PREAMP_DB = 12 as const;
 
+export const MENU_SHORTCUTS = {"edit_track_info":"CmdOrCtrl+I","find":"CmdOrCtrl+F","import_files":"Shift+CmdOrCtrl+O","import_folder":"CmdOrCtrl+O","new_playlist":"CmdOrCtrl+N","new_smart_playlist":"Alt+CmdOrCtrl+N","rate_0":"Alt+CmdOrCtrl+0","rate_1":"Alt+CmdOrCtrl+1","rate_2":"Alt+CmdOrCtrl+2","rate_3":"Alt+CmdOrCtrl+3","rate_4":"Alt+CmdOrCtrl+4","rate_5":"Alt+CmdOrCtrl+5","settings":"CmdOrCtrl+,","show_in_finder":"Shift+CmdOrCtrl+R","show_shortcuts":"CmdOrCtrl+/","toggle_fullscreen":"Ctrl+CmdOrCtrl+F","toggle_mini_player":"Shift+CmdOrCtrl+M","toggle_sidebar":"CmdOrCtrl+\\"} as const;
+
 export const MIN_CROSSFADE_SECONDS = 1 as const;
 
 export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","backupFolderInAppData":"アプリのデータのフォルダの中は、追加の保存先にできません","backupFolderMissing":"追加の保存先のフォルダが見つかりません（ドライブの接続を確かめてください）","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","dateInvalid":"日付は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
@@ -1070,6 +1094,14 @@ export type AlbumSummary_Deserialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName?: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year?: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
@@ -1092,6 +1124,14 @@ export type AlbumSummary_Serialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
@@ -1956,7 +1996,9 @@ export type MenuCommand =
 /**  「評価」: 一覧で選んでいる曲すべてに、評価を付ける（半分の星の単位。0は評価を外す。ADR-176） */
 { type: "setRating"; rating: number } | 
 /**  「ライブラリの再読み込み...」: 確かめてから、すべての曲の情報をファイルから読み込み直す（ADR-128） */
-{ type: "reloadLibrary" };
+{ type: "reloadLibrary" } | 
+/**  「キーボードショートカット」: 使えるキーの一覧を開く（ADR-184） */
+{ type: "showShortcuts" };
 
 /**
  *  曲のタグ（編集画面で扱う項目）
@@ -2520,6 +2562,45 @@ export type PlayHistoryEntry = {
 	playedAt: string,
 };
 
+/**  再生履歴のID（`PlayHistoryEntry::id`。コマンドの引数に使う） */
+export type PlayHistoryId = number;
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats = PlayStats_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange = PlayStatsChange_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Deserialize = {
+	trackId: string,
+	before: PlayStats_Deserialize,
+	after: PlayStats_Deserialize,
+};
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Serialize = {
+	trackId: string,
+	before: PlayStats_Serialize,
+	after: PlayStats_Serialize,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Deserialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt?: string | null,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Serialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt: string | null,
+};
+
 /**
  *  再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
  *  メディアキー・コントロールセンターなどから）
@@ -2814,6 +2895,40 @@ export type RelocationResult_Serialize = {
 	relocatedCount: number,
 	/**  付け替えた後の再スキャンの結果（新しい場所が見つからず、再スキャンしなかった場合はnull） */
 	rescan: RescanResult | null,
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays = RemovedPlays_Serialize;
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Deserialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Deserialize[],
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Serialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Serialize[],
 };
 
 /**  ライブラリから削除した曲（画面に出す） */

@@ -3,6 +3,7 @@ import {
   isRiskyShortcut,
   recordShortcut,
   shortcutKeyNames,
+  shortcutKeySymbols,
   type KeyboardEventLike
 } from './globalShortcut.js';
 
@@ -39,6 +40,20 @@ describe('shortcutKeyNames', () => {
     expect(shortcutKeyNames('control+alt+Period')).toEqual(['Control', 'Option', '.']);
     expect(shortcutKeyNames('control+F5')).toEqual(['Control', 'F5']);
     expect(shortcutKeyNames('control+Nope')).toEqual([]);
+  });
+});
+
+describe('shortcutKeySymbols', () => {
+  it('修飾キーを、macOSの記号の順（⌃⌥⇧⌘）に並べる', () => {
+    expect(shortcutKeySymbols('control+alt+KeyP')).toEqual(['⌃', '⌥', 'P']);
+    expect(shortcutKeySymbols('shift+control+alt+super+ArrowUp')).toEqual([
+      '⌃',
+      '⌥',
+      '⇧',
+      '⌘',
+      '↑'
+    ]);
+    expect(shortcutKeySymbols('control+Nope')).toEqual([]);
   });
 });
 

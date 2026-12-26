@@ -22,6 +22,8 @@ export interface PlayHistoryPlayRow {
   kind: 'play';
   /** 行を見分けるID（履歴の1件ごと。同じ曲でも違う） */
   id: string;
+  /** 履歴のID（履歴を消す時に使う） */
+  entryId: number;
   /** 再生回数に数えた日時 */
   playedAt: Date;
   track: Track;
@@ -65,7 +67,7 @@ export function buildPlayHistoryRows(
       rows.push(currentDate);
     }
     currentDate.count++;
-    rows.push({ kind: 'play', id: `play:${entry.id}`, playedAt, track });
+    rows.push({ kind: 'play', id: `play:${entry.id}`, entryId: entry.id, playedAt, track });
   }
 
   return rows;

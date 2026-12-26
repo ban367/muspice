@@ -45,6 +45,8 @@ describe('sortByName', () => {
     ];
 
     expect(sortByName(albums).map((album) => album.artist)).toEqual(['C', 'B', 'A']);
+    // 降順でも、同じ並びのものは元の順のまま
+    expect(sortByName(albums, 'desc').map((album) => album.artist)).toEqual(['B', 'A', 'C']);
   });
 
   it('空の並び順の値は、ないものとして扱う', () => {

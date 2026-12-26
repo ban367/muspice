@@ -162,6 +162,9 @@ export const ja = {
     fetchGenres: 'ジャンル一覧の取得',
     setFavorite: 'お気に入りの変更',
     setRating: 'レーティングの設定',
+    resetPlayCounts: '再生回数のリセット',
+    deletePlayHistory: '再生履歴の削除',
+    restorePlays: '再生の記録を戻す操作',
     deleteTracks: '曲の削除',
     deleteTracksAndFiles: '曲とファイルの削除',
     reloadLibrary: 'ライブラリの再読み込み',
@@ -248,6 +251,11 @@ export const ja = {
     cueTracksSkipped: (count: number) =>
       `CUEシートの曲（${count}曲）は、対応していないため除きました`,
     tracksAlreadyInPlaylist: (name: string) => `すでに「${name}」に入っています`,
+    playCountsReset: (count: number) => `${count}曲の再生回数をリセットしました`,
+    playHistoryDeleted: (count: number) =>
+      `再生履歴を${count}件削除し、その分の再生回数を減らしました`,
+    playHistoryCleared: (count: number) => `再生履歴をすべて削除しました（${count}件）`,
+    playsRestored: '再生の記録を元に戻しました',
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
     tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
     playlistCreatedWithTracks: (name: string, count: number) =>
@@ -343,6 +351,7 @@ export const ja = {
     unmuteTitle: 'ミュートを解除 (M)',
     unmute: 'ミュートを解除',
     volume: '音量',
+    volumeTitle: '音量 (⌘↑ / ⌘↓)',
     /** イヤホンなどが外れて、再生を一時停止した（ADR-179） */
     outputDeviceLost: '出力デバイスが外れたため、一時停止しました'
   },
@@ -473,7 +482,9 @@ export const ja = {
   miniPlayer: {
     title: 'ミニプレーヤー',
     enter: 'ミニプレーヤーに切り替える',
+    enterTitle: 'ミニプレーヤーに切り替える (⇧⌘M)',
     exit: '通常の表示に戻す',
+    exitTitle: '通常の表示に戻す (⇧⌘M)',
     alwaysOnTop: '常に手前に表示',
     switchFailed: 'ミニプレーヤーの切り替え'
   },
@@ -979,7 +990,7 @@ export const ja = {
     description:
       'MusicBee・iTunes / ミュージックが書き出すライブラリのXML（iTunes形式）から、ファイルのタグには入っていない再生回数・最後に再生した日時・追加した日時・お気に入りを取り込みます。曲は、ファイル名とその上のフォルダの名前で対応を付けるため、先に曲をライブラリへ取り込んでおいてください',
     rules:
-      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません）',
+      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません。リセットした再生回数は、XMLの回数に戻ります）',
     musicBeeHint:
       'MusicBeeでは、設定の「ライブラリ」にある、ライブラリをiTunes形式のXMLで書き出す項目を有効にすると、ライブラリのファイルと同じフォルダにXMLが作られます',
     includePlaylists: 'プレイリストも取り込む（同じ名前があれば、番号を付けた名前で作ります）',
@@ -1013,6 +1024,8 @@ export const ja = {
     goToArtist: 'アーティストへ移動',
     /** 「評価」のサブメニューの、評価を外す項目 */
     noRating: 'なし',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: '再生回数をリセット',
     /** 評価を付けられなかった曲がある結果の画面 */
     ratingResultTitle: '評価の結果',
     deleteEllipsis: '削除...',
@@ -1161,6 +1174,59 @@ export const ja = {
       `グローバルホットキーを登録できませんでした（${actions}）。ほかのアプリが使っています。設定の「一般」で、別のキーに変えられます`
   },
 
+  /** キーボードショートカットの一覧（「ヘルプ」メニューから開く。ADR-184） */
+  shortcuts: {
+    title: 'キーボードショートカット',
+    note: '再生のキーは、文字の入力中は使えません',
+    groups: {
+      playback: '再生',
+      navigation: '移動と検索',
+      list: '曲の一覧',
+      editing: 'プレイリストと編集',
+      window: 'ウィンドウ'
+    },
+    items: {
+      toggle: '再生 / 一時停止',
+      previous: '前の曲',
+      next: '次の曲',
+      volumeUp: '音量を上げる',
+      volumeDown: '音量を下げる',
+      toggleMute: 'ミュートの切り替え',
+      toggleShuffle: 'シャッフルの切り替え',
+      toggleRepeat: 'リピートの切り替え',
+      find: '検索欄へ移る',
+      revealCurrentTrack: '再生中の曲を一覧で表示',
+      closeNowPlaying: 'Now Playingを閉じる',
+      expandTree: 'フォルダ・年代の一覧の項目を開く / 閉じる',
+      moveSelection: '選ぶ曲を移す（←→はグリッド表示など）',
+      moveToEnds: '最初 / 最後の曲へ移る',
+      extendSelection: '選ぶ範囲を広げる',
+      selectAll: 'すべて選ぶ',
+      activate: '選んだ曲を再生する / 項目を開く',
+      removeFromList: 'プレイリスト・再生キュー・再生履歴から外す',
+      showInFinder: 'ファイルの場所を開く',
+      rate: '評価を付ける（0は評価なし、1〜5は星の数）',
+      newPlaylist: '新規プレイリスト',
+      newSmartPlaylist: '新規オートプレイリスト',
+      importFolder: 'フォルダをインポート',
+      importFiles: 'ファイルをインポート',
+      editTrackInfo: '曲の情報を編集',
+      editAdjacentTrack: '編集画面で、前 / 次の曲へ移る',
+      toggleSidebar: 'サイドバーを表示 / 隠す',
+      toggleMiniPlayer: 'ミニプレーヤーの切り替え',
+      toggleFullscreen: 'フルスクリーンの切り替え',
+      settings: '設定を開く',
+      showShortcuts: 'キーボードショートカットの一覧'
+    },
+    /** 「または」の意味で、組み合わせの間に置く */
+    or: '/',
+    /** 続きのキー（⌥⌘0〜⌥⌘5）の間に置く */
+    rangeTo: '〜',
+    globalGroup: 'ほかのアプリを使っている間（グローバルホットキー）',
+    globalDisabled: '使っていません。設定の「一般」でオンにできます',
+    globalNone: 'キーを割り当てていません。設定の「一般」で割り当てられます'
+  },
+
   about: {
     title: 'Muspice について',
     version: (version: string) => `バージョン ${version}`,
@@ -1221,6 +1287,16 @@ export const ja = {
     noMatchesHint: '検索・フィルタ・カラムブラウザの条件を変えてください',
     clearFilters: '絞り込みを解除',
     filteredCount: (count: number, total: number) => `${count} / ${total}曲`,
+    /** アルバムの並び順のボタンとメニュー（アルバムの画面・アーティストの詳細） */
+    albumSort: {
+      title: 'アルバムの並び順',
+      name: '名前',
+      ascending: '昇順',
+      descending: '降順',
+      /** ボタンの名前（今の並び順） */
+      current: (field: string, descending: boolean) =>
+        `アルバムの並び順: ${field}（${descending ? '降順' : '昇順'}）`
+    },
     searchAlbums: 'アルバムを検索...',
     searchArtists: 'アーティストを検索...',
     searchGenres: 'ジャンルを検索...',
@@ -1285,7 +1361,12 @@ export const ja = {
     today: '今日',
     yesterday: '昨日',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: '時刻'
+    playedAt: '時刻',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: '再生履歴から削除',
+    clearPlayHistory: '履歴をすべて削除...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `再生履歴を${count}件すべて削除しますか？ 元に戻せません。再生回数と、最後に再生した日時は変わりません。`
   },
 
   playlists: {

@@ -105,6 +105,7 @@ use commands::{
     update_smart_playlist, update_sync_device, update_track_metadata,
 };
 use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
+use commands::{clear_play_history, delete_play_history, reset_play_counts, restore_plays};
 use commands::{
     delete_music_analysis, get_music_analysis_status, pick_ai_shuffle_track, start_music_analysis,
     stop_music_analysis,
@@ -281,6 +282,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_favorite_tracks,
             get_most_played_tracks,
             get_play_history,
+            reset_play_counts,
+            delete_play_history,
+            restore_plays,
+            clear_play_history,
             delete_tracks_command,
             delete_tracks_with_files_command,
             can_move_to_trash,
@@ -339,6 +344,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .constant("DEVICE_MUSIC_DIR", device_sync::MUSIC_DIR)
         .constant("DEVICE_PLAYLISTS_DIR", device_sync::PLAYLISTS_DIR)
         .constant("AUTO_BACKUP_KEEP", backup::AUTO_BACKUP_KEEP)
+        // メニューバーの項目のキー（キーボードショートカットの一覧に使う。ADR-184）
+        .constant("MENU_SHORTCUTS", menu::menu_shortcuts())
         // AIシャッフルで避ける曲（キューの今の位置の前後の件数。フロントが渡す）
         .constant("AI_SHUFFLE_EXCLUSION_WINDOW", ai_shuffle::EXCLUSION_WINDOW)
 }

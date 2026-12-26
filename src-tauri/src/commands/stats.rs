@@ -4,7 +4,10 @@ use super::metadata_cmd::file_state_of;
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
 use crate::metadata::{update_file_rating, validate_rating};
-use crate::models::{PlayCountUpdate, PlayHistoryEntry, Track};
+use crate::models::{
+    PlayCountUpdate, PlayHistoryEntry, PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays,
+    Track,
+};
 use crate::state::AppState;
 use crate::validation::validate_track_id;
 use std::collections::{BTreeMap, HashSet};
@@ -286,6 +289,79 @@ pub async fn get_play_history(state: State<'_, AppState>) -> AppResult<Vec<PlayH
     state.with_db(|db| crate::repository::find_play_history(db))
 }
 
+/// 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す（複数のトラックを
+/// まとめて指定できる。ADR-183）
+///
+/// 再生履歴は消さない。戻り値を`restore_plays`へ渡すと、元に戻せる。
+/// 見つからないトラックがある場合は`NOT_FOUND`で、1曲も変えない。
+#[tauri::command]
+pub async fn reset_play_counts(
+    track_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> AppResult<RemovedPlays> {
+    for track_id in &track_ids {
+        validate_track_id(track_id)?;
+    }
+
+    state.with_db(|db| crate::repository::reset_play_stats(db, &track_ids))
+}
+
+/// 選んだ再生履歴を消し、その分の再生回数を減らす（その再生を、なかったことにする。ADR-183）
+///
+/// 戻り値を`restore_plays`へ渡すと、元に戻せる。すでにない履歴は飛ばす。
+#[tauri::command]
+pub async fn delete_play_history(
+    entry_ids: Vec<PlayHistoryId>,
+    state: State<'_, AppState>,
+) -> AppResult<RemovedPlays> {
+    state.with_db(|db| crate::repository::delete_play_history(db, &entry_ids))
+}
+
+/// 取り消した再生（再生回数のリセット・再生履歴の削除）を、元に戻す（ADR-183）
+///
+/// 取り消した後に再生した分は、残して足し合わせる。戻した曲の、変える前と後の値を返す。
+#[tauri::command]
+pub async fn restore_plays(
+    removed: RemovedPlays,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<PlayStatsChange>> {
+    validate_removed_plays(&removed)?;
+
+    state.with_db(|db| crate::repository::restore_plays(db, &removed))
+}
+
+/// 再生履歴をすべて消し、消した件数を返す（再生回数と、最後に再生した日時は変えない。ADR-183）
+#[tauri::command]
+pub async fn clear_play_history(state: State<'_, AppState>) -> AppResult<u32> {
+    let deleted = state.with_db(|db| crate::repository::clear_play_history(db))?;
+    crate::library::to_count(deleted)
+}
+
+/// 元に戻す内容を確かめる（日時は、そのままDBに保存するため、読めない値は受け取らない）
+fn validate_removed_plays(removed: &RemovedPlays) -> AppResult<()> {
+    let invalid = || AppError::Validation("不正な再生の記録です".to_string());
+    let is_stored_date = |value: &str| crate::datetime::parse_stored(value).is_some();
+    let is_valid_stats = |stats: &PlayStats| {
+        stats.play_count >= 0
+            && stats.skip_count >= 0
+            && stats.last_played_at.as_deref().is_none_or(is_stored_date)
+    };
+
+    for entry in &removed.entries {
+        validate_track_id(&entry.track_id)?;
+        if !is_stored_date(&entry.played_at) {
+            return Err(invalid());
+        }
+    }
+    for change in &removed.changes {
+        validate_track_id(&change.track_id)?;
+        if !is_valid_stats(&change.before) || !is_valid_stats(&change.after) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,5 +623,45 @@ mod tests {
             let result = rate_tracks(&fixture.state, third, 10);
             assert_eq!(result.failed_tracks[0].current_rating, Some(0));
         });
+    }
+
+    #[test]
+    fn test_validate_removed_plays_rejects_unreadable_values() {
+        let id = "a1000000-0000-4000-8000-000000000001";
+        let day = "2026-10-01T10:00:00+00:00";
+        let removed = |track_id: &str, played_at: &str, play_count: i32, last_played: &str| {
+            let stats = PlayStats {
+                play_count,
+                skip_count: 0,
+                last_played_at: Some(last_played.to_string()),
+            };
+            RemovedPlays {
+                entries: vec![PlayHistoryEntry {
+                    id: 1,
+                    track_id: track_id.to_string(),
+                    played_at: played_at.to_string(),
+                }],
+                changes: vec![PlayStatsChange {
+                    track_id: track_id.to_string(),
+                    before: stats,
+                    after: PlayStats::default(),
+                }],
+            }
+        };
+
+        assert!(validate_removed_plays(&removed(id, day, 1, day)).is_ok());
+        // SQLiteの既定値の形の日時も、DBにあれば戻せる
+        assert!(validate_removed_plays(&removed(id, "2026-10-01 10:00:00", 1, day)).is_ok());
+        for invalid in [
+            removed("不正なID", day, 1, day),
+            removed(id, "昨日", 1, day),
+            removed(id, day, -1, day),
+            removed(id, day, 1, "昨日"),
+        ] {
+            assert!(matches!(
+                validate_removed_plays(&invalid),
+                Err(AppError::Validation(_))
+            ));
+        }
     }
 }

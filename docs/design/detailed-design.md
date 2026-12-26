@@ -223,6 +223,7 @@ export interface SmartPlaylist {
 - 名前の順の並び（アルバム・アーティスト・ジャンルの一覧、アーティストのアルバム、ジャンルの曲、曲の一覧のタイトル・アーティスト・アルバムでの並び替え）は、並び順に使う値（ソート用のタグ）があればその値で、なければ表示用の名前で並べる（ADR-036）
   - 比較は、フロントエンドが言語に合わせて行う（`#lib/utils/nameSort`の`Intl.Collator('ja')`。五十音順。ひらがなとカタカナ・大文字と小文字・全角と半角の違いは、ほかが同じ時の順にだけ使う）。先頭の冠詞（The など）は無視しない
   - 一覧（`AlbumSummary`・`ArtistSummary`・`AlbumGroup`）は、並び順に使う値を`sortName`で返す。アルバムは、アルバムの曲の`album_sort`のうち最初に見つかったもの。アーティストは、まとめたアーティストの読み（アルバムアーティストでまとめた曲は`album_artist_sort`、なければ曲のアーティストが同じ名前の時の`artist_sort`。曲のアーティストでまとめた曲は`artist_sort`）のうち最初に見つかったもの。アルバムの一覧は、まとめたアーティストの読みも同じ規則で`artistSortName`に返す（アルバムの画面のリスト表示で、アルバムアーティストを並べる。ADR-076）
+  - アルバムの一覧は、並べ替えに使う年（`year`）と追加した日時（`addedAt`）も返す（ADR-177）。年は、アルバムの曲の年のうち最も多いもの（同じ数なら古い方。年のある曲がなければnull）。追加した日時は、アルバムの曲の`created_at`のうち最も新しいもの（「最近追加した曲」と同じ）。`AlbumGroup`には含めず、フロントエンドが曲から同じ規則で求める（`#lib/utils/albumArtists`の`albumYear`・`albumAddedAt`。アルバムのない曲のまとまりは、年がないものとして扱う）
   - コマンドが返す一覧の順は、Rust側で正規化（NFKC → 小文字 → カタカナをひらがなに）した値の文字コード順（代表の曲を選ぶ時の順でもある）。画面に出す順は、フロントエンドが上の比較で並べ直したもの
 
 ### 検索
@@ -252,7 +253,7 @@ export interface SmartPlaylist {
 | `get_genres`                       | なし                                      | `GenreSummary[]`  | ジャンルの一覧（名前順。ジャンルが複数ある曲は、それぞれのジャンルに入る）。代表の曲は、ジャンルの最初の曲                                                                                                                                                                                                                                                                           |
 | `get_genre_tracks`                 | `genre: string`                           | `Track[]`         | ジャンルの曲（ジャンルが複数ある曲は、そのどれかが一致する曲。アルバムをまとめるアーティスト → アルバム → アルバムの中の並び）                                                                                                                                                                                                                                                       |
 
-一覧（`AlbumSummary`・`ArtistSummary`・`GenreSummary`）は`name`・`trackCount`・`totalDuration`・`representativeTrackId`（アルバムアートの取得に使う）を持ち、曲は含まない（アルバムは`artist`・`sortName`・`artistSortName`、アーティストは`albumCount`と`sortName`も持つ）。見つからないアルバムなどの曲は、空の一覧を返す。
+一覧（`AlbumSummary`・`ArtistSummary`・`GenreSummary`）は`name`・`trackCount`・`totalDuration`・`representativeTrackId`（アルバムアートの取得に使う）を持ち、曲は含まない（アルバムは`artist`・`sortName`・`artistSortName`・`year`・`addedAt`、アーティストは`albumCount`と`sortName`も持つ）。見つからないアルバムなどの曲は、空の一覧を返す。
 
 アルバムは名前だけでは決まらないため、フロントは`name`と`artist`の組（`#lib/utils/albumKey`の`albumKey`）で識別する。
 
@@ -660,14 +661,15 @@ export interface SmartPlaylist {
 | 表示       | フルスクリーン切替（⌃⌘F）・サイドバーを表示/隠す（⌘\）・ミニプレーヤー（⇧⌘M）                                                                                                              |
 | 再生       | 再生 / 一時停止・次の曲・前の曲・音量・ミュート・シャッフル・リピート（キーなし。`PlaybackControl`）                                                                                       |
 | ウインドウ | しまう（⌘M）・拡大/縮小・すべてを手前に移動（OSがウインドウの一覧を足す。`WINDOW_SUBMENU_ID`）                                                                                             |
-| ヘルプ     | Muspice について・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                                                                       |
+| ヘルプ     | Muspice について・キーボードショートカット（⌘/。ADR-184）・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                              |
 
-- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`と、`{ type: 'setRating', rating }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）。評価（`setRating`）だけは、メインウィンドウを前面にしていない時は送らない（ADR-176）
+- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' | 'showShortcuts' }`と、`{ type: 'setRating', rating }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）。評価（`setRating`）だけは、メインウィンドウを前面にしていない時は送らない（ADR-176）
 - メインウィンドウでダイアログを開く・表示を切り替える項目（「フォルダをインポート...」「ファイルをインポート...」「Muspice について」「ミニプレーヤー」。イベントは`OpenImportDialog`・`ImportFilesRequested`・`ShowAboutDialog`・`ToggleMiniPlayer`）も、`MenuCommand`と同じ決まりで送る（`menu::send_to_main_window`: 曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し、ほかの時はメインウィンドウを前面に出してから送る。メニューバーに常駐して隠している間に選んでも、見えない所でダイアログを開かない）。フロントエンドは、ダイアログを開いている間は受け付けない（`menuCommands`の`isMenuBlocked`。開いているダイアログの上に、別のダイアログを重ねない。ADR-156）
-- フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索は、ミニプレーヤーの間は通常の表示に戻してから行う
+- フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索・キーボードショートカットは、ミニプレーヤーの間は通常の表示に戻してから行う
   - 新規プレイリスト: サイドバーの「+」と同じく、名前の入力を開く（サイドバーのプレイリストの一覧が受け持つ）
   - 検索: 表示中の画面の一覧の検索欄（`LibraryHeader`の入力欄）へ移り、文字を選ぶ。検索欄のない画面では、曲の画面を開いてから移る。Now Playingの画面は閉じる
   - ライブラリの再読み込み: 確かめてから、すべての曲の情報をファイルから読み込み直す（`refresh_library_metadata`。メインウィンドウのレイアウトが受け持ち、`stores/libraryReload.ts`が行う）。始めた時と終わった時にトーストで知らせ、終わったら曲の一覧のキャッシュを取り直させる。確かめている間・読み込んでいる間に選んでも、始め直さない（読み込んでいる間は、読み込み中であることを知らせる。ADR-128）
+  - キーボードショートカット: 使えるキーの一覧のダイアログを開く（`ShortcutsDialog`）。メニューの項目のキーは、`menu.rs`の表を書き出した定数`MENU_SHORTCUTS`（項目のIDとキーの対応）から出す（ADR-184）
   - 曲の情報を編集・ファイルの場所を開く・アルバムへ移動・アーティストへ移動: 一覧で選んでいる曲（`followSelectedTrack`で一覧が出している曲。`ui.selectedTrack`の`tracks`）が対象で、右クリックのメニューと同じ動き（編集画面は選んでいる曲を一覧の順で、ほかは最後に選んだ曲。複数のアーティストの曲は、最初のアーティストへ移る）。選んでいない・ミニプレーヤーの間は何もしない
   - 評価: 一覧で選んでいる曲すべてに付ける（右クリックのメニューの「評価」と同じ。`#lib/utils/trackActions`の`rateTracks`）。確かめる画面を挟まずにファイルへ書くため、ほかの項目の決まりに加えて、入力欄にフォーカスがある時と、Now Playingの画面を一覧に重ねている間も何もしない（ADR-176）
 - 「再生」メニューにキーを割り当てないのは、ウィンドウの中のキー操作（Space・Sなど）と同じキーをメニューに割り当てると、入力欄への入力中にもメニューが受け取るため。メインウィンドウで行う操作のキーは、どれも⌘付きで、入力欄で使うキーと重ならない
@@ -1014,6 +1016,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 - `LibraryXmlImportResult`: `{ fileName, trackCount, matchedCount, updatedCount, unmatchedCount, unmatched: string[], playlistCount, skippedPlaylistCount }`（`trackCount`は、XMLの中の、ファイルの場所がある曲数。`unmatched`は、対応が付かなかった曲の場所の先頭200件）
 - 曲は、XMLの`Location`とライブラリの曲のパスを、M3Uの読み込みと同じ方法で突き合わせる
 - 対応が付いた曲は、再生回数（`Play Count`）・スキップ回数（`Skip Count`）を多い方、最後に再生した日時（`Play Date UTC`）を新しい方、追加した日時（`Date Added` → `created_at`）を古い方にする。`Loved`・`Favorited`が真の曲は、お気に入りにする。更新日時（`updated_at`）・再生履歴は変えない
+  - 多い方にするため、再生回数をリセットした曲（ADR-183）は、XMLの回数に戻る
   - XMLの再生回数・スキップ回数は、負の値を0、2147483647（`playCount`・`skipCount`の上限。下の「再生回数・スキップ回数・再生履歴」）を超える値を2147483647にして取り込む
 - `includePlaylists`が`true`なら、XMLのプレイリストごとにプレイリストを作る（対応が付いた曲だけを、XMLの順で。同じ名前があれば、M3Uの読み込みと同じく番号を付け、100文字に収める）。対応する曲が1つもないプレイリストは作らず、`skippedPlaylistCount`に数える。ライブラリ全体（`Master`）・決まったプレイリスト（`Distinguished Kind`）・フォルダ（`Folder`）は対象にしない
 - プロパティリストとして読めないファイル・曲が1つもないファイルは`VALIDATION`
@@ -1045,6 +1048,10 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 | `get_favorite_tracks`    | なし                                                     | `Track[]`               |
 | `get_most_played_tracks` | `limit?`                                                 | `Track[]`               |
 | `get_play_history`       | なし                                                     | `PlayHistoryEntry[]`    |
+| `reset_play_counts`      | `trackIds: string[]`                                     | `RemovedPlays`          |
+| `delete_play_history`    | `entryIds: number[]`                                     | `RemovedPlays`          |
+| `restore_plays`          | `removed: RemovedPlays`                                  | `PlayStatsChange[]`     |
+| `clear_play_history`     | なし                                                     | `number`                |
 | `show_in_folder`         | `trackId`                                                | `void`                  |
 | `open_project_page`      | なし                                                     | `void`                  |
 | `log_frontend_message`   | `level: 'error' \| 'warn'`, `message`                    | `void`                  |
@@ -1080,6 +1087,12 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
   - スキップ回数: 再生回数に数える前に、別の曲を再生し始めた時。鳴らした時間が2秒に満たない曲・最後まで再生された曲・停止・再生の失敗では数えない
 - `get_play_history`は、再生履歴を新しい順に返す（件数の上限はない。同じ曲が何度も出る）。`PlayHistoryEntry`: `{ id: number, trackId: string, playedAt: string }`（`playedAt`はRFC 3339のUTC）。曲の情報は含めず、フロントが全曲の一覧（`get_all_tracks`のキャッシュ）からトラックIDで引く。ライブラリから外した曲の履歴は、外部キーで消える
 - `get_most_played_tracks`は、再生回数の多い順（同じ回数なら、最近再生した曲が先）に返す（`limit`の既定は50）
+- 取り消し（ADR-183）: 更新日時（`updated_at`）は、どれも変えない
+  - `reset_play_counts`は、渡した曲の再生回数・スキップ回数を0、最後に再生した日時を値なしにする。再生履歴は消さない。見つからない曲がある場合は`NOT_FOUND`で、1曲も変えない。曲の右クリックのメニューの「再生回数をリセット」が呼ぶ
+  - `delete_play_history`は、渡した履歴を消し、その分の再生回数を減らす。数えている履歴（曲の履歴の新しい方から、再生回数の数だけ）のうち、消した件数だけ減らす（リセットの前の履歴を消しても減らない）。最後に再生した日時は、その再生を消した時だけ、残る履歴の新しい日時にする（残る履歴がない・再生回数が0になった時は値なし）。スキップ回数は変えない。すでにない履歴は飛ばす。再生履歴の画面で選んだ行の、右クリックのメニューの「再生履歴から削除」とDelete・Backspaceキーが呼ぶ
+  - `RemovedPlays`: `{ entries: PlayHistoryEntry[], changes: PlayStatsChange[] }`（消した履歴と、値が変わった曲。`reset_play_counts`の`entries`は空）。`PlayStatsChange`: `{ trackId, before: PlayStats, after: PlayStats }`、`PlayStats`: `{ playCount, skipCount, lastPlayedAt }`。フロントは、キャッシュの曲を`after`で書き換え、`changes`か`entries`があれば「元に戻す」の付いた通知を出す
+  - `restore_plays`は、`RemovedPlays`を受け取って元に戻す（通知の「元に戻す」）。履歴は元のIDで戻す。回数は、減らした数（`before - after`）を今の回数に足し、最後に再生した日時は新しい方にする（取り消した後に再生・スキップした分は残る）。ライブラリにもうない曲は飛ばす。日時として読めない値・負の回数は`VALIDATION`
+  - `clear_play_history`は、再生履歴をすべて消し、消した件数を返す。再生回数・最後に再生した日時は変えない。元に戻せないため、再生履歴の画面の「履歴をすべて削除...」が、先に確かめてから呼ぶ
 
 再生状態の保存と復元（ADR-028）:
 

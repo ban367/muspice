@@ -221,6 +221,9 @@ export const en: Messages = {
     fetchGenres: 'Loading genres',
     setFavorite: 'Updating favorites',
     setRating: 'Setting rating',
+    resetPlayCounts: 'Resetting play counts',
+    deletePlayHistory: 'Deleting play history',
+    restorePlays: 'Restoring the plays',
     deleteTracks: 'Deleting tracks',
     deleteTracksAndFiles: 'Deleting tracks and files',
     reloadLibrary: 'Reloading the library',
@@ -305,6 +308,12 @@ export const en: Messages = {
     cueTracksSkipped: (count) =>
       `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
     tracksAlreadyInPlaylist: (name) => `Already in "${name}"`,
+    playCountsReset: (count) => `Reset the play count of ${plural(count, 'track', 'tracks')}`,
+    playHistoryDeleted: (count) =>
+      `Deleted ${plural(count, 'play', 'plays')} from the history and lowered the play counts to match`,
+    playHistoryCleared: (count) =>
+      `Deleted the whole play history (${plural(count, 'play', 'plays')})`,
+    playsRestored: 'Restored the plays',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
     tracksRestoredToPlaylist: (count) =>
@@ -399,6 +408,7 @@ export const en: Messages = {
     unmuteTitle: 'Unmute (M)',
     unmute: 'Unmute',
     volume: 'Volume',
+    volumeTitle: 'Volume (⌘↑ / ⌘↓)',
     outputDeviceLost: 'Paused because the output device was disconnected'
   },
 
@@ -512,7 +522,9 @@ export const en: Messages = {
   miniPlayer: {
     title: 'Mini Player',
     enter: 'Switch to the mini player',
+    enterTitle: 'Switch to the mini player (⇧⌘M)',
     exit: 'Return to the full window',
+    exitTitle: 'Return to the full window (⇧⌘M)',
     alwaysOnTop: 'Always on top',
     switchFailed: 'Switching the mini player'
   },
@@ -982,7 +994,7 @@ export const en: Messages = {
     description:
       'Imports play counts, last played dates, dates added and favorites, which are not stored in file tags, from the library XML (iTunes format) written by MusicBee or iTunes / Music. Tracks are matched by the file name and the names of the folders above it, so import the tracks into the library first',
     rules:
-      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding)',
+      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding; play counts you have reset go back to those in the XML)',
     musicBeeHint:
       'In MusicBee, enable the option to export the library as an iTunes-formatted XML file in the Library preferences; the XML is created next to the library file',
     includePlaylists: 'Also import playlists (a number is added to the name when it is taken)',
@@ -1014,6 +1026,8 @@ export const en: Messages = {
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
     noRating: 'None',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: 'Reset Play Count',
     ratingResultTitle: 'Rating Result',
     deleteEllipsis: 'Delete...',
     addToPlaylist: 'Add to Playlist',
@@ -1147,6 +1161,56 @@ export const en: Messages = {
       `Could not register the global shortcuts (${actions}). Another app is using them. You can assign different keys under General in Settings`
   },
 
+  shortcuts: {
+    title: 'Keyboard Shortcuts',
+    note: 'Playback keys are not available while typing',
+    groups: {
+      playback: 'Playback',
+      navigation: 'Navigation and Search',
+      list: 'Song Lists',
+      editing: 'Playlists and Editing',
+      window: 'Window'
+    },
+    items: {
+      toggle: 'Play / Pause',
+      previous: 'Previous track',
+      next: 'Next track',
+      volumeUp: 'Increase volume',
+      volumeDown: 'Decrease volume',
+      toggleMute: 'Toggle mute',
+      toggleShuffle: 'Toggle shuffle',
+      toggleRepeat: 'Toggle repeat',
+      find: 'Go to the search field',
+      revealCurrentTrack: 'Show the current track in the list',
+      closeNowPlaying: 'Close Now Playing',
+      expandTree: 'Expand / collapse an item in the folder and year lists',
+      moveSelection: 'Move the selection (← → in grid view and similar)',
+      moveToEnds: 'Go to the first / last song',
+      extendSelection: 'Extend the selection',
+      selectAll: 'Select all',
+      activate: 'Play the selected song / open the item',
+      removeFromList: 'Remove from the playlist, the queue or the play history',
+      showInFinder: 'Show in Finder',
+      rate: 'Rate (0 clears the rating, 1–5 set the stars)',
+      newPlaylist: 'New playlist',
+      newSmartPlaylist: 'New auto playlist',
+      importFolder: 'Import a folder',
+      importFiles: 'Import files',
+      editTrackInfo: 'Edit song info',
+      editAdjacentTrack: 'Go to the previous / next song in the editor',
+      toggleSidebar: 'Show / hide the sidebar',
+      toggleMiniPlayer: 'Toggle the mini player',
+      toggleFullscreen: 'Toggle full screen',
+      settings: 'Open Settings',
+      showShortcuts: 'Show keyboard shortcuts'
+    },
+    or: '/',
+    rangeTo: '–',
+    globalGroup: 'While Using Other Apps (Global Shortcuts)',
+    globalDisabled: 'Turned off. You can turn them on under General in Settings',
+    globalNone: 'No keys assigned. You can assign them under General in Settings'
+  },
+
   about: {
     title: 'About Muspice',
     version: (version) => `Version ${version}`,
@@ -1201,6 +1265,14 @@ export const en: Messages = {
     noMatchesHint: 'Change the search, the filters or the column browser selection',
     clearFilters: 'Clear Filters',
     filteredCount: (count, total) => `${count} of ${plural(total, 'song', 'songs')}`,
+    albumSort: {
+      title: 'Sort Albums By',
+      name: 'Name',
+      ascending: 'Ascending',
+      descending: 'Descending',
+      current: (field, descending) =>
+        `Album order: ${field} (${descending ? 'descending' : 'ascending'})`
+    },
     searchAlbums: 'Search albums...',
     searchArtists: 'Search artists...',
     searchGenres: 'Search genres...',
@@ -1266,7 +1338,12 @@ export const en: Messages = {
     today: 'Today',
     yesterday: 'Yesterday',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: 'Time'
+    playedAt: 'Time',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: 'Delete from Play History',
+    clearPlayHistory: 'Delete All History...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `Delete the whole play history (${count} ${count === 1 ? 'play' : 'plays'})? This cannot be undone. Play counts and last played dates are not changed.`
   },
 
   playlists: {

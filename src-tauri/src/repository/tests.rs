@@ -1007,6 +1007,207 @@ fn test_increment_counts_stop_at_the_limit() {
     assert_eq!(find_play_history(&conn).unwrap().len(), 2);
 }
 
+/// 曲の再生回数・スキップ回数・最後に再生した日時
+fn play_stats(conn: &Connection, id: &str) -> (i32, i32, Option<String>) {
+    let track = find_track_by_id(conn, id).unwrap();
+    (track.play_count, track.skip_count, track.last_played_at)
+}
+
+fn set_play_stats(conn: &Connection, id: &str, plays: i32, skips: i32, last: Option<&str>) {
+    conn.execute(
+        "UPDATE tracks SET play_count = ?1, skip_count = ?2, last_played_at = ?3 WHERE id = ?4",
+        rusqlite::params![plays, skips, last, id],
+    )
+    .unwrap();
+}
+
+/// 再生履歴に加え、そのIDを返す
+fn insert_play(conn: &Connection, track_id: &str, played_at: &str) -> PlayHistoryId {
+    conn.execute(
+        "INSERT INTO play_history (track_id, played_at) VALUES (?1, ?2)",
+        [track_id, played_at],
+    )
+    .unwrap();
+    PlayHistoryId(conn.last_insert_rowid())
+}
+
+const DAY1: &str = "2026-10-01T10:00:00+00:00";
+const DAY2: &str = "2026-10-02T10:00:00+00:00";
+const DAY3: &str = "2026-10-03T10:00:00+00:00";
+
+#[test]
+fn test_reset_play_stats_keeps_history_and_can_be_restored() {
+    let conn = setup_test_db();
+    for id in ["t1", "t2", "t3"] {
+        insert_test_track(&conn, id, "曲", "アーティスト", "アルバム", "ロック");
+    }
+    set_play_stats(&conn, "t1", 5, 2, Some(DAY2));
+    set_play_stats(&conn, "t2", 0, 3, None);
+    insert_play(&conn, "t1", DAY2);
+    let before = find_track_by_id(&conn, "t1").unwrap();
+
+    // 同じIDが2回渡されても1曲として扱い、もとから再生していない曲（t3）は結果に入れない
+    let ids = ["t1", "t2", "t3", "t1"].map(String::from);
+    let removed = reset_play_stats(&conn, &ids).unwrap();
+    let changed: Vec<&str> = removed
+        .changes
+        .iter()
+        .map(|change| change.track_id.as_str())
+        .collect();
+    assert_eq!(changed, vec!["t1", "t2"]);
+    assert!(removed.entries.is_empty());
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, None));
+    assert_eq!(play_stats(&conn, "t2"), (0, 0, None));
+    // 再生履歴は残し、更新日時は変えない
+    assert_eq!(find_play_history(&conn).unwrap().len(), 1);
+    assert_eq!(
+        find_track_by_id(&conn, "t1").unwrap().updated_at,
+        before.updated_at
+    );
+
+    // リセットの後の再生は、元に戻しても残す
+    let played = increment_track_play_count(&conn, "t1").unwrap();
+    let restored = restore_plays(&conn, &removed).unwrap();
+    assert_eq!(restored.len(), 2);
+    assert_eq!(play_stats(&conn, "t1"), (6, 2, Some(played.last_played_at)));
+    assert_eq!(play_stats(&conn, "t2"), (0, 3, None));
+}
+
+#[test]
+fn test_reset_play_stats_changes_nothing_when_a_track_is_missing() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    set_play_stats(&conn, "t1", 5, 2, Some(DAY2));
+
+    let ids = ["t1", "nonexistent"].map(String::from);
+    assert!(matches!(
+        reset_play_stats(&conn, &ids),
+        Err(AppError::NotFound(_))
+    ));
+    assert_eq!(play_stats(&conn, "t1"), (5, 2, Some(DAY2.to_string())));
+}
+
+#[test]
+fn test_delete_play_history_takes_the_plays_back() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    let first = insert_play(&conn, "t1", DAY1);
+    let second = insert_play(&conn, "t1", DAY2);
+    let third = insert_play(&conn, "t1", DAY3);
+    // 履歴にない再生（XMLから取り込んだ回数）も含む
+    set_play_stats(&conn, "t1", 10, 1, Some(DAY3));
+
+    // 途中の履歴: 回数だけが減る。ない履歴・2回渡したIDは飛ばす
+    let removed = delete_play_history(&conn, &[second, second, PlayHistoryId(999)]).unwrap();
+    assert_eq!(removed.entries.len(), 1);
+    assert_eq!(play_stats(&conn, "t1"), (9, 1, Some(DAY3.to_string())));
+
+    // 最後の再生: 最後に再生した日時も、残る履歴まで戻る
+    let last = delete_play_history(&conn, &[third]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (8, 1, Some(DAY1.to_string())));
+
+    // 消した順と逆に戻すと、履歴（IDを含む）も回数も元どおり
+    restore_plays(&conn, &last).unwrap();
+    restore_plays(&conn, &removed).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (10, 1, Some(DAY3.to_string())));
+    let ids: Vec<i64> = find_play_history(&conn)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(ids, vec![third.0, second.0, first.0]);
+
+    // 履歴をすべて消すと、最後に再生した日時は分からなくなる（履歴にない再生の回数は残る）
+    delete_play_history(&conn, &[first, second, third]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (7, 1, None));
+}
+
+/// 再生回数をリセットした後は、リセットの後の再生の履歴を消した時だけ、回数が減る
+#[test]
+fn test_delete_play_history_after_reset() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    let old = insert_play(&conn, "t1", DAY1);
+    let older = insert_play(&conn, "t1", DAY2);
+    set_play_stats(&conn, "t1", 2, 0, Some(DAY2));
+    reset_play_stats(&conn, &["t1".to_string()]).unwrap();
+    let played = increment_track_play_count(&conn, "t1").unwrap();
+    let last_played = Some(played.last_played_at);
+
+    // リセットの前の履歴: 回数は減らない。元に戻しても増えない
+    let removed = delete_play_history(&conn, &[old]).unwrap();
+    assert!(removed.changes.is_empty());
+    assert_eq!(play_stats(&conn, "t1"), (1, 0, last_played.clone()));
+    restore_plays(&conn, &removed).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (1, 0, last_played.clone()));
+    assert_eq!(find_play_history(&conn).unwrap().len(), 3);
+
+    // リセットの後の履歴: 古い履歴が残っていても、回数が減り、再生していない状態に戻る
+    let newest = PlayHistoryId(find_play_history(&conn).unwrap()[0].id);
+    let removed = delete_play_history(&conn, &[newest]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, None));
+    restore_plays(&conn, &removed).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (1, 0, last_played));
+
+    // まとめて消しても、数えている分だけが減る
+    delete_play_history(&conn, &[old, older, newest]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, None));
+}
+
+/// 最後に再生した日時が、消した履歴の日時と違えば（XMLから取り込んだ日時など）、変えない
+#[test]
+fn test_delete_play_history_keeps_a_later_last_played_date() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 4, 0, Some(DAY3));
+
+    delete_play_history(&conn, &[play]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (3, 0, Some(DAY3.to_string())));
+
+    // 再生回数が0の曲（リセットの後に、XMLから日時だけを取り込んだ曲）で、数えていない履歴を消した時も、変えない
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 0, 0, Some(DAY3));
+    let removed = delete_play_history(&conn, &[play]).unwrap();
+    assert!(removed.changes.is_empty());
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, Some(DAY3.to_string())));
+
+    // 数えている履歴を消して、再生回数が0になった時も同じ
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 1, 0, Some(DAY3));
+    delete_play_history(&conn, &[play]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, Some(DAY3.to_string())));
+}
+
+#[test]
+fn test_restore_plays_skips_tracks_no_longer_in_the_library() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    let play = insert_play(&conn, "t1", DAY1);
+    set_play_stats(&conn, "t1", 1, 0, Some(DAY1));
+    let removed = delete_play_history(&conn, &[play]).unwrap();
+    assert_eq!(play_stats(&conn, "t1"), (0, 0, None));
+
+    conn.execute("DELETE FROM tracks WHERE id = 't1'", [])
+        .unwrap();
+    assert!(restore_plays(&conn, &removed).unwrap().is_empty());
+    assert!(find_play_history(&conn).unwrap().is_empty());
+}
+
+#[test]
+fn test_clear_play_history_keeps_play_counts() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲", "アーティスト", "アルバム", "ロック");
+    insert_play(&conn, "t1", DAY1);
+    insert_play(&conn, "t1", DAY2);
+    set_play_stats(&conn, "t1", 2, 1, Some(DAY2));
+
+    assert_eq!(clear_play_history(&conn).unwrap(), 2);
+    assert!(find_play_history(&conn).unwrap().is_empty());
+    assert_eq!(play_stats(&conn, "t1"), (2, 1, Some(DAY2.to_string())));
+    assert_eq!(clear_play_history(&conn).unwrap(), 0);
+}
+
 #[test]
 fn test_find_play_history_returns_every_play_newest_first() {
     let conn = setup_test_db();
@@ -1153,6 +1354,9 @@ fn test_find_album_summaries() {
     set_track_position(&conn, "t1", Some(1), Some(2), Some(100));
     set_track_position(&conn, "t2", Some(1), Some(1), Some(50));
     set_track_position(&conn, "t3", None, None, None);
+    set_year_and_added_at(&conn, "t1", Some(2019), "2026-10-02T00:00:00+00:00");
+    set_year_and_added_at(&conn, "t2", Some(2019), "2026-10-01T00:00:00+00:00");
+    set_year_and_added_at(&conn, "t3", None, "2026-10-03T00:00:00+00:00");
     // アルバムのない曲は一覧に含めない
     conn.execute(
             "INSERT INTO tracks (id, file_path, file_name, format, file_size) VALUES ('t4', '/test/t4.mp3', 't4.mp3', 'mp3', 1)",
@@ -1171,6 +1375,8 @@ fn test_find_album_summaries() {
                 sort_name: None,
                 artist: Some("アーティストY".to_string()),
                 artist_sort_name: None,
+                year: None,
+                added_at: "2026-10-03T00:00:00+00:00".to_string(),
                 track_count: 1,
                 total_duration: 0,
                 representative_track_id: "t3".to_string(),
@@ -1181,12 +1387,57 @@ fn test_find_album_summaries() {
                 sort_name: None,
                 artist: Some("アーティストY".to_string()),
                 artist_sort_name: None,
+                year: Some(2019),
+                // 追加した日時は、アルバムの曲のうち最も新しいもの
+                added_at: "2026-10-02T00:00:00+00:00".to_string(),
                 track_count: 2,
                 total_duration: 150,
                 representative_track_id: "t2".to_string(),
             },
         ]
     );
+}
+
+/// アルバムの並び順のテスト用に、年と追加した日時を設定する
+fn set_year_and_added_at(conn: &Connection, id: &str, year: Option<i32>, created_at: &str) {
+    conn.execute(
+        "UPDATE tracks SET year = ?2, created_at = ?3 WHERE id = ?1",
+        rusqlite::params![id, year, created_at],
+    )
+    .unwrap();
+}
+
+/// アルバムの年は、曲の年のうち最も多いもの（同じ数なら古い方。年のない曲は数えない。ADR-177）
+#[test]
+fn test_album_year_is_the_most_common_year_of_its_tracks() {
+    let conn = setup_test_db();
+    let albums = [
+        // 後から足した曲の年が違っても、多い方の年になる
+        ("多数", vec![Some(2001), Some(1999), Some(2001)]),
+        ("同数", vec![Some(2005), Some(1998), Some(1998), Some(2005)]),
+        ("年のない曲あり", vec![None, None, Some(2010)]),
+        ("年なし", vec![None, None]),
+    ];
+    for (album, years) in &albums {
+        for (index, year) in years.iter().enumerate() {
+            let id = format!("{album}-{index}");
+            insert_test_track(&conn, &id, "曲", "アーティスト", album, "ロック");
+            set_year_and_added_at(&conn, &id, *year, "2026-10-01T00:00:00+00:00");
+        }
+    }
+
+    let summaries = find_album_summaries(&conn).unwrap();
+    let year_of = |name: &str| {
+        summaries
+            .iter()
+            .find(|album| album.name == name)
+            .unwrap()
+            .year
+    };
+    assert_eq!(year_of("多数"), Some(2001));
+    assert_eq!(year_of("同数"), Some(1998));
+    assert_eq!(year_of("年のない曲あり"), Some(2010));
+    assert_eq!(year_of("年なし"), None);
 }
 
 fn set_compilation(conn: &Connection, id: &str) {

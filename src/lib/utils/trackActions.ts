@@ -10,7 +10,7 @@ import { commands } from '#lib/bindings.js';
 import type { Track } from '#lib/types/models.js';
 import { withErrorToast } from '#lib/queries/shared.js';
 import { openTrackEditor } from '#lib/queries/trackEditor.js';
-import { setTracksRating } from '#lib/queries/tracks.js';
+import { resetPlayCounts, setTracksRating } from '#lib/queries/tracks.js';
 import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
@@ -168,4 +168,29 @@ export async function rateTracks(
   } else if (updatedCount > 1) {
     showSuccess(m.notices.tracksRated(updatedCount));
   }
+}
+
+/** 選んだ曲に、リセットできる再生の記録（再生回数・スキップ回数・最後に再生した日時）があるか */
+export function canResetPlayCounts(
+  selected: readonly Pick<Track, 'playCount' | 'skipCount' | 'lastPlayedAt'>[]
+): boolean {
+  return selected.some(
+    (track) => track.playCount > 0 || track.skipCount > 0 || track.lastPlayedAt !== null
+  );
+}
+
+/**
+ * 選んだ曲の再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す
+ *
+ * 確認は出さず、通知の「元に戻す」で戻せるようにする（ADR-183）。失敗は、トーストで知らせる。
+ */
+export async function resetTrackPlayCounts(
+  queryClient: QueryClient,
+  selected: readonly Pick<Track, 'id'>[]
+): Promise<void> {
+  if (selected.length === 0) return;
+  await resetPlayCounts(
+    queryClient,
+    selected.map((track) => track.id)
+  );
 }

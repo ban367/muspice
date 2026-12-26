@@ -1,18 +1,45 @@
 <script lang="ts">
   import { PageHeader } from '#lib/components/ui/index.js';
-  import { usePlayHistoryQuery, useTracksQuery } from '#lib/queries/tracks.js';
+  import {
+    useClearPlayHistoryMutation,
+    usePlayHistoryQuery,
+    useTracksQuery
+  } from '#lib/queries/tracks.js';
   import { combineQueryStates } from '#lib/queries/shared.js';
   import PlayHistoryList from '#lib/components/library/PlayHistoryList.svelte';
+  import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
+  import { m } from '#lib/i18n/i18n.svelte.js';
 
   // 再生履歴（再生した日時とトラックID）と、曲の情報を引くための全曲の一覧
   const historyQuery = usePlayHistoryQuery();
   const tracksQuery = useTracksQuery();
   const status = $derived(combineQueryStates(historyQuery, tracksQuery));
+
+  const clearMutation = useClearPlayHistoryMutation();
+  const count = $derived(historyQuery.data?.length ?? 0);
+
+  /** 再生履歴をすべて消す（元に戻せないため、先に確かめる。失敗はミューテーション内でトースト通知する） */
+  async function clearAll() {
+    if (await confirmDestructive(m.library.clearPlayHistoryConfirm(count), m.common.delete)) {
+      clearMutation.mutate();
+    }
+  }
 </script>
 
 <div class="history-page">
   <!-- ヘッダー -->
-  <PageHeader screen="playHistory" />
+  <PageHeader screen="playHistory">
+    {#if count > 0}
+      <button
+        type="button"
+        class="btn-secondary ml-auto shrink-0"
+        onclick={clearAll}
+        disabled={clearMutation.isPending}
+      >
+        {m.library.clearPlayHistory}
+      </button>
+    {/if}
+  </PageHeader>
 
   <!-- 再生履歴（日付ごと） -->
   <div class="track-list-container">
