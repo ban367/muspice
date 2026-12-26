@@ -1244,6 +1244,7 @@ export const en: Messages = {
     artistSummary: (count) => plural(count, 'artist', 'artists'),
     genreSummary: (count) => plural(count, 'genre', 'genres'),
     searchSongs: 'Search songs...',
+    searchInList: 'Search this list...',
     recentlyAdded: 'Recently Added',
     selectFolder: 'Select a folder',
     selectYear: 'Select a decade or a year',
@@ -1263,6 +1264,7 @@ export const en: Messages = {
     },
     noMatches: 'No songs match',
     noMatchesHint: 'Change the search, the filters or the column browser selection',
+    noMatchesInListHint: 'Change the search or the filters',
     clearFilters: 'Clear Filters',
     filteredCount: (count, total) => `${count} of ${plural(total, 'song', 'songs')}`,
     albumSort: {

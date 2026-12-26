@@ -264,6 +264,12 @@ src-tauri/src/
   - 条件には、1段だけのまとまり（`kind: 'group'`。ADR-181）がある。条件の種類を見て回る時は、`rules.rules`を直に見ず、まとまりの中も1つずつ取り出す関数（Rustの`flat_rules`、フロントの`flatRules`・`flatDrafts`）を使う（まとまりの中の条件が抜けないように）
 - ライブラリのビュー（最近追加した曲・フォルダ別・年代別）の集計は、`#lib/utils/libraryViews`の純粋な関数で行う（ADR-041）。フォルダ別・年代別は、左に木の形の一覧（`TreeBrowser`）、右に曲の一覧を出す`TreeBrowsePage`を使う（木の項目は`TreeNode`。画面は、全曲の一覧から木と、選んだ項目の曲を計算して渡す）。サイドバーに項目を足す時は、Rustの`SidebarItem`・設定画面の`sidebarItems`・`m.sidebar`にも足す（設定で隠せるようにするため）
 - 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかだけをlocalStorageに保存する）
+- 曲の画面のほかの、曲の一覧を出す画面は、見出しに`TrackNarrowingControls`（フィルタのボタンと検索欄）を置き、一覧の中を絞り込めるようにする（ADR-187）
+  - 状態は、画面が`useTrackNarrowing`（`#lib/queries/trackNarrowing.svelte`）で1つ作り、`narrowing.apply(tracks)`で絞り込んだ曲を一覧へ渡す。同じ画面のまま別の一覧へ移る画面（プレイリスト・ジャンルの中の曲）は、一覧を見分ける値を渡す（変わると解除する）
+  - `TrackList`には、`narrowing`も渡す（絞り込んでいる間の並べ替えの禁止・合う曲がない時の文・再生中の曲への移動での解除を、一覧が行う）
+  - 見出しの曲数・合計の時間と、一覧の全体に効く操作（「すべて再生」・「履歴をすべて削除...」・「ライブラリから外す...」など）は、絞り込みに関わらず全体を指す。見出しの操作を足す時も、絞り込んだ曲を渡さない
+  - 検索の対象の項目は、`#lib/utils/trackSearch`の`trackSearchFields`（Rust側の`fts_text_expr`と同じ）。片方を変えたら、もう片方も変える
+- 一覧の検索欄は、`SearchBox`（`data-library-search`の印が付く。⌘Fで移る先）を使い、1つの画面に1つだけ置く
 - 画面の外側の決まった表示は、`#lib/components/ui`の部品を使い、画面ごとに書かない（ADR-157）
   - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
   - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
@@ -472,7 +478,7 @@ src-tauri/src/
   - 本文は`SidePanelSection`（小さな見出しと、見出しの右端の操作。イコライザのオン・オフなど）で区切る。設定を並べるパネル（サウンド）は`variant="group"`にし、見出しを大きくして、まとまりの間に区切りの線を引く（ADR-108）。見出しの文字のクラスは、`app.css`の`section-title`（左のサイドバーの見出し）と名前を重ねない。中身がない時は`SidePanelMessage`を出す。仮想スクロールの一覧は、`SidePanel`の`scroll={false}`と`SidePanelSection`の`fill`で残りの高さに広げ、`flush`で左右の余白を行に任せる
   - 中身によって並びが動かないよう、見出し・曲のカード・まとまりの見出しは高さを固定し、文字は1行に収めて省略する（値のない行も高さを空ける）。ボタンは、使えない間も消さずに`disabled`にする
   - サウンドのパネル（`SoundPanel`）は、音の設定を、まとまりのコンポーネント（`ReplayGainSection`・`CrossfadeSection`・`EqualizerSection`・`CrossfeedSection`）で、音を処理する順に並べる。設定を足す時は、まとまりのコンポーネントを作って並べる。まとまりの中の操作は、見出しのオン・オフのスイッチ（`SidePanelToggle`）・選択肢のボタンの並び（`SidePanelOptions`）・名前と値の付いたスライダー（`SidePanelSlider`。離した時に`onchange`）を使う（ADR-099）。オン・オフはどのまとまりも見出しのスイッチで行い（ボタンの並びの「オフ」にしない）、説明の文は出さない（ADR-108）
-  - 本文が狭くなるため、ライブラリの見出し（`LibraryHeader`）は、見出しの文字・ボタンの文字を折り返さず、検索欄を縮め、それでも入らなければ項目を次の行へ送る
+  - 本文が狭くなるため、ライブラリの見出し（`LibraryHeader`）は、見出しの文字・ボタンの文字を折り返さず、検索欄を縮め、それでも入らなければ項目を次の行へ送る。ほかの画面の見出し（`PageHeader`・`PlaylistPageHeader`）も、入らない操作と検索欄を次の行へ送る
 - 再生バー（`Player`）は、画面の下の端に幅いっぱいで重ね、高さを`--spacing-player-height`に固定する（曲がある時・ない時で変えない）。下の端まである部品（左右のサイドバー・ページの領域・Now Playingの画面・モーダル）は、この変数の分だけ下を空ける（`pb-player-height`または`padding-bottom: var(--spacing-player-height)`）。再生バーの中身の高さを変えたら、変数の値も合わせる
 
 ### VS Codeワークスペース運用

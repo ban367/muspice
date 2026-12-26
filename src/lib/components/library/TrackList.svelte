@@ -8,6 +8,7 @@
   - `onReorder`を渡した一覧（プレイリスト）は、渡した順のまま並べている間、行のドラッグで並べ替えられる
   - 再生中の曲へのジャンプ（`ui.revealTrackId`）を受けて、その曲の行までスクロールして選ぶ
   - 最後に選んだ曲を、右サイドバーの曲情報パネルに出す
+  - 画面の検索とフィルタ（`narrowing`）を渡した一覧は、絞り込んでいる間、行のドラッグで並べ替えられない
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
@@ -39,6 +40,7 @@
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import { moveItems } from '#lib/utils/reorder.js';
   import { trackTotals } from '#lib/utils/trackTotals.js';
+  import type { TrackNarrowing } from '#lib/utils/trackNarrowing.svelte.js';
   import { formatFileSize, formatTotalDuration } from '#lib/utils/format.js';
   import {
     createTrackSorter,
@@ -105,6 +107,13 @@
     groupOf?: (track: Track) => string;
     /** 一覧の下に、曲数・時間・サイズの合計（と選んでいる曲の合計）を出すか（ADR-114） */
     showSummary?: boolean;
+    /**
+     * 画面の検索とフィルタ（ADR-187）
+     *
+     * `tracks`には、絞り込んだ後の曲を渡す。ここでは、絞り込んでいる間の並べ替えの禁止・合う曲がない時の
+     * 文・再生中の曲へのジャンプでの解除に使う。
+     */
+    narrowing?: TrackNarrowing;
   }
 
   let {
@@ -126,7 +135,8 @@
     removeLabel,
     isRevealFallback = false,
     groupOf,
-    showSummary = true
+    showSummary = true,
+    narrowing
   }: Props = $props();
 
   // 行の高さの見積もり（描画した後は、VirtualListが実測した高さを使う）
@@ -147,8 +157,12 @@
   const columns = $derived(view.columns);
   const sort = $derived(sortView.sort);
 
-  // 行のドラッグで並べ替えられるか（渡した順のまま並べている間だけ）
-  const canReorder = $derived(onReorder !== undefined && sort === null);
+  /** 検索かフィルタで、一部の曲だけを出しているか */
+  const isNarrowed = $derived(narrowing?.isActive ?? false);
+
+  // 行のドラッグで並べ替えられるか（渡した順のまま、すべての曲を並べている間だけ。絞り込んでいる間は、
+  // 出ていない曲との前後が決まらない）
+  const canReorder = $derived(onReorder !== undefined && sort === null && !isNarrowed);
   // 並べ替えで運んでいる曲と、落とす先の行
   let reorderIds = $state<string[] | null>(null);
   let dropTargetId = $state<string | null>(null);
@@ -223,8 +237,14 @@
   // 再生中の曲へのジャンプ: この一覧にその曲があれば、その行までスクロールして選ぶ
   $effect(() => {
     const trackId = ui.revealTrackId;
-    if (trackId === null || !sortedTracks || !virtualList) return;
+    if (trackId === null || !sortedTracks) return;
     const index = sortedTracks.findIndex((track) => track.id === trackId);
+    if (index < 0 && isNarrowed) {
+      // 絞り込みで出ていないことがあるため、解除して探し直す
+      untrack(() => narrowing?.clear());
+      return;
+    }
+    if (!virtualList) return;
     untrack(() => {
       if (index >= 0) {
         selection.click(trackId, { shiftKey: false, toggleKey: false });
@@ -675,9 +695,14 @@
     {:else}
       <div class="empty-state">
         <Icon name="musicNotes" class="w-16 h-16 text-text-dimmed/50 mb-4" />
-        <p>{emptyMessage ?? m.library.emptyLibrary}</p>
-        <p class="text-sm text-text-dimmed">{emptyHint ?? m.library.emptyLibraryHint}</p>
-        {@render emptyActions?.()}
+        {#if isNarrowed}
+          <p>{m.library.noMatches}</p>
+          <p class="text-sm text-text-dimmed">{m.library.noMatchesInListHint}</p>
+        {:else}
+          <p>{emptyMessage ?? m.library.emptyLibrary}</p>
+          <p class="text-sm text-text-dimmed">{emptyHint ?? m.library.emptyLibraryHint}</p>
+          {@render emptyActions?.()}
+        {/if}
       </div>
     {/if}
   </div>

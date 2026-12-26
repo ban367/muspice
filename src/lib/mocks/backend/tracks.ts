@@ -15,6 +15,7 @@ import { groupArtist, VARIOUS_ARTISTS } from '#lib/utils/albumKey.js';
 import { hasValue, listedArtists, splitValues } from '#lib/utils/multiValue.js';
 import { groupArtistSortName } from '#lib/utils/nameSort.js';
 import { matchesSearchTerms, normalizeSearchText, searchTerms } from '#lib/utils/searchText.js';
+import { trackSearchFields } from '#lib/utils/trackSearch.js';
 import { forgetRemovedPath } from './removedTracks.js';
 import { compareAsc, fail, now, orderBy, type SortKey, validateTrackId } from './shared.js';
 import type { MockState } from './state.js';
@@ -245,19 +246,7 @@ export function tracksHandlers(
     searchTracks: (query) => {
       const terms = searchTerms(query);
       if (terms.length === 0) return [];
-      return tracksWhere(s, (track) =>
-        matchesSearchTerms(
-          [
-            track.title,
-            track.artist,
-            track.album,
-            track.genre,
-            track.albumArtist,
-            track.details.composer
-          ],
-          terms
-        )
-      );
+      return tracksWhere(s, (track) => matchesSearchTerms(trackSearchFields(track), terms));
     },
     getUniqueArtists: () => uniqueValues(s, 'artist'),
     getUniqueAlbums: () => uniqueValues(s, 'album'),
