@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!--
+  AppleScriptの辞書（ADR-186）。スクリプトエディタの「用語説明を開く」で、この説明が出る。
+
+  命令・項目は`src/scripting/macos.rs`が受け持つ。コード（4文字・8文字）と`cocoa`のキーは、
+  そこと同じものを書く（単体テストで確かめる）。用語とコードは、ほかの音楽プレーヤーに合わせる
+  （今あるスクリプトの、アプリの名前だけを変えて使えるように）。
+  ファイル・ライブラリを変える命令は入れない。
+-->
+<dictionary title="Muspice Terminology">
+  <suite name="Muspice Suite" code="Musp" description="再生の操作と、再生中の曲の取得。">
+    <enumeration name="player states" code="ePlS">
+      <enumerator name="stopped" code="kPSS" description="再生する曲がない"/>
+      <enumerator name="playing" code="kPSP" description="再生中"/>
+      <enumerator name="paused" code="kPSp" description="一時停止中（曲が終わって止まっている場合も含む）"/>
+    </enumeration>
+
+    <command name="play" code="MuspPlay" description="再生する（再生中なら、何もしない）。">
+      <cocoa class="MuspiceScriptCommand"/>
+    </command>
+    <command name="pause" code="MuspPaus" description="一時停止する（一時停止中なら、何もしない）。">
+      <cocoa class="MuspiceScriptCommand"/>
+    </command>
+    <command name="playpause" code="MuspPlPs" description="再生と一時停止を切り替える。">
+      <cocoa class="MuspiceScriptCommand"/>
+    </command>
+    <command name="next track" code="MuspNext" description="次の曲へ進む。">
+      <cocoa class="MuspiceScriptCommand"/>
+    </command>
+    <command name="previous track" code="MuspPrev" description="前の曲へ戻る（3秒以上再生していれば、再生中の曲の頭へ）。">
+      <cocoa class="MuspiceScriptCommand"/>
+    </command>
+    <command name="play playlist" code="MuspPlPl" description="プレイリスト・オートプレイリストを再生する（再生中の曲の次に入れて再生する。再生キューのほかの曲は残る）。">
+      <cocoa class="MuspiceScriptCommand"/>
+      <direct-parameter type="text" description="プレイリストの名前。同じ名前のオートプレイリストもある時は、プレイリストを再生する。"/>
+    </command>
+
+    <class name="application" code="capp" description="Muspice">
+      <cocoa class="NSApplication"/>
+      <property name="name" code="pnam" type="text" access="r" description="アプリの名前"/>
+      <property name="frontmost" code="pisf" type="boolean" access="r" description="最前面のアプリか">
+        <cocoa key="isActive"/>
+      </property>
+      <property name="version" code="vers" type="text" access="r" description="アプリの版"/>
+      <property name="player state" code="pPlS" type="player states" access="r" description="再生の状態">
+        <cocoa key="muspicePlayerState"/>
+      </property>
+      <property name="player position" code="pPos" type="real" access="r" description="再生位置（秒。再生する曲がなければmissing value）">
+        <cocoa key="muspicePlayerPosition"/>
+      </property>
+      <property name="sound volume" code="pVol" type="integer" access="rw" description="音量（0〜100。範囲の外の値は、0か100にする）">
+        <cocoa key="muspiceSoundVolume"/>
+      </property>
+      <property name="current track" code="pTrk" type="track" access="r" description="再生中（一時停止中）の曲（なければmissing value）">
+        <cocoa key="muspiceCurrentTrack"/>
+      </property>
+    </class>
+
+    <class name="track" code="cTrk" description="曲">
+      <cocoa class="MuspiceScriptTrack"/>
+      <property name="id" code="ID  " type="text" access="r" description="曲のID（曲が変わったかを見分けるのに使える）">
+        <cocoa key="trackID"/>
+      </property>
+      <property name="name" code="pnam" type="text" access="r" description="曲名（タイトルのない曲は、ファイル名）">
+        <cocoa key="name"/>
+      </property>
+      <property name="artist" code="pArt" type="text" access="r" description="アーティスト（なければ空の文字列）">
+        <cocoa key="artist"/>
+      </property>
+      <property name="album artist" code="pAlA" type="text" access="r" description="アルバムアーティスト（なければ空の文字列）">
+        <cocoa key="albumArtist"/>
+      </property>
+      <property name="album" code="pAlb" type="text" access="r" description="アルバム（なければ空の文字列）">
+        <cocoa key="album"/>
+      </property>
+      <property name="duration" code="pDur" type="real" access="r" description="曲の長さ（秒。分からなければmissing value）">
+        <cocoa key="duration"/>
+      </property>
+    </class>
+  </suite>
+</dictionary>

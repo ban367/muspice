@@ -51,6 +51,9 @@ mod playlist_export;
 mod rating_tag;
 mod removed_tracks;
 mod repository;
+// 使うのはスクリプトを受け取れるOS（macOS）だけで、ほかのOSでは状態を持つだけになる
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod scripting;
 mod search_text;
 mod settings;
 mod smart_playlist;
@@ -101,8 +104,9 @@ use commands::{
     restore_playlist_tracks, restore_removed_tracks, run_device_sync, save_playback_state,
     save_settings, search_tracks, set_album_art, set_favorite, set_mini_player, set_music_folder,
     set_now_playing, set_playlist_description, set_rating, show_in_folder, start_loudness_scan,
-    take_opened_files, take_startup_notices, undo_tag_write, update_multiple_tracks_metadata,
-    update_smart_playlist, update_sync_device, update_track_metadata,
+    take_opened_files, take_pending_playback_controls, take_startup_notices, undo_tag_write,
+    update_multiple_tracks_metadata, update_smart_playlist, update_sync_device,
+    update_track_metadata,
 };
 use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
 use commands::{clear_play_history, delete_play_history, reset_play_counts, restore_plays};
@@ -267,6 +271,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             playback_resume,
             playback_seek,
             playback_set_volume,
+            take_pending_playback_controls,
             playback_set_speed,
             playback_set_equalizer,
             playback_set_shuffle,
@@ -494,6 +499,10 @@ pub fn run() {
     // panicの内容を、ログファイルにも残す（ログのプラグインを登録した後のpanicが対象。ADR-089）
     diagnostics::install_panic_hook();
 
+    // スクリプトの命令を受け取るクラスは、OSが辞書を読む前に登録する（ADR-186）
+    #[cfg(target_os = "macos")]
+    scripting::register();
+
     let builder = specta_builder();
 
     // デバッグビルド時にTypeScriptバインディングを自動生成する
@@ -631,6 +640,8 @@ pub fn run() {
             if restored_from_backup && let Err(e) = playback_state.clear_queue() {
                 log::warn!("Failed to clear the play queue after restoring: {}", e);
             }
+            // AppleScriptからの操作（再生中の曲・音量を持っておく。受け付け始めるのは、準備が済んだ後）
+            app.manage(scripting::Scripting::new(playback_state.volume()));
             app.manage(playback_state);
 
             // タグの書き込みの記録（後から元に戻すため。使う時に読む。ADR-178）
@@ -696,6 +707,10 @@ pub fn run() {
             app.set_menu(menu)?;
 
             log::info!("Menu bar initialized");
+
+            // 必要な状態がそろってから、スクリプトの命令を受け付け始める
+            #[cfg(target_os = "macos")]
+            scripting::install(app.handle());
 
             Ok(())
         })

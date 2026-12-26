@@ -186,6 +186,14 @@ impl PlaybackStateStore {
         Ok(())
     }
 
+    /// 保存してある音量（0.0〜1.0）
+    pub fn volume(&self) -> f32 {
+        self.current
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .volume
+    }
+
     /// 保存してある再生キューと再生していた曲を空にする（音量・シャッフル・リピートは残す）
     ///
     /// ライブラリを置き換えた時（音楽フォルダの変更・バックアップからの復元）に、前のライブラリの曲を

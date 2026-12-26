@@ -85,6 +85,8 @@ export interface PlaybackControllerOptions {
 }
 
 export interface PlaybackController {
+  /** 前回の再生状態の復元が済むと解決する（復元に失敗しても解決する） */
+  readonly restored: Promise<void>;
   /** 再生/一時停止を切り替える */
   togglePlayPause(): Promise<void>;
   /** 指定位置（秒）へシークする */
@@ -548,7 +550,7 @@ export function createPlaybackController(
     }
     if (!destroyed) stopSaving = watchPlaybackState();
   }
-  void restore();
+  const restored = restore();
 
   // ---------- エンジンからの通知 ----------
 
@@ -652,6 +654,7 @@ export function createPlaybackController(
   });
 
   const controller: PlaybackController = {
+    restored,
     async togglePlayPause() {
       const track = player.currentTrack;
       if (!track || starting > 0) return;
