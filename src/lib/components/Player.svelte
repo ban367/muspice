@@ -220,7 +220,7 @@
     if (action === null) return;
     event.preventDefault();
     if (action === 'revealCurrentTrack') void revealCurrentTrack();
-    else handlePlaybackControl({ type: action });
+    else void handlePlaybackControl({ type: action });
   }
 </script>
 
