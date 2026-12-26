@@ -5,7 +5,9 @@ import {
   emptyForm,
   formFromTags,
   metadataFromForm,
+  parseDate,
   suggestionsFor,
+  tabOfField,
   validateForm,
   type MetadataForm
 } from './metadataForm.js';
@@ -21,6 +23,7 @@ const tags: Metadata = {
   comment: 'コメント',
   lyrics: '  字下げした1行目\n2行目\n',
   year: 2021,
+  releaseDate: '2021-04-05',
   trackNumber: 3,
   trackTotal: 12,
   discNumber: 1,
@@ -30,7 +33,15 @@ const tags: Metadata = {
   titleSort: 'たいとる',
   artistSort: 'あーてぃすと',
   albumArtistSort: 'あるばむあーてぃすと',
-  albumSort: 'あるばむ'
+  albumSort: 'あるばむ',
+  lyricist: '作詞者A; 作詞者B',
+  conductor: '指揮者',
+  remixer: 'リミキサー',
+  label: 'レーベル',
+  originalDate: '1987',
+  copyright: '℗ 2021 Label',
+  work: '交響曲第9番',
+  movement: '第4楽章'
 };
 
 describe('formFromTags', () => {
@@ -40,7 +51,7 @@ describe('formFromTags', () => {
     expect(form.title).toBe('曲');
     expect(form.trackNumber).toBe('5');
     expect(form.artist).toBe('');
-    expect(form.year).toBe('');
+    expect(form.releaseDate).toBe('');
     expect(form.compilation).toBe('off');
     expect(formFromTags(tags).compilation).toBe('on');
   });
@@ -55,7 +66,7 @@ describe('metadataFromForm', () => {
     const form: MetadataForm = {
       ...formFromTags(tags),
       artist: '  ',
-      year: '',
+      releaseDate: '',
       compilation: 'off'
     };
 
@@ -63,6 +74,7 @@ describe('metadataFromForm', () => {
 
     expect(metadata.artist).toBeUndefined();
     expect(metadata.year).toBeUndefined();
+    expect(metadata.releaseDate).toBeUndefined();
     expect(metadata.compilation).toBeUndefined();
     expect(metadata.title).toBe('タイトル');
   });
@@ -88,6 +100,7 @@ describe('metadataFromForm', () => {
       title: '同じタイトル',
       trackNumber: '1',
       lyrics: '歌詞',
+      movement: '第1楽章',
       albumArtist: 'Various Artists',
       discNumber: '2',
       // 読みは、タイトルの読みだけが1曲ごとの項目
@@ -101,6 +114,17 @@ describe('metadataFromForm', () => {
       artistSort: 'しいなりんご'
     });
     expect(metadataFromForm(emptyForm(), 'bulk')).toEqual({});
+  });
+
+  it('年だけの発売日は、1曲の編集では発売日も入れ、一括編集では年だけを入れる（月日を残す）', () => {
+    const year: MetadataForm = { ...emptyForm(), releaseDate: '1999' };
+    expect(metadataFromForm(year, 'single')).toEqual({ year: 1999, releaseDate: '1999' });
+    expect(metadataFromForm(year, 'bulk')).toEqual({ year: 1999 });
+
+    const date: MetadataForm = { ...emptyForm(), releaseDate: '1999/5/3', originalDate: '1987.6' };
+    const expected = { year: 1999, releaseDate: '1999-05-03', originalDate: '1987-06' };
+    expect(metadataFromForm(date, 'single')).toEqual(expected);
+    expect(metadataFromForm(date, 'bulk')).toEqual(expected);
   });
 
   it('一括編集: コンピレーションの印は、付ける・外す・変えないを選べる', () => {
@@ -125,7 +149,7 @@ describe('validateForm', () => {
   it('数値の範囲の外・整数でない入力は、誤りにする', () => {
     const form: MetadataForm = {
       ...emptyForm(),
-      year: '999',
+      releaseDate: '999',
       trackNumber: '0',
       discTotal: '1000',
       bpm: '12.5',
@@ -143,11 +167,52 @@ describe('validateForm', () => {
   });
 
   it('誤りの文言の項目名は、今の言語の項目名にする', () => {
-    const form: MetadataForm = { ...emptyForm(), year: '999' };
-    expect(validateForm(form)).toEqual(['年は1000から9999の整数で指定してください']);
+    const form: MetadataForm = { ...emptyForm(), bpm: '1000' };
+    expect(validateForm(form)).toEqual([
+      { field: 'bpm', message: 'BPMは1から999の整数で指定してください' }
+    ]);
 
     i18n.language = 'en';
-    expect(validateForm(form)).toEqual(['Year must be a whole number between 1000 and 9999']);
+    expect(validateForm(form)).toEqual([
+      { field: 'bpm', message: 'BPM must be a whole number between 1 and 999' }
+    ]);
+  });
+
+  it('正しくない日付は、誤りにする', () => {
+    const form: MetadataForm = { ...emptyForm(), releaseDate: '1999-13', originalDate: '1999' };
+    expect(validateForm(form)).toEqual([
+      {
+        field: 'releaseDate',
+        message:
+          '年・発売日は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください'
+      }
+    ]);
+  });
+});
+
+describe('parseDate', () => {
+  it('年・年月・年月日を、タグに書く形にする', () => {
+    expect(parseDate(' 1999 ')).toBe('1999');
+    expect(parseDate('1999-5')).toBe('1999-05');
+    expect(parseDate('1999/05/3')).toBe('1999-05-03');
+    expect(parseDate('2024.2.29')).toBe('2024-02-29');
+    expect(parseDate('  ')).toBeUndefined();
+  });
+
+  it('日付として正しくない入力は、nullにする', () => {
+    for (const value of ['99', '0999', '1999-13', '1999-0', '2023-02-29', '1999-05/03', '春']) {
+      expect(parseDate(value), value).toBeNull();
+    }
+  });
+});
+
+describe('tabOfField', () => {
+  it('入力欄のあるタブを返す（一括編集の並び順は、タグのタブ）', () => {
+    expect(tabOfField('releaseDate', 'single')).toBe('tags');
+    expect(tabOfField('originalDate', 'bulk')).toBe('details');
+    expect(tabOfField('lyrics', 'single')).toBe('lyrics');
+    expect(tabOfField('artistSort', 'single')).toBe('sort');
+    expect(tabOfField('artistSort', 'bulk')).toBe('tags');
   });
 });
 

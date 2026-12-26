@@ -9,7 +9,7 @@
 //! 比べられなくなるため。
 
 use super::{
-    ensure_primary_tag, extract_text, fallback_tag, is_left_untouched, keeps_id3v23,
+    LABEL_KEYS, ensure_primary_tag, extract_text, fallback_tag, is_left_untouched, keeps_id3v23,
     mirror_primary_tag, read_tagged_file, save_tagged_file_as,
 };
 use crate::error::AppResult;
@@ -46,11 +46,19 @@ pub enum TagField {
     ArtistSort,
     AlbumSort,
     AlbumArtistSort,
+    Lyricist,
+    Conductor,
+    Remixer,
+    Label,
+    OriginalDate,
+    Copyright,
+    Work,
+    Movement,
 }
 
 impl TagField {
     /// すべての項目（画面に出す順）
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 28] = [
         Self::Title,
         Self::Artist,
         Self::Album,
@@ -71,6 +79,14 @@ impl TagField {
         Self::ArtistSort,
         Self::AlbumSort,
         Self::AlbumArtistSort,
+        Self::Lyricist,
+        Self::Conductor,
+        Self::Remixer,
+        Self::Label,
+        Self::OriginalDate,
+        Self::Copyright,
+        Self::Work,
+        Self::Movement,
     ];
 
     /// この項目を書き換える時に、`apply_metadata`が触るタグの項目（すべて）
@@ -96,6 +112,14 @@ impl TagField {
             Self::ArtistSort => &[ItemKey::TrackArtistSortOrder],
             Self::AlbumSort => &[ItemKey::AlbumTitleSortOrder],
             Self::AlbumArtistSort => &[ItemKey::AlbumArtistSortOrder],
+            Self::Lyricist => &[ItemKey::Lyricist],
+            Self::Conductor => &[ItemKey::Conductor],
+            Self::Remixer => &[ItemKey::Remixer],
+            Self::Label => &LABEL_KEYS,
+            Self::OriginalDate => &[ItemKey::OriginalReleaseDate],
+            Self::Copyright => &[ItemKey::CopyrightMessage],
+            Self::Work => &[ItemKey::Work],
+            Self::Movement => &[ItemKey::Movement],
         }
     }
 }
