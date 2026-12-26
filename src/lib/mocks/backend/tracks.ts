@@ -10,6 +10,7 @@ import type {
   GenreSummary,
   Track
 } from '#lib/types/models.js';
+import { albumAddedAt, albumYear } from '#lib/utils/albumArtists.js';
 import { groupArtist, VARIOUS_ARTISTS } from '#lib/utils/albumKey.js';
 import { hasValue, listedArtists, splitValues } from '#lib/utils/multiValue.js';
 import { groupArtistSortName } from '#lib/utils/nameSort.js';
@@ -87,6 +88,8 @@ function toAlbumSummary(name: string, artist: string | null, tracks: Track[]): A
     sortName: firstSortName(tracks, (track) => track.sortTags.album),
     artist,
     artistSortName: firstSortName(tracks, groupArtistSort),
+    year: albumYear(tracks),
+    addedAt: albumAddedAt(tracks),
     trackCount: tracks.length,
     totalDuration: sumDuration(tracks),
     representativeTrackId: tracks[0]?.id ?? ''
@@ -106,8 +109,13 @@ function toAlbumGroups(items: Track[]): AlbumGroup[] {
     JSON.stringify([track.album ?? UNKNOWN_ALBUM, groupArtist(track)]);
   return [...groupBy(sorted, keyOf)]
     .map(([, albumTracks]): AlbumGroup => {
-      // アルバムの曲の一覧（`AlbumGroup`）には、まとめたアーティストの読みを含めない
-      const { artistSortName: _, ...summary } = toAlbumSummary(
+      // アルバムの曲の一覧（`AlbumGroup`）には、まとめたアーティストの読み・年・追加した日時を含めない
+      const {
+        artistSortName: _artistSortName,
+        year: _year,
+        addedAt: _addedAt,
+        ...summary
+      } = toAlbumSummary(
         albumTracks[0].album ?? UNKNOWN_ALBUM,
         groupArtist(albumTracks[0]),
         albumTracks
@@ -279,7 +287,7 @@ export function tracksHandlers(
             albumCount: albums.length,
             trackCount: items.length,
             totalDuration: sumDuration(items),
-            // 詳細で最初に表示するアルバムの最初の曲
+            // 名前の順で最初のアルバムの最初の曲
             representativeTrackId: albums[0]?.representativeTrackId ?? ''
           };
         })

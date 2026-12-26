@@ -170,6 +170,9 @@ class UiState {
   /** Aboutダイアログの開閉 */
   isAboutDialogOpen = $state(false);
 
+  /** キーボードショートカットの一覧の開閉 */
+  isShortcutsDialogOpen = $state(false);
+
   /** Now Playingの画面（再生中の曲を大きく表示し、歌詞を出す）を開いているか */
   isNowPlayingOpen = $state(false);
 

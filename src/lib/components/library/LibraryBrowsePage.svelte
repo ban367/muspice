@@ -48,6 +48,8 @@
     enableCardSizeSlider?: boolean;
     /** リストペインの幅 */
     listPaneWidth?: string;
+    /** ヘッダーの検索欄の左に出す、画面ごとのボタン（並び順など） */
+    actions?: Snippet;
     /** 詳細未選択時に表示するアイコン */
     emptyIcon?: Snippet;
     /** グリッド表示（現在の表示モードを受け取る） */
@@ -79,6 +81,7 @@
     emptyPrompt = '',
     enableCardSizeSlider = true,
     listPaneWidth = '18rem',
+    actions,
     emptyIcon,
     gridView,
     listView,
@@ -185,6 +188,7 @@
     showGridMode={true}
     showListMode={true}
     showCardSizeSlider={enableCardSizeSlider && displayMode === 'grid'}
+    {actions}
   />
 
   {#if !hasTwoPaneList || displayMode === 'grid'}

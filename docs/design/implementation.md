@@ -288,6 +288,7 @@ src-tauri/src/
 - 曲が音楽フォルダの外にあるかは、`#lib/utils/musicFolder`の`isOutsideMusicFolder`で曲の場所から求める（DBに持たない。ADR-084）。印は`OutsideMusicFolderMark`（曲の一覧のタイトルの前・カードの画像の隅）
 - 評価は、半分の星の単位（0〜10）の整数で持つ（ADR-082）。星の文字・選べる値・星の塗り方は`#lib/utils/rating`（`formatRatingStars`・`RATING_VALUES`・`starFill`）を使い、`'★'.repeat`などで各所に書かない。星を選ぶ部品は`RatingStars`（星の左半分で半分の星を選ぶ）
 - 名前の順に並べる時は、`#lib/utils/nameSort`の`compareNames`・`sortByName`を使う（`localeCompare`・`toLowerCase`での比較を各所に書かない）。アルバム・アーティストなどは、並び順に使う値（`sortName`）があればその値で並べる。曲の一覧の並び替え（`trackSort`）も、タイトル・アーティスト・アルバムは`track.sortTags`の値を優先する
+- アルバムを並べる時は、`#lib/utils/albumSort`の`sortAlbums`（`AlbumSummary`）・`sortAlbumGroups`（`AlbumGroup`）に、`#lib/stores/albumSort.svelte`の`albumSort.albums`（アルバムの画面）か`albumSort.artistAlbums`（アーティストの中のアルバム）を渡す（ADR-177）。クエリのキャッシュは名前の順のままにし、並び順で取り直さない。並び順を選ぶボタンは`AlbumSortMenu`。アルバムの年は、`#lib/utils/albumArtists`の`albumYear`で求める（最初の曲の年を使わない。並びと表示が食い違うため）。アルバムの曲をまとめて返す関数（`fetchGroupTracks`・`fetchAlbumArtistTracks`・`useGroupTracksQuery`）も、画面と同じ順に並べる
 - お気に入りのハートは`FavoriteButton`（`#lib/components/library`）を使う。曲のIDと今の状態を渡すと、押した時に`useSetFavoriteMutation`で切り替え、キャッシュにあるその曲を書き換える（`patchTracksInCache`。複数の曲をまとめて書き換えられる）
   - 再生キューの曲（`player.currentTrack`）は、キューに入れた時点の内容のまま。プレーヤーのハートは、お気に入りの一覧（`useFavoriteTracksQuery`）から状態を調べる
 - クエリキーは`src/lib/queries/keys.ts`の`queryKeys`に集約する。クエリ定義・無効化のどちらもここを参照し、`['tracks']`のようなマジック配列を直接書かない
@@ -408,6 +409,7 @@ src-tauri/src/
 - 操作の結果の通知（`Toast`）は、エラーを`role="alert"`、ほかを`role="status"`の領域に出す。スクリーンリーダーは、すでにある読み上げの領域に足した内容だけを読むため、領域は通知がない間も置いておく
 - 修飾キーなしの矢印キーは一覧が使う。プレーヤーのショートカット（`Player.svelte`）はCmd/Ctrl+矢印（前へ・次へ・音量）・Cmd/Ctrl+L（再生中の曲を表示）と、Space（再生・一時停止）・S（シャッフル）・R（リピート）・M（ミュート）
   - ⌘N・⌘F・⌘Iなど、メニューの項目にしたキーは、メニューバー（`menu.rs`）が受け取る（ウィンドウの中では扱わない。ADR-109）。画面に出すキーの表記は、macOSの記号（⌘・⌥・⇧・⌃）で書く
+  - キーを足す・変える時は、定義の1か所を直す。プレーヤーのキーは`#lib/utils/keyboardShortcuts`の`PLAYER_SHORTCUTS`、メニューの項目のキーは`menu.rs`の表（`MENU_COMMAND_ITEMS`・`KEYED_ITEMS`。`bindings.ts`の`MENU_SHORTCUTS`へ書き出す）。キーボードショートカットの一覧（`ShortcutsDialog`）は、`SHORTCUT_GROUPS`に項目を、`m.shortcuts.items`に文言を足す（載せ忘れ・ツールチップの表記の食い違いは、単体テストが見つける。ADR-184）。キーを画面に並べる時は、`#lib/components/ui`の`KeyCaps`を使う
   - プレーヤーはウィンドウでキーを受け取るため、フォーカスのある要素がキーを使う場合はショートカットを行わない。条件は`#lib/utils/globalShortcuts`の`isGlobalShortcutBlocked`にまとめる
   - ほかの処理が処理したキー（`defaultPrevented`）と、入力の部品（input・textarea・select）・編集できる要素の中、モーダル（`<dialog open>`）が開いている間は、どのショートカットも行わない（モーダルの間は背面の画面と同じく操作できなくする。Cmd/Ctrl+Lで背面の画面を移動しないように）
   - Cmd/Ctrlなしのキー（Space・S・R・M）は、ボタン（Spaceで押す）と、メニュー（`role="menu"`。頭文字で項目を選ぶ）・ボタンから開くパネル（`role="dialog"`）の中では行わない。一覧（`role="listbox"`の要素と、ボタンで作った`role="option"`の項目）では、Spaceで再生・一時停止する

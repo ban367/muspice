@@ -99,6 +99,10 @@ export async function runMenuCommand(command: MenuCommand): Promise<void> {
     case 'reloadLibrary':
       await providers.reloadLibrary?.();
       break;
+    case 'showShortcuts':
+      await showNormalView();
+      ui.isShortcutsDialogOpen = true;
+      break;
   }
 }
 

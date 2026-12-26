@@ -39,6 +39,7 @@
   import AlbumArt from './AlbumArt.svelte';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { isGlobalShortcutBlocked } from '#lib/utils/globalShortcuts.js';
+  import { playerShortcutFor } from '#lib/utils/keyboardShortcuts.js';
   import { ratioAt } from '#lib/utils/sliderBar.js';
   import MarqueeText from './MarqueeText.svelte';
   import ContextMenu from './ContextMenu.svelte';
@@ -207,7 +208,7 @@
   }
 
   /**
-   * グローバルキーボードショートカットを処理
+   * グローバルキーボードショートカットを処理（キーと操作の対応は`PLAYER_SHORTCUTS`）
    *
    * フォーカスのある要素がキーを使う場合（入力欄・ボタン・メニューなど）は行わない（`isGlobalShortcutBlocked`）
    */
@@ -215,63 +216,11 @@
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (isGlobalShortcutBlocked(event, target)) return;
 
-    const withModifier = event.ctrlKey || event.metaKey;
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-
-    switch (event.code) {
-      case 'Space':
-        event.preventDefault();
-        void playback?.togglePlayPause();
-        break;
-      case 'ArrowLeft':
-        if (withModifier) {
-          event.preventDefault();
-          playback?.previous();
-        }
-        break;
-      case 'ArrowRight':
-        if (withModifier) {
-          event.preventDefault();
-          playback?.next();
-        }
-        break;
-      case 'ArrowUp':
-        if (withModifier) {
-          event.preventDefault();
-          changeVolume(VOLUME_STEP);
-        }
-        break;
-      case 'ArrowDown':
-        if (withModifier) {
-          event.preventDefault();
-          changeVolume(-VOLUME_STEP);
-        }
-        break;
-      case 'KeyL':
-        if (withModifier) {
-          event.preventDefault();
-          void revealCurrentTrack();
-        }
-        break;
-      case 'KeyM':
-        if (plain) {
-          event.preventDefault();
-          toggleMute();
-        }
-        break;
-      case 'KeyS':
-        if (plain) {
-          event.preventDefault();
-          toggleShuffle();
-        }
-        break;
-      case 'KeyR':
-        if (plain) {
-          event.preventDefault();
-          toggleRepeat();
-        }
-        break;
-    }
+    const action = playerShortcutFor(event);
+    if (action === null) return;
+    event.preventDefault();
+    if (action === 'revealCurrentTrack') void revealCurrentTrack();
+    else handlePlaybackControl({ type: action });
   }
 </script>
 
@@ -429,7 +378,7 @@
       <button
         class="control-button small"
         onclick={() => miniPlayer.toggle()}
-        title={m.miniPlayer.enter}
+        title={m.miniPlayer.enterTitle}
         aria-label={m.miniPlayer.enter}
       >
         <svg

@@ -40,12 +40,14 @@
   const tracksQuery = useTracksQuery();
   const items = $derived(tracksQuery.data ? recentlyAdded(tracksQuery.data) : []);
 
-  /** アルバムの項目を、アルバムの一覧の1件と同じ形にする（メニューに渡す） */
+  /** アルバムの項目を、アルバムの一覧の1件と同じ形にする（メニューと中身の領域に渡す。使わない値は、値なしにする） */
   const toAlbum = (item: RecentItem): AlbumSummary => ({
     name: item.name,
     sortName: null,
     artist: item.artist,
     artistSortName: null,
+    year: null,
+    addedAt: item.addedAt,
     trackCount: item.trackCount,
     totalDuration: item.totalDuration,
     representativeTrackId: item.representativeTrackId
