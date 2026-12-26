@@ -26,6 +26,10 @@ export const STORAGE_KEYS = {
   playlistSort: 'muspice:playlistSort',
   smartPlaylistSort: 'muspice:smartPlaylistSort',
   collapsedPlaylistFolders: 'muspice:collapsedPlaylistFolders',
+  /** アルバムの画面の、アルバムの並び順 */
+  albumSort: 'muspice:albumSort',
+  /** アーティストの画面の、アーティストの中のアルバムの並び順 */
+  artistAlbumSort: 'muspice:artistAlbumSort',
   miniPlayerAlwaysOnTop: 'muspice:miniPlayerAlwaysOnTop',
   columnBrowserVisible: 'muspice:columnBrowserVisible',
   equalizer: 'muspice:equalizer',

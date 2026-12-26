@@ -4,6 +4,7 @@
 //! 全てのデータベース読み取り操作はこのモジュールを経由する。
 
 use crate::error::{AppError, AppResult, db_error};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -585,53 +586,82 @@ fn query_rows<T>(
 /// 曲ごとのアーティストが違っても1つのアルバムにする。
 /// 代表の曲は、アルバムの最初の曲（`ALBUM_TRACK_ORDER`の順）。
 pub fn find_album_summaries(conn: &Connection) -> AppResult<Vec<AlbumSummary>> {
+    /// 集計に使う、1曲の項目
+    struct AlbumTrack {
+        album: String,
+        artist: Option<String>,
+        id: String,
+        duration: Option<i32>,
+        album_sort: Option<String>,
+        artist_sort: Option<String>,
+        year: Option<i32>,
+        created_at: String,
+    }
+
     let sql = format!(
-        "SELECT album, {ALBUM_ARTIST} AS group_artist, id, duration, album_sort, {ALBUM_ARTIST_SORT}
+        "SELECT album, {ALBUM_ARTIST} AS group_artist, id, duration, album_sort, {ALBUM_ARTIST_SORT},
+                year, created_at
          FROM tracks
          WHERE album IS NOT NULL
          ORDER BY album, group_artist, {ALBUM_TRACK_ORDER}"
     );
     let rows = query_rows(conn, &sql, &[], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, Option<i32>>(3)?,
-            row.get::<_, Option<String>>(4)?,
-            row.get::<_, Option<String>>(5)?,
-        ))
+        Ok(AlbumTrack {
+            album: row.get(0)?,
+            artist: row.get(1)?,
+            id: row.get(2)?,
+            duration: row.get(3)?,
+            album_sort: row.get(4)?,
+            artist_sort: row.get(5)?,
+            year: row.get(6)?,
+            created_at: row.get(7)?,
+        })
     })?;
 
-    // 同じアルバムの曲は続けて並ぶため、前の行と比べてまとめる
-    let mut albums: Vec<AlbumSummary> = Vec::new();
-    for (album, artist, id, duration, album_sort, artist_sort) in rows {
-        match albums.last_mut() {
-            Some(last) if last.name == album && last.artist == artist => {
-                last.track_count += 1;
-                last.total_duration += duration.unwrap_or(0);
+    // 同じアルバムの曲は続けて並ぶため、続いている行をまとめる
+    let mut albums: Vec<AlbumSummary> = rows
+        .chunk_by(|a, b| a.album == b.album && a.artist == b.artist)
+        .map(|tracks| {
+            let first = &tracks[0];
+            AlbumSummary {
+                name: first.album.clone(),
                 // 並び順に使う値は、アルバムの曲のうち最初に見つかったものを使う
-                if last.sort_name.is_none() {
-                    last.sort_name = album_sort;
-                }
-                if last.artist_sort_name.is_none() {
-                    last.artist_sort_name = artist_sort;
-                }
+                sort_name: tracks.iter().find_map(|track| track.album_sort.clone()),
+                artist: first.artist.clone(),
+                artist_sort_name: tracks.iter().find_map(|track| track.artist_sort.clone()),
+                year: most_common_year(tracks.iter().filter_map(|track| track.year)),
+                // 日時は書式のそろった文字列のため、そのまま比べられる
+                added_at: tracks
+                    .iter()
+                    .map(|track| &track.created_at)
+                    .max()
+                    .cloned()
+                    .unwrap_or_default(),
+                track_count: tracks.len() as i32,
+                total_duration: tracks.iter().filter_map(|track| track.duration).sum(),
+                representative_track_id: first.id.clone(),
             }
-            _ => albums.push(AlbumSummary {
-                name: album,
-                sort_name: album_sort,
-                artist,
-                artist_sort_name: artist_sort,
-                track_count: 1,
-                total_duration: duration.unwrap_or(0),
-                representative_track_id: id,
-            }),
-        }
-    }
+        })
+        .collect();
 
     // 同じ並びのアルバムは、アーティスト名の順（上のSQLの順）のまま並べる
     albums.sort_by_cached_key(|a| sort_key(a.sort_name.as_deref(), &a.name));
     Ok(albums)
+}
+
+/// 最も多い年（同じ数なら古い方。年が1つもなければNone）
+///
+/// アルバムの中で年が違う時に、アルバムの年を決める（後から足した曲・タグの誤りが少しあっても、
+/// ほかの曲の年になる）。
+fn most_common_year(years: impl Iterator<Item = i32>) -> Option<i32> {
+    let mut counts: HashMap<i32, usize> = HashMap::new();
+    for year in years {
+        *counts.entry(year).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .min_by_key(|&(year, count)| (Reverse(count), year))
+        .map(|(year, _)| year)
 }
 
 /// アルバムの曲を取得（`ALBUM_TRACK_ORDER`の順）
@@ -657,7 +687,7 @@ pub fn find_album_tracks(
 /// 曲ごとのアーティストではなく、アルバムアーティスト（「Various Artists」など。アルバムアーティストの
 /// ないコンピレーションの曲は「Various Artists」）に入る。
 /// 曲のアーティストが複数ある曲（アルバムアーティストなし）は、それぞれのアーティストに入る。
-/// 代表の曲は、詳細で最初に表示するアルバム（名前の順で最初）の最初の曲。
+/// 代表の曲は、名前の順で最初のアルバムの最初の曲（詳細のアルバムの並び順（ADR-177）を変えても、変わらない）。
 pub fn find_artist_summaries(conn: &Connection) -> AppResult<Vec<ArtistSummary>> {
     let sql = format!(
         "SELECT {GROUP_ALBUM_ARTIST}, artist, {ALBUM_ARTIST} AS group_artist, COALESCE(album, ?1) AS album_name,
@@ -684,7 +714,7 @@ pub fn find_artist_summaries(conn: &Connection) -> AppResult<Vec<ArtistSummary>>
         summary: ArtistSummary,
         /// 最後に数えたアルバム（まとめるアーティストと、アルバム名）
         current_album: Option<(String, String)>,
-        /// 代表の曲を選んだアルバムの並び（詳細のアルバムの並びと同じ比較にする）
+        /// 代表の曲を選んだアルバムの並び（アルバム名の順。`sort_key`）
         representative_album: Option<String>,
     }
 

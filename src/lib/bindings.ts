@@ -1094,6 +1094,14 @@ export type AlbumSummary_Deserialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName?: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year?: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
@@ -1116,6 +1124,14 @@ export type AlbumSummary_Serialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,

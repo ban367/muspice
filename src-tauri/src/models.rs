@@ -370,6 +370,12 @@ pub struct AlbumSummary {
     ///
     /// アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
     pub artist_sort_name: Option<String>,
+    /// アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+    ///
+    /// アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+    pub year: Option<i32>,
+    /// アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ）
+    pub added_at: String,
     pub track_count: i32,
     pub total_duration: i32,
     pub representative_track_id: String,

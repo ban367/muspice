@@ -280,6 +280,7 @@ src-tauri/src/
 - 曲が音楽フォルダの外にあるかは、`#lib/utils/musicFolder`の`isOutsideMusicFolder`で曲の場所から求める（DBに持たない。ADR-084）。印は`OutsideMusicFolderMark`（曲の一覧のタイトルの前・カードの画像の隅）
 - 評価は、半分の星の単位（0〜10）の整数で持つ（ADR-082）。星の文字・選べる値・星の塗り方は`#lib/utils/rating`（`formatRatingStars`・`RATING_VALUES`・`starFill`）を使い、`'★'.repeat`などで各所に書かない。星を選ぶ部品は`RatingStars`（星の左半分で半分の星を選ぶ）
 - 名前の順に並べる時は、`#lib/utils/nameSort`の`compareNames`・`sortByName`を使う（`localeCompare`・`toLowerCase`での比較を各所に書かない）。アルバム・アーティストなどは、並び順に使う値（`sortName`）があればその値で並べる。曲の一覧の並び替え（`trackSort`）も、タイトル・アーティスト・アルバムは`track.sortTags`の値を優先する
+- アルバムを並べる時は、`#lib/utils/albumSort`の`sortAlbums`（`AlbumSummary`）・`sortAlbumGroups`（`AlbumGroup`）に、`#lib/stores/albumSort.svelte`の`albumSort.albums`（アルバムの画面）か`albumSort.artistAlbums`（アーティストの中のアルバム）を渡す（ADR-177）。クエリのキャッシュは名前の順のままにし、並び順で取り直さない。並び順を選ぶボタンは`AlbumSortMenu`。アルバムの年は、`#lib/utils/albumArtists`の`albumYear`で求める（最初の曲の年を使わない。並びと表示が食い違うため）。アルバムの曲をまとめて返す関数（`fetchGroupTracks`・`fetchAlbumArtistTracks`・`useGroupTracksQuery`）も、画面と同じ順に並べる
 - お気に入りのハートは`FavoriteButton`（`#lib/components/library`）を使う。曲のIDと今の状態を渡すと、押した時に`useSetFavoriteMutation`で切り替え、キャッシュにあるその曲を書き換える（`patchTracksInCache`。複数の曲をまとめて書き換えられる）
   - 再生キューの曲（`player.currentTrack`）は、キューに入れた時点の内容のまま。プレーヤーのハートは、お気に入りの一覧（`useFavoriteTracksQuery`）から状態を調べる
 - クエリキーは`src/lib/queries/keys.ts`の`queryKeys`に集約する。クエリ定義・無効化のどちらもここを参照し、`['tracks']`のようなマジック配列を直接書かない

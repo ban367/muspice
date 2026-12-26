@@ -23,6 +23,8 @@ import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
 import { patchEachTrackInCache, patchTrackInCache, patchTracksInCache } from './trackCache.js';
+import { albumSort } from '#lib/stores/albumSort.svelte.js';
+import { sortAlbumGroups } from '#lib/utils/albumSort.js';
 import { sortByName, sortTracksByArtistAndAlbum } from '#lib/utils/nameSort.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import {
@@ -158,6 +160,9 @@ export function usePlayHistoryQuery() {
 //
 // 名前の順の並びは、取得した後にここで並べ直す（`#lib/utils/nameSort`。並び順に使う値
 // （読み仮名など）があればその値で、言語に合わせた比較で並べる。ADR-036）。
+//
+// アルバムの並び順の選択（`#lib/stores/albumSort.svelte`）は、キャッシュには反映しない（キャッシュは名前の順の
+// まま。選び直しても取り直さない）。表示する所と、下の曲を1つの一覧にする所で並べ替える（ADR-177）。
 
 /** アルバム・アーティスト・ジャンルのどれかを指す種類 */
 export type GroupType = 'album' | 'artist' | 'genre';
@@ -210,7 +215,7 @@ export function flattenAlbumTracks(albums: AlbumGroup[]): Track[] {
 }
 
 /**
- * アルバムの一覧を取得（曲は含まない）
+ * アルバムの一覧を取得（曲は含まない。名前の順。選んだ並び順には、表示する側で並べ替える）
  */
 export function useAlbumsQuery() {
   return createQuery(() => ({
@@ -245,14 +250,15 @@ export function useArtistsQuery() {
 }
 
 /**
- * アーティストのアルバムと曲を取得
+ * アーティストのアルバムと曲を取得（アルバムは名前の順。選んだ並び順には、表示する側で並べ替える）
  */
 export function useArtistAlbumsQuery(artist: string) {
   return createQuery(() => artistAlbumsOptions(artist));
 }
 
 /**
- * アルバムアーティストのアルバムと曲を取得（アルバムの画面のリスト表示）
+ * アルバムアーティストのアルバムと曲を取得（アルバムの画面のリスト表示。アルバムは名前の順。
+ * 選んだ並び順には、表示する側で並べ替える）
  * @param artist - アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）
  */
 export function useAlbumArtistAlbumsQuery(artist: string | null) {
@@ -274,7 +280,8 @@ export function useGenresQuery() {
 /**
  * アルバム・アーティスト・ジャンルの曲を、表示順の1つの一覧で取得するクエリ
  *
- * アーティストは、アルバムごとの曲（`useArtistAlbumsQuery`と同じキャッシュ）を1つの一覧にする。
+ * アーティストは、アルバムごとの曲（`useArtistAlbumsQuery`と同じキャッシュ）を、選んだアルバムの並び順で
+ * 1つの一覧にする。
  * @param type - 種類
  * @param name - アルバム・アーティスト・ジャンルの名前
  * @param albumArtist - アルバムの場合の、アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）
@@ -288,7 +295,13 @@ export function useGroupTracksQuery(
     case 'album':
       return createQuery(() => albumTracksOptions(name, albumArtist));
     case 'artist':
-      return createQuery(() => ({ ...artistAlbumsOptions(name), select: flattenAlbumTracks }));
+      return createQuery(() => {
+        const sort = albumSort.artistAlbums;
+        return {
+          ...artistAlbumsOptions(name),
+          select: (albums: AlbumGroup[]) => flattenAlbumTracks(sortAlbumGroups(albums, sort))
+        };
+      });
     case 'genre':
       return createQuery(() => genreTracksOptions(name));
   }
@@ -307,7 +320,12 @@ export async function fetchGroupTracks(
     case 'album':
       return queryClient.fetchQuery(albumTracksOptions(name, albumArtist));
     case 'artist':
-      return flattenAlbumTracks(await queryClient.fetchQuery(artistAlbumsOptions(name)));
+      return flattenAlbumTracks(
+        sortAlbumGroups(
+          await queryClient.fetchQuery(artistAlbumsOptions(name)),
+          albumSort.artistAlbums
+        )
+      );
     case 'genre':
       return queryClient.fetchQuery(genreTracksOptions(name));
   }
@@ -322,7 +340,12 @@ export async function fetchAlbumArtistTracks(
   queryClient: QueryClient,
   artist: string | null
 ): Promise<Track[]> {
-  return flattenAlbumTracks(await queryClient.fetchQuery(albumArtistAlbumsOptions(artist)));
+  return flattenAlbumTracks(
+    sortAlbumGroups(
+      await queryClient.fetchQuery(albumArtistAlbumsOptions(artist)),
+      albumSort.albums
+    )
+  );
 }
 
 // ========== 再生統計ミューテーション ==========

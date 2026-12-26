@@ -1,12 +1,15 @@
 <!--
   @component AlbumArtistDetail
   アルバムの画面のリスト表示の右のペイン。アルバムアーティストのアルバムごとの曲を表示する（`ArtistAlbumsView`）。
-  検索で絞り込んでいる間は、左の一覧と同じく、検索語に合うアルバムだけを出す。
+  検索で絞り込んでいる間は、左の一覧と同じく、検索語に合うアルバムだけを出す。アルバムは、画面の見出しで
+  選んだ並び順に並べる（ADR-177）。
 -->
 <script lang="ts">
   import { useAlbumArtistAlbumsQuery } from '#lib/queries/tracks.js';
+  import { albumSort } from '#lib/stores/albumSort.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
   import { albumSearchFields, type AlbumArtistEntry } from '#lib/utils/albumArtists.js';
+  import { sortAlbumGroups } from '#lib/utils/albumSort.js';
   import { matchesSearchTerms, searchTerms } from '#lib/utils/searchText.js';
   import type { RevealGroup } from '#lib/utils/libraryReveal.js';
   import ArtistAlbumsView from './ArtistAlbumsView.svelte';
@@ -25,7 +28,7 @@
   const artistName = $derived(albumArtist.name);
   const albumsQuery = $derived(useAlbumArtistAlbumsQuery(artistName));
   const albums = $derived.by(() => {
-    const all = albumsQuery.data ?? [];
+    const all = sortAlbumGroups(albumsQuery.data ?? [], albumSort.albums);
     const terms = searchTerms(ui.browseSearchQuery);
     if (terms.length === 0) return all;
     return all.filter((album) => matchesSearchTerms(albumSearchFields(album), terms));

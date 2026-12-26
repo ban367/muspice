@@ -1268,6 +1268,16 @@ export const ja = {
     noMatchesHint: '検索・フィルタ・カラムブラウザの条件を変えてください',
     clearFilters: '絞り込みを解除',
     filteredCount: (count: number, total: number) => `${count} / ${total}曲`,
+    /** アルバムの並び順のボタンとメニュー（アルバムの画面・アーティストの詳細） */
+    albumSort: {
+      title: 'アルバムの並び順',
+      name: '名前',
+      ascending: '昇順',
+      descending: '降順',
+      /** ボタンの名前（今の並び順） */
+      current: (field: string, descending: boolean) =>
+        `アルバムの並び順: ${field}（${descending ? '降順' : '昇順'}）`
+    },
     searchAlbums: 'アルバムを検索...',
     searchArtists: 'アーティストを検索...',
     searchGenres: 'ジャンルを検索...',
