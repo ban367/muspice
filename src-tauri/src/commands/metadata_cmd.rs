@@ -31,17 +31,21 @@ const MAX_COMMENT_LENGTH: usize = 2_000;
 /// 歌詞の長さの上限（文字数）
 const MAX_LYRICS_LENGTH: usize = 50_000;
 
-/// アーティスト・ジャンルの入力を、複数の値の形にそろえる（`A ;B` → `A; B`）
+/// 入力を、ファイルから読み直した時と同じ値にそろえる（データベースに、同じ値を記録するため）
 ///
-/// ファイルから読み直した時と同じ文字列を、データベースに記録するため（`multi_value::display`）。
-/// 複数の値でない入力は、そのまま。
-fn normalize_multi_values(mut metadata: Metadata) -> Metadata {
+/// - アーティスト・ジャンル: 複数の値の形にする（`A ;B` → `A; B`。`multi_value::display`）。
+///   複数の値でない入力は、そのまま
+/// - 年: 発売日があれば、その年にする（同じタグの項目のため。ADR-185）
+fn normalize_metadata(mut metadata: Metadata) -> Metadata {
     for value in [&mut metadata.artist, &mut metadata.genre] {
         if let Some(text) = value
             && text.contains(multi_value::SEPARATOR)
         {
             *text = multi_value::join(&multi_value::split(text));
         }
+    }
+    if let Some(date) = &metadata.release_date {
+        metadata.year = date.get(..4).and_then(|year| year.parse().ok());
     }
     metadata
 }
@@ -62,6 +66,13 @@ fn validate_metadata_input(metadata: &Metadata) -> AppResult<()> {
         (&metadata.artist_sort, "アーティストの読み"),
         (&metadata.album_sort, "アルバムの読み"),
         (&metadata.album_artist_sort, "アルバムアーティストの読み"),
+        (&metadata.lyricist, "作詞者"),
+        (&metadata.conductor, "指揮者"),
+        (&metadata.remixer, "リミキサー"),
+        (&metadata.label, "レーベル"),
+        (&metadata.copyright, "著作権"),
+        (&metadata.work, "作品名"),
+        (&metadata.movement, "楽章名"),
     ] {
         validate_string_length(value, name, 255)?;
     }
@@ -128,7 +139,7 @@ pub async fn update_track_metadata(
     validate_track_id(&track_id)?;
     validate_metadata_input(&metadata)?;
     super::reject_cue_tracks(&app, std::slice::from_ref(&track_id))?;
-    let metadata = normalize_multi_values(metadata);
+    let metadata = normalize_metadata(metadata);
 
     // ファイルへの書き込み（ファイルI/OのためDBロック外・ブロッキング処理用スレッドで実行）と、
     // データベースへの記録を、同じ曲を書き換えている処理（ラウドネスの解析など）と重ねない
@@ -257,7 +268,7 @@ pub async fn update_multiple_tracks_metadata(
 
     validate_metadata_input(&metadata)?;
     super::reject_cue_tracks(&app, &track_ids)?;
-    let metadata = normalize_multi_values(metadata);
+    let metadata = normalize_metadata(metadata);
 
     // ファイルの書き込みとバッチ書き込みはブロッキング処理用スレッドで行う
     run_blocking(move || {
@@ -312,7 +323,7 @@ pub async fn apply_metadata_changes(
         .into_iter()
         .map(|change| TrackMetadataChange {
             track_id: change.track_id,
-            metadata: normalize_multi_values(change.metadata),
+            metadata: normalize_metadata(change.metadata),
         })
         .collect();
 
@@ -704,7 +715,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_normalize_multi_values_joins_artists_and_genres() {
+    fn test_normalize_metadata_joins_artists_and_genres() {
         let input = Metadata {
             title: Some("A ;B".to_string()),
             artist: Some("A ;B;; A".to_string()),
@@ -712,18 +723,35 @@ mod tests {
             album: Some("X;Y".to_string()),
             ..Default::default()
         };
-        let normalized = normalize_multi_values(input);
+        let normalized = normalize_metadata(input);
         // アーティスト・ジャンルだけ、複数の値の形にそろえる（複数の値でない入力は、そのまま）
         assert_eq!(normalized.artist.as_deref(), Some("A; B"));
         assert_eq!(normalized.genre.as_deref(), Some(" Rock"));
         assert_eq!(normalized.title.as_deref(), Some("A ;B"));
         assert_eq!(normalized.album.as_deref(), Some("X;Y"));
         // `;`だけの入力は、空（項目を取り除く指定）になる
-        let empty = normalize_multi_values(Metadata {
+        let empty = normalize_metadata(Metadata {
             genre: Some(" ; ".to_string()),
             ..Default::default()
         });
         assert_eq!(empty.genre.as_deref(), Some(""));
+    }
+
+    /// 年は、発売日（同じタグの項目）の年にそろえる
+    #[test]
+    fn test_normalize_metadata_takes_the_year_from_the_release_date() {
+        let normalized = normalize_metadata(Metadata {
+            year: Some(2020),
+            release_date: Some("1999-05-03".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(normalized.year, Some(1999));
+
+        let year_only = normalize_metadata(Metadata {
+            year: Some(2020),
+            ..Default::default()
+        });
+        assert_eq!(year_only.year, Some(2020));
     }
 
     /// 実際のファイルとDBを持つ、曲ごとの書き込みのテスト用の状態

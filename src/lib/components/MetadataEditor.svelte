@@ -2,11 +2,12 @@
   @component MetadataEditor
   曲の情報の編集画面（別のウィンドウ`/track-editor`の中身。ADR-094）。
 
-  - 1曲の編集: 「タグ」「並び順」「歌詞」「アルバムアート」「ファイル情報」のタブ。開いた時にファイルから
+  - 1曲の編集: 「タグ」「詳細」「並び順」「歌詞」「アルバムアート」「ファイル情報」のタブ。開いた時にファイルから
     タグを読み（作曲者・コメント・歌詞などは、データベースに保存していないため）、保存するとすべての項目を
     ファイルへ書き込む（空にした項目は、タグから取り除く）。タグを変えていなければ、タグは書き込まない
-  - 一括編集: 「タグ」「アルバムアート」のタブ。入力した項目だけを、選んだ曲のファイルへ書き込む
-    （タイトルとその読み・トラック番号・歌詞は扱わない）
+  - 一括編集: 「タグ」「詳細」「アルバムアート」のタブ。入力した項目だけを、選んだ曲のファイルへ書き込む
+    （タイトルとその読み・トラック番号・歌詞・楽章名は扱わない）
+  - 「詳細」は、作詞者・指揮者・レーベルなどの、ふだんは使わない項目（ADR-185）
   - 「並び順」は、並び順に使う読み（ソート用のタグ）。空の項目は、表示用の名前で並べる
   - 「アルバムアート」で選んだ変更は、「保存」でタグの後に書き込む（`AlbumArtEditor`）
   - 保存して知らせることがなければ、画面を閉じる。一部の曲に書き込めなかった時などは、閉じずに知らせる
@@ -16,6 +17,7 @@
   入力欄の値と`Metadata`の変換・検証は`#lib/utils/metadataForm`が行う。
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Track, TrackEditorPosition } from '#lib/types/models.js';
   import {
     useShowInFolderMutation,
@@ -31,7 +33,10 @@
     formFromTags,
     metadataFromForm,
     suggestionsFor,
+    tabOfField,
     validateForm,
+    type DateField,
+    type FormTab,
     type MetadataForm,
     type NumberField,
     type TextField
@@ -74,10 +79,10 @@
   // svelte-ignore state_referenced_locally
   const artTargetIds = tracks.filter((t) => !t.isMissing).map((t) => t.id);
 
-  type Tab = 'tags' | 'sort' | 'lyrics' | 'albumArt' | 'file';
+  type Tab = FormTab | 'albumArt' | 'file';
   const tabs: Tab[] = isSingleEdit
-    ? ['tags', 'sort', 'lyrics', 'albumArt', 'file']
-    : ['tags', 'albumArt'];
+    ? ['tags', 'details', 'sort', 'lyrics', 'albumArt', 'file']
+    : ['tags', 'details', 'albumArt'];
   const tabItems = $derived(tabs.map((tab) => ({ value: tab, label: m.metadataEditor.tabs[tab] })));
   let activeTab = $state<Tab>('tags');
 
@@ -105,6 +110,7 @@
 
   let error = $state<string | null>(null);
   let validationError = $state<string | null>(null);
+  let validationErrorElement = $state<HTMLElement | null>(null);
   let isSaving = $state(false);
   // 保存した後に知らせること（あれば、画面を閉じずに出し、「閉じる」だけを押せるようにする）
   let notices = $state<string[] | null>(null);
@@ -117,6 +123,9 @@
   const artistSuggestions = $derived(suggestionsFor(artistsQuery.data, form.artist));
   const albumArtistSuggestions = $derived(suggestionsFor(artistsQuery.data, form.albumArtist));
   const composerSuggestions = $derived(suggestionsFor(artistsQuery.data, form.composer));
+  const lyricistSuggestions = $derived(suggestionsFor(artistsQuery.data, form.lyricist));
+  const conductorSuggestions = $derived(suggestionsFor(artistsQuery.data, form.conductor));
+  const remixerSuggestions = $derived(suggestionsFor(artistsQuery.data, form.remixer));
   const albumSuggestions = $derived(suggestionsFor(albumsQuery.data, form.album));
   const genreSuggestions = $derived(suggestionsFor(genresQuery.data, form.genre));
 
@@ -248,8 +257,15 @@
     error = null;
     const errors = validateForm(form);
     if (errors.length > 0) {
-      validationError = errors.join(', ');
-      activeTab = 'tags';
+      validationError = errors.map(({ message }) => message).join(', ');
+      // 誤りのある項目が見えるタブを開く（今のタブにあれば、そのまま）
+      const errorTabs = errors.map(({ field }) =>
+        tabOfField(field, isSingleEdit ? 'single' : 'bulk')
+      );
+      if (!errorTabs.some((tab) => tab === activeTab)) activeTab = errorTabs[0];
+      // 誤りの文は項目の下に出るため、隠れていれば見える所までスクロールする
+      await tick();
+      validationErrorElement?.scrollIntoView({ block: 'nearest' });
       return false;
     }
     validationError = null;
@@ -333,7 +349,7 @@
 {/snippet}
 
 <!-- 候補付きの文字列の入力欄 -->
-{#snippet textField(field: TextField, hint: string, suggestions: string[] | null)}
+{#snippet textField(field: TextField | DateField, hint: string, suggestions: string[] | null)}
   <div class="form-group">
     <label for="metadata-{field}" class="form-label">{m.fields[field]}</label>
     <input
@@ -416,7 +432,7 @@
 
   <div class="editor-body">
     <Tabs bind:value={activeTab} tabs={tabItems} disabled={isSaving}>
-      {#if !isSingleEdit && activeTab === 'tags'}
+      {#if !isSingleEdit && activeTab !== 'albumArt'}
         <div class="message-info mb-4">{m.metadataEditor.bulkHint}</div>
       {/if}
 
@@ -457,18 +473,11 @@
           </div>
           <p class="mt-0 mb-3 text-xs text-text-muted">{m.metadataEditor.multiValueHint}</p>
           <div class="field-row four">
-            <div class="form-group">
-              <label for="metadata-year" class="form-label">{m.fields.year}</label>
-              <input
-                id="metadata-year"
-                type="text"
-                inputmode="numeric"
-                class="form-input"
-                bind:value={form.year}
-                placeholder={placeholder(m.metadataEditor.yearPlaceholder)}
-                disabled={!canEdit}
-              />
-            </div>
+            {@render textField(
+              'releaseDate',
+              placeholder(m.metadataEditor.releaseDatePlaceholder),
+              null
+            )}
             {@render numberPair(
               m.metadataEditor.track,
               isSingleEdit ? 'trackNumber' : null,
@@ -532,12 +541,40 @@
 
           <!-- 並び順（一括編集はタグの下） -->
           {#if !isSingleEdit}
-            <fieldset class="sort-section">
+            <fieldset class="field-section">
               <legend>{m.metadataEditor.sortHeading}</legend>
               <p class="text-xs text-text-muted mt-0 mb-3">{m.metadataEditor.sortHint}</p>
               {@render sortFields()}
             </fieldset>
           {/if}
+        </TabPanel>
+
+        <!-- 詳細（ふだんは使わない項目） -->
+        <TabPanel value="details">
+          <div class="field-row">
+            {@render textField('lyricist', placeholder(''), lyricistSuggestions)}
+            {@render textField('conductor', placeholder(''), conductorSuggestions)}
+          </div>
+          <div class="field-row">
+            {@render textField('remixer', placeholder(''), remixerSuggestions)}
+            {@render textField('label', placeholder(''), null)}
+          </div>
+          <p class="mt-0 mb-3 text-xs text-text-muted">{m.metadataEditor.detailsMultiValueHint}</p>
+          <div class="field-row">
+            {@render textField(
+              'originalDate',
+              placeholder(m.metadataEditor.originalDatePlaceholder),
+              null
+            )}
+            {@render textField('copyright', placeholder(''), null)}
+          </div>
+          <fieldset class="field-section">
+            <legend>{m.metadataEditor.workHeading}</legend>
+            {@render textField('work', placeholder(''), null)}
+            {#if isSingleEdit}
+              {@render textField('movement', '', null)}
+            {/if}
+          </fieldset>
         </TabPanel>
 
         <!-- 並び順（1曲の編集はタブ） -->
@@ -628,7 +665,7 @@
         {/if}
 
         {#if validationError}
-          <div class="message-error mt-4">{validationError}</div>
+          <div class="message-error mt-4" bind:this={validationErrorElement}>{validationError}</div>
         {/if}
 
         {#if error}
@@ -739,12 +776,12 @@
     resize: vertical;
   }
 
-  /* 一括編集の、並び順の項目のまとまり */
-  .sort-section {
+  /* 見出しを付けた、項目のまとまり（一括編集の並び順・作品） */
+  .field-section {
     @apply mt-4 mb-0 mx-0 px-4 pt-2 pb-0 border border-border rounded;
   }
 
-  .sort-section legend {
+  .field-section legend {
     @apply px-2 text-sm font-semibold text-text-secondary;
   }
 

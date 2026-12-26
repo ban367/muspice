@@ -93,7 +93,17 @@ export const ja = {
     titleSort: 'タイトルの読み',
     artistSort: 'アーティストの読み',
     albumArtistSort: 'アルバムアーティストの読み',
-    albumSort: 'アルバムの読み'
+    albumSort: 'アルバムの読み',
+    /** 編集画面の、年の入力欄（月日まで入れられる。ADR-185） */
+    releaseDate: '年・発売日',
+    originalDate: 'オリジナルの発売日',
+    lyricist: '作詞者',
+    conductor: '指揮者',
+    remixer: 'リミキサー',
+    label: 'レーベル',
+    copyright: '著作権',
+    work: '作品名',
+    movement: '楽章名'
   },
 
   format: {
@@ -284,6 +294,8 @@ export const ja = {
       `${field}は${maxLength}文字以内で入力してください（現在: ${length}文字）`,
     numberOutOfRange: (field: string, min: number, max: number) =>
       `${field}は${min}から${max}の整数で指定してください`,
+    dateInvalid: (field: string) =>
+      `${field}は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください`,
     playlistNameRequired: 'プレイリスト名を入力してください',
     playlistNameTooLong: 'プレイリスト名は100文字以内で入力してください',
     playlistNameInvalid: 'プレイリスト名に使用できない文字が含まれています',
@@ -595,7 +607,7 @@ export const ja = {
     loadingTracks: '曲を読み込み中...',
     noTracks: '編集する曲が見つかりません。ライブラリから外された可能性があります',
     bulkHint:
-      '空欄のフィールドは変更されません。変更したいフィールドのみ入力してください。タイトル（とその読み）・トラック番号・歌詞は、1曲ずつ編集します。',
+      '空欄のフィールドは変更されません。変更したいフィールドのみ入力してください。タイトル（とその読み）・トラック番号・歌詞・楽章名は、1曲ずつ編集します。',
     bulkPartiallyFailed: (updated: number, failed: number) =>
       `${updated}曲を更新しました（${failed}曲はファイルに書き込めませんでした）`,
     bulkAllFailed: (reason: string) => `ファイルに書き込めませんでした: ${reason}`,
@@ -606,11 +618,18 @@ export const ja = {
     genrePlaceholder: 'ジャンルを入力',
     multiValueHint:
       'アーティストとジャンルは、「;」で区切ると複数の値になります（例: Rock; Pop）。',
-    yearPlaceholder: '例: 2023',
+    /** 「詳細」のタブの、複数の値の説明 */
+    detailsMultiValueHint:
+      '作詞者・指揮者・リミキサー・レーベルは、「;」で区切ると複数の値になります。',
+    releaseDatePlaceholder: '例: 2023-04-05',
+    originalDatePlaceholder: '例: 1987、1987-06-05',
+    /** 「詳細」のタブの、作品名・楽章名の見出し */
+    workHeading: '作品（クラシックなど）',
     writesToFile: '変更は音楽ファイルのタグに書き込まれます',
     /** タブ */
     tabs: {
       tags: 'タグ',
+      details: '詳細',
       sort: '並び順',
       lyrics: '歌詞',
       albumArt: 'アルバムアート',
