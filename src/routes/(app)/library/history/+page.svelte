@@ -6,7 +6,9 @@
     useTracksQuery
   } from '#lib/queries/tracks.js';
   import { combineQueryStates } from '#lib/queries/shared.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import PlayHistoryList from '#lib/components/library/PlayHistoryList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
@@ -14,6 +16,9 @@
   const historyQuery = usePlayHistoryQuery();
   const tracksQuery = useTracksQuery();
   const status = $derived(combineQueryStates(historyQuery, tracksQuery));
+
+  // 一覧の中の検索とフィルタ（合う曲の履歴だけを出す。「すべて消す」は、絞り込みに関わらず全部を消す）
+  const narrowing = useTrackNarrowing();
 
   const clearMutation = useClearPlayHistoryMutation();
   const count = $derived(historyQuery.data?.length ?? 0);
@@ -29,6 +34,7 @@
 <div class="history-page">
   <!-- ヘッダー -->
   <PageHeader screen="playHistory">
+    <TrackNarrowingControls {narrowing} />
     {#if count > 0}
       <button
         type="button"
@@ -45,7 +51,8 @@
   <div class="track-list-container">
     <PlayHistoryList
       entries={historyQuery.data ?? null}
-      tracks={tracksQuery.data ?? null}
+      tracks={narrowing.apply(tracksQuery.data ?? null)}
+      isNarrowed={narrowing.isActive}
       isLoading={status.isLoading}
       isError={status.isError}
       error={status.error}

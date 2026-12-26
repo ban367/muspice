@@ -30,7 +30,7 @@ interface ProvidedCommands {
 
 const providers: Partial<ProvidedCommands> = {};
 
-/** 一覧の検索欄に付ける印（`LibraryHeader`の入力欄） */
+/** 一覧の検索欄に付ける印（`SearchBox`の入力欄） */
 export const LIBRARY_SEARCH_ATTRIBUTE = 'data-library-search';
 
 /**

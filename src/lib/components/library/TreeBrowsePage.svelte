@@ -1,6 +1,7 @@
 <!--
   @component TreeBrowsePage
   左に木の形の一覧、右にその項目の曲の一覧を出す画面（フォルダ別・年代別）。
+  曲の一覧の中は、検索とフィルタで絞り込める（木は絞り込まない。別の項目を選んでも、条件は残す）。
   木と、選んだ項目の曲は、呼び出し側が全曲の一覧から計算して渡す。
 -->
 <script lang="ts">
@@ -9,7 +10,9 @@
   import type { Track } from '#lib/types/models.js';
   import type { TreeNode } from '#lib/utils/libraryViews.js';
   import type { TrackColumnId } from '#lib/utils/trackColumns.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from './TrackList.svelte';
+  import TrackNarrowingControls from './TrackNarrowingControls.svelte';
   import TreeBrowser from './TreeBrowser.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
@@ -48,12 +51,20 @@
     defaultColumns,
     prompt
   }: Props = $props();
+
+  const narrowing = useTrackNarrowing();
+  const shownTracks = $derived(narrowing.apply(tracks));
 </script>
 
 <div class="tree-page">
   <PageHeader {screen}>
-    {#if tracks}
-      <span class="text-sm text-text-muted">{m.common.trackCount(tracks.length)}</span>
+    {#if tracks && shownTracks}
+      <span class="text-sm text-text-muted">
+        {narrowing.isActive
+          ? m.library.filteredCount(shownTracks.length, tracks.length)
+          : m.common.trackCount(tracks.length)}
+      </span>
+      <TrackNarrowingControls {narrowing} />
     {/if}
   </PageHeader>
 
@@ -84,10 +95,16 @@
         />
       </div>
       <div class="track-pane">
-        {#if tracks}
+        {#if shownTracks}
           <!-- 項目を切り替えたら、選択ごと作り直す -->
           {#key selectedKey}
-            <TrackList {tracks} {viewId} {defaultColumns} defaultSort={null} />
+            <TrackList
+              tracks={shownTracks}
+              {viewId}
+              {defaultColumns}
+              defaultSort={null}
+              {narrowing}
+            />
           {/key}
         {:else}
           <div class="empty-state">

@@ -33,14 +33,23 @@
   interface Props {
     /** 再生履歴（新しい順。未取得ならnull） */
     entries: PlayHistoryEntry[] | null;
-    /** 全曲の一覧（未取得ならnull） */
+    /** 全曲の一覧（未取得ならnull。検索・フィルタで絞り込んだ時は、その曲の履歴だけを出す） */
     tracks: Track[] | null;
+    /** 検索かフィルタで絞り込んでいるか（合う曲がない時の文を変える） */
+    isNarrowed?: boolean;
     isLoading?: boolean;
     isError?: boolean;
     error?: Error | null;
   }
 
-  let { entries, tracks, isLoading = false, isError = false, error = null }: Props = $props();
+  let {
+    entries,
+    tracks,
+    isNarrowed = false,
+    isLoading = false,
+    isError = false,
+    error = null
+  }: Props = $props();
 
   const queryClient = useQueryClient();
 
@@ -229,8 +238,10 @@
     {:else}
       <div class="empty-state">
         <Icon name="clock" class="w-16 h-16 text-text-dimmed/50 mb-4" />
-        <p>{m.library.noPlayHistory}</p>
-        <p class="text-sm text-text-dimmed">{m.library.noPlayHistoryHint}</p>
+        <p>{isNarrowed ? m.library.noMatches : m.library.noPlayHistory}</p>
+        <p class="text-sm text-text-dimmed">
+          {isNarrowed ? m.library.noMatchesInListHint : m.library.noPlayHistoryHint}
+        </p>
       </div>
     {/if}
   </div>

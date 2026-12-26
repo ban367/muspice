@@ -8,6 +8,7 @@ import {
   flattenTree,
   folderOf,
   isInFolder,
+  recentItemKey,
   recentlyAdded,
   sortTracksForBrowsing,
   tracksInFolder,
@@ -27,6 +28,26 @@ const outline = (nodes: TreeNode[]): unknown[] =>
       ? [`${node.label}(${node.count})`, outline(node.children)]
       : `${node.label}(${node.count})`
   );
+
+describe('recentItemKey', () => {
+  it('曲が入る項目（アルバムか、その曲）のキーを返す', () => {
+    const tracks = [
+      track('a1', { album: 'A', artist: 'X' }),
+      track('a2', { album: 'A', artist: 'X' }),
+      track('a3', { album: 'A', artist: 'Y' }),
+      track('s1', { artist: 'X' })
+    ];
+    const items = recentlyAdded(tracks);
+
+    const itemOf = (index: number) =>
+      items.find((item) => item.key === recentItemKey(tracks[index]));
+    expect(itemOf(0)).toMatchObject({ kind: 'album', artist: 'X', trackCount: 2 });
+    expect(itemOf(1)).toBe(itemOf(0));
+    // 同じ名前でも、アーティストが違えば別のアルバム
+    expect(itemOf(2)).toMatchObject({ kind: 'album', artist: 'Y', trackCount: 1 });
+    expect(itemOf(3)).toMatchObject({ kind: 'track', name: 's1' });
+  });
+});
 
 describe('recentlyAdded', () => {
   it('アルバムごとに1項目にまとめ、追加した日時の新しい順に並べる', () => {
