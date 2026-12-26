@@ -768,6 +768,14 @@ export const commands = {
 	/** 音量（0.0〜1.0）を設定する */
 	playbackSetVolume: (volume: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("playback_set_volume", { volume }, options),
 	/**
+	 * フロントエンドが再生の操作（`PlaybackControl`）を受け取れるようになったことを伝え、それまでに
+	 * スクリプトから届いて預かっている操作を受け取る（届いた順。受け取った分は手放す）
+	 * 
+	 * スクリプトは、アプリが起動していなくても、OSがアプリを起動して命令を渡してくる（ADR-186）。
+	 * フロントエンドは、通知を聞き始めて、前回の再生状態を復元した後に、1回呼ぶ。
+	 */
+	takePendingPlaybackControls: (options?: InvokeOptions) => __TAURI_INVOKE<PlaybackControl[]>("take_pending_playback_controls", undefined, options),
+	/**
 	 * 再生速度（倍。0.5〜2.0）を設定する（音程は変えない。再生中の音にすぐに効く）
 	 * 
 	 * 再生位置・曲の長さ・シークは、速度を変えても元の曲の時間のまま。速度は保存しない
@@ -2543,7 +2551,7 @@ export type PlayStats_Serialize = {
 
 /**
  *  再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
- *  メディアキー・コントロールセンターなどから）
+ *  メディアキー・コントロールセンター・AppleScriptなどから）
  * 
  *  再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
  *  行う。ウィンドウの中のキー操作と同じ動きになる。
@@ -2565,6 +2573,10 @@ export type PlaybackControl =
 position: number | null } | 
 /**  音量を1段階上げる・下げる */
 { type: "volumeUp" } | { type: "volumeDown" } | 
+/**  音量を、指定した値にする */
+{ type: "setVolume"; 
+/**  音量（0〜100） */
+percent: number } | 
 /**  ミュートを切り替える */
 { type: "toggleMute" } | 
 /**  シャッフルを切り替える */
@@ -2574,7 +2586,11 @@ position: number | null } |
 /**  曲をお気に入りにする・お気に入りから外す */
 { type: "setFavorite"; 
 /**  操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える） */
-trackId: string; favorite: boolean };
+trackId: string; favorite: boolean } | 
+/**  プレイリストを再生する（画面の「すべて再生」と同じく、再生中の曲の次に入れて再生する） */
+{ type: "playPlaylist"; playlistId: string } | 
+/**  オートプレイリストを再生する（同上） */
+{ type: "playSmartPlaylist"; smartPlaylistId: string };
 
 /**  保存する再生状態のうち、キュー以外の値 */
 export type PlaybackCursor = PlaybackCursor_Serialize;

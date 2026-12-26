@@ -150,7 +150,7 @@ pub use player::{get_playback_state, save_playback_state};
 pub use playback::{
     get_output_devices, playback_pause, playback_play, playback_resume, playback_seek,
     playback_set_equalizer, playback_set_next, playback_set_shuffle, playback_set_speed,
-    playback_set_volume, playback_stop, set_now_playing,
+    playback_set_volume, playback_stop, set_now_playing, take_pending_playback_controls,
 };
 
 // 統計（お気に入り・レーティング・再生回数・スキップ回数・再生履歴）

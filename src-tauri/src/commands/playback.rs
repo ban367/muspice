@@ -6,11 +6,13 @@
 
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::media_controls::{MediaControls, NowPlayingUpdate};
+use crate::events::PlaybackControl;
+use crate::media_controls::{MediaControls, NowPlaying, NowPlayingUpdate};
 use crate::playback::{
     AlbumPosition, MAX_SPEED, MIN_SPEED, OutputDevice, PlayRequest, PlaybackEngine,
     PlaybackTrackInfo, TrackRegion,
 };
+use crate::scripting::Scripting;
 use crate::state::AppState;
 use crate::validation::validate_track_id;
 use std::path::PathBuf;
@@ -111,11 +113,29 @@ pub async fn playback_seek(position: f64, engine: State<'_, PlaybackEngine>) -> 
 
 /// 音量（0.0〜1.0）を設定する
 #[tauri::command]
-pub async fn playback_set_volume(volume: f32, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
+pub async fn playback_set_volume(
+    volume: f32,
+    engine: State<'_, PlaybackEngine>,
+    scripting: State<'_, Scripting>,
+) -> AppResult<()> {
     if !volume.is_finite() {
         return Err(AppError::Validation("音量が正しくありません".to_string()));
     }
+    // スクリプトから読まれた時に、今の音量を答える
+    scripting.set_volume(volume);
     engine.set_volume(volume)
+}
+
+/// フロントエンドが再生の操作（`PlaybackControl`）を受け取れるようになったことを伝え、それまでに
+/// スクリプトから届いて預かっている操作を受け取る（届いた順。受け取った分は手放す）
+///
+/// スクリプトは、アプリが起動していなくても、OSがアプリを起動して命令を渡してくる（ADR-186）。
+/// フロントエンドは、通知を聞き始めて、前回の再生状態を復元した後に、1回呼ぶ。
+#[tauri::command]
+pub async fn take_pending_playback_controls(
+    scripting: State<'_, Scripting>,
+) -> AppResult<Vec<PlaybackControl>> {
+    Ok(scripting.take_pending())
 }
 
 /// 再生速度（倍。0.5〜2.0）を設定する（音程は変えない。再生中の音にすぐに効く）
@@ -194,7 +214,8 @@ pub async fn set_now_playing(update: Option<NowPlayingUpdate>, app: AppHandle) -
     .await
 }
 
-/// 再生中の曲を、メニューバーとDockのアイコンのメニューへ反映し、曲が変わっていたら通知する
+/// 再生中の曲を、メニューバーとDockのアイコンのメニュー・スクリプトへの答えへ反映し、曲が変わっていたら
+/// 通知する
 ///
 /// OSのNow Playing（macOSだけ）とは別に、どのOSでも行う。曲の情報を読めない場合（ライブラリから
 /// 外した曲など）は、再生している曲がないものとして扱う。
@@ -207,6 +228,11 @@ fn announce_now_playing(app: &AppHandle, update: Option<&NowPlayingUpdate>) {
     });
     let playing = update.is_some_and(|update| update.playing);
 
+    app.state::<Scripting>().set_now_playing(
+        update
+            .zip(track.as_ref())
+            .map(|(update, track)| (track, NowPlaying::new(update, track))),
+    );
     crate::tray::set_now_playing(
         app,
         track.as_ref().map(|track| crate::tray::TrayNowPlaying {

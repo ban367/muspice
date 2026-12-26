@@ -107,17 +107,24 @@ libc = "0.2"
 
 # OSのメディアキー・Now Playing（media_controls/macos.rs）。Tauriが使っているものと同じobjc2系で、
 # MediaPlayerフレームワークを呼ぶ。使うクラスの機能だけを有効にする
-# （NSFileManager・NSErrorは、ファイルをゴミ箱へ移す処理（trash.rs）が使う）
+# （NSFileManager・NSErrorは、ファイルをゴミ箱へ移す処理（trash.rs）が、NSScript*・NSClassDescription・
+# NSAppleEventDescriptorは、AppleScriptからの操作（scripting/）が使う）
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "NSAppleEventDescriptor",
     "NSArray",
+    "NSClassDescription",
     "NSData",
     "NSDictionary",
     "NSError",
     "NSFileManager",
+    "NSScriptClassDescription",
+    "NSScriptCommand",
+    "NSScriptCommandDescription",
+    "NSScriptObjectSpecifiers",
     "NSString",
     "NSURL",
     "NSValue",

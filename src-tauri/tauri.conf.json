@@ -38,6 +38,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "files": {
+        "Resources/Muspice.sdef": "scripting/Muspice.sdef"
+      }
+    },
     "fileAssociations": [
       {
         "ext": ["mp3"],

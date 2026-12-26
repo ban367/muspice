@@ -63,6 +63,17 @@ pub fn get_all_smart_playlists(conn: &Connection) -> AppResult<Vec<SmartPlaylist
     .map_err(database)
 }
 
+/// すべてのオートプレイリストの、IDと名前（手動の並び順）
+pub fn get_smart_playlist_names(conn: &Connection) -> AppResult<Vec<(String, String)>> {
+    let database = db_error("オートプレイリストの取得");
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM smart_playlists ORDER BY position, created_at")
+        .map_err(database)?;
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(database)
+}
+
 /// オートプレイリストの条件を取得する（Noneは、オートプレイリストがない場合）
 pub(crate) fn find_rules(
     conn: &Connection,

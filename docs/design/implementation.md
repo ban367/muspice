@@ -67,6 +67,10 @@ src/
     ├── types/
     └── utils/
 
+src-tauri/
+├── Info.plist             # バンドルの`Info.plist`に足す項目（AppleScriptを有効にする。ADR-186）
+└── scripting/Muspice.sdef # AppleScriptの辞書（バンドルの`Resources`へ入れる）
+
 src-tauri/swift/
 └── music_analysis.swift   # 曲の解析（MusicUnderstanding）をC言語の関数として公開する（build.rsがビルドする。ADR-104）
 
@@ -122,6 +126,10 @@ src-tauri/src/
 ├── file_organize.rs       # ファイルの整理（書式の解釈・計画・上書きしない移動とコピー・フォルダの片付け。ADR-052・音楽フォルダへ集める。ADR-070）
 ├── removed_tracks.rs      # ライブラリから削除した曲の記録（SQL。再スキャン・フォルダの取り込みで読み込み直さない。ADR-141）
 ├── repository.rs
+├── scripting/             # AppleScriptからの操作（ADR-186）
+│   ├── mod.rs             # 再生中の曲・音量の保持、準備ができる前の命令の預かり、プレイリストを名前で探す処理
+│   ├── macos.rs           # OSとのやり取り（Cocoa Scripting。macOSだけでコンパイルする）
+│   └── tests.rs
 ├── search_text.rs         # 検索用の文字列の正規化（全文検索の表のトリガーが使うSQLの関数）
 ├── library.rs
 ├── library_export.rs      # ライブラリの一覧の書き出し（XML・CSVの組み立て）
@@ -300,7 +308,7 @@ src-tauri/src/
   - `recordPlay`は、キャッシュにあるその曲の再生回数を書き換え、再生履歴と「よく再生する曲」を取り直す（開いている画面に、そのまま反映される）
   - 再生回数のリセット（`resetPlayCounts`）と再生履歴の削除（`deletePlayHistory`）も`#lib/queries/tracks`に置く（ADR-183）。曲ごとに違う値になるため、`trackCache`の`patchEachTrackInCache`で書き換え、結果の通知に「元に戻す」を付ける
 - OSのNow Playingへの通知は`#lib/stores/nowPlaying`が担い、再生コントローラーが`player`の状態を渡す（ADR-029）。再生位置は0.25秒ごとに変わるが、伝え直すのは、曲・再生中かどうかが変わったときと、位置がOSの計算と1秒以上ずれたときだけ
-- メニューバーの「再生」メニューと、OSのメディアキーなどからの操作（`PlaybackControl`イベント）は、`Player.svelte`が受け取り、ウィンドウの中のキー操作と同じ処理を行う
+- メニューバーの「再生」メニューと、OSのメディアキーなどからの操作（`PlaybackControl`イベント）は、`#lib/stores/playbackControls`の`watchPlaybackControls`で受け取り、`Player.svelte`が、ウィンドウの中のキー操作と同じ処理を行う
 - 再生キューの要素は、曲のIDではなくエントリID（`QueueEntry.entryId`）で見分ける（同じ曲が何度も入るため。ADR-059）。右サイドバーの曲のリストの`VirtualList`のキー、キューからの削除（`removeFromQueue(entryId)`）、並べ替えはエントリIDで指す
 - 再生キュー（右サイドバー、`QueuePanel`）は、キューの全体（`player.playQueue`）を曲のリストとして再生する順に並べる（再生し終えた曲も残す。ADR-081）。再生中の曲の行は、番号の代わりに再生中の印を出して強調し、パネルを開いた時と再生中の曲が変わった時に、見える位置へ出す（並べ替え・削除で位置だけが変わった時はスクロールしない）。`player.upcomingEntries`（再生中の曲より後ろ）は、Now Playingの画面の「次に再生」に使う
 - 曲のリストは、行のドラッグで並べ替えられる（`moveQueueEntry(entryId, targetEntryId)`。ドラッグを始めた時の要素のIDで指すため、ドラッグしている間に曲が進んでも、ドラッグした曲を動かす。再生中の曲・再生し終えた曲も動かせ、再生中の曲は変えずに、再生位置を動かした後の位置に合わせる。シャッフルする前の順は変えない）。キューの全体は、`create_playlist_with_tracks`でプレイリストとして保存できる（同じ曲は、最初の1回だけが入る）
@@ -318,6 +326,10 @@ src-tauri/src/
   - プレーヤーと同じ部品を使う: `ShuffleButton`・`RepeatButton`・`VolumeControl`（ボタンの見た目は`app.css`の`control-button`）、Now Playingの画面と共有する`CurrentTrackMarks`（再生中の曲のお気に入りと評価）。音量を変える処理は、`#lib/stores/player.svelte`の`changeVolume`・`toggleMute`に置く
 - メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る。再生中の曲のお気に入りの状態は、曲を伝え直さなくても変わるため、DBのお気に入りを変えた処理が`tray::refresh_favorite`を呼ぶ
   - Dockのアイコンのメニュー（`dock_menu.rs`。ADR-182）は、OSが開くたびに作る（曲・言語が変わった時に、書き換えなくてよい）。アプリのデリゲートはtaoのもののまま、そのクラスに`applicationDockMenu:`を足す
+  - AppleScriptからの操作（`scripting/`。ADR-186）
+    - 命令・項目を足す時は、辞書（`Muspice.sdef`）と`scripting/macos.rs`の両方に書く（コードと`cocoa`のキーが合っているかは、単体テストで確かめる）。辞書の形式は`xmllint --noout --dtdvalid /System/Library/DTDs/sdef.dtd src-tauri/scripting/Muspice.sdef`で確かめる
+    - 命令は、メインスレッドで呼ばれる。DBを使うものは、`suspendExecution`で結果を待たせて、別のスレッドで行う
+    - 辞書を読めるのは、バンドルしたアプリだけ（`npm run tauri dev`では、スクリプトから操作できない）。確かめる時は、識別子を変えたバンドルを作る
   - グローバルホットキーの割り当ては、Control・Option・Commandのうち1つだけを使う組み合わせでも断らず、設定の画面で知らせる（`#lib/utils/globalShortcut`の`isRiskyShortcut`。ほかのアプリの操作を奪うため。ADR-164）。起動時に登録できなかった操作は、メインウィンドウが警告のトーストで知らせる（`#lib/stores/startupNotices`の`warnUnregisteredGlobalShortcuts`）
 - ボタンを無効にする時は、理由を画面に出す（ホバーの`title`だけにしない）。理由を書いた要素を、ボタンに`aria-describedby`で結び付ける（例: デバイスのページの「同期」。ADR-164）
   - メニューバーのアイコン（`NSStatusItem`）の作成・削除は、メインスレッドで行う（`tray::apply`が`run_on_main_thread`で渡す。コマンドのスレッドから直接行うと、macOSで異常終了する）

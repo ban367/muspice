@@ -240,6 +240,17 @@ fn query_all_playlists(conn: &Connection) -> rusqlite::Result<Vec<Playlist>> {
     Ok(playlists)
 }
 
+/// すべてのプレイリストの、IDと名前（手動の並び順）
+pub fn get_playlist_names(conn: &Connection) -> AppResult<Vec<(String, String)>> {
+    let database = db_error("プレイリストの取得");
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM playlists ORDER BY position, created_at")
+        .map_err(database)?;
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(database)
+}
+
 /// プレイリストの曲を取得（プレイリストの中の並び順）
 ///
 /// プレイリストが見つからない場合は、空の一覧を返す。

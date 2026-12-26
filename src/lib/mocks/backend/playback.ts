@@ -29,6 +29,7 @@ export function playbackHandlers(
   | 'playbackStop'
   | 'getOutputDevices'
   | 'setNowPlaying'
+  | 'takePendingPlaybackControls'
 > {
   return {
     playbackPlay: (trackId, token) => s.playbackEngine.play(trackId, token),
@@ -57,6 +58,8 @@ export function playbackHandlers(
       }
       return null;
     },
+    // ブラウザには、スクリプトからの操作がない
+    takePendingPlaybackControls: () => [],
     playbackSetSpeed: (speed) => {
       if (
         speed === null ||

@@ -250,11 +250,12 @@ pub enum PlaybackEvent {
 }
 
 /// 再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
-/// メディアキー・コントロールセンターなどから）
+/// メディアキー・コントロールセンター・AppleScriptなどから）
 ///
 /// 再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
 /// 行う。ウィンドウの中のキー操作と同じ動きになる。
-// `Play`・`Pause`・`Seek`はOSからの操作だけが使い、対応していないOS（macOS以外）では作られない
+// `Play`・`Pause`・`Seek`・`SetVolume`・`PlayPlaylist`・`PlaySmartPlaylist`は、OSからの操作（メディアキー・
+// AppleScriptなど）だけが使い、対応していないOS（macOS以外）では作られない
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Serialize, Type, Event)]
 #[serde(
@@ -281,6 +282,11 @@ pub enum PlaybackControl {
     /// 音量を1段階上げる・下げる
     VolumeUp,
     VolumeDown,
+    /// 音量を、指定した値にする
+    SetVolume {
+        /// 音量（0〜100）
+        percent: u8,
+    },
     /// ミュートを切り替える
     ToggleMute,
     /// シャッフルを切り替える
@@ -292,6 +298,14 @@ pub enum PlaybackControl {
         /// 操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える）
         track_id: String,
         favorite: bool,
+    },
+    /// プレイリストを再生する（画面の「すべて再生」と同じく、再生中の曲の次に入れて再生する）
+    PlayPlaylist {
+        playlist_id: String,
+    },
+    /// オートプレイリストを再生する（同上）
+    PlaySmartPlaylist {
+        smart_playlist_id: String,
     },
 }
 
@@ -345,6 +359,17 @@ mod tests {
             })
             .unwrap(),
             serde_json::json!({ "type": "setFavorite", "trackId": "t1", "favorite": true })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::SetVolume { percent: 40 }).unwrap(),
+            serde_json::json!({ "type": "setVolume", "percent": 40 })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::PlaySmartPlaylist {
+                smart_playlist_id: "s1".to_string(),
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "playSmartPlaylist", "smartPlaylistId": "s1" })
         );
     }
 }

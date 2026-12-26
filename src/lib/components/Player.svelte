@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { stopListening } from '#lib/utils/listen.js';
   import { idSetOf } from '#lib/utils/collections.js';
   import {
     VOLUME_STEP,
@@ -26,7 +25,12 @@
   import VolumeControl from './VolumeControl.svelte';
   import { miniPlayer } from '#lib/stores/miniPlayer.svelte.js';
   import { useFavoriteTracksQuery, useSetFavoriteMutation } from '#lib/queries/tracks.js';
-  import { events, type PlaybackControl } from '#lib/bindings.js';
+  import type { PlaybackControl } from '#lib/bindings.js';
+  import {
+    playPlaylist,
+    playSmartPlaylist,
+    watchPlaybackControls
+  } from '#lib/stores/playbackControls.js';
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -77,14 +81,11 @@
     // AIシャッフル（曲が始まるたびに、選び方に合う曲を次に足す）
     const stopAiShuffle = watchAiShuffle();
 
-    // メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどからの操作
-    const listening = events.playbackControl.listen((event) =>
-      handlePlaybackControl(event.payload)
-    );
-    listening.catch((error) => console.error('Failed to subscribe to playback controls:', error));
+    // メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンター・AppleScriptなどからの操作
+    const stopControls = watchPlaybackControls(handlePlaybackControl, controller.restored);
 
     return () => {
-      stopListening(listening);
+      stopControls();
       stopAutoDj();
       stopAiShuffle();
       controller.destroy();
@@ -126,10 +127,11 @@
   }
 
   /**
-   * メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどからの操作を行う
-   * （ウィンドウの中のキー操作と同じ動き）
+   * メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンター・AppleScriptなどからの
+   * 操作を行う（ウィンドウの中のキー操作と同じ動き）
+   * @returns 済むまで、続く操作を待たせるもの（なければundefined）
    */
-  function handlePlaybackControl(control: PlaybackControl) {
+  function handlePlaybackControl(control: PlaybackControl): void | Promise<void> {
     switch (control.type) {
       case 'toggle':
         void playback?.togglePlayPause();
@@ -155,6 +157,9 @@
       case 'volumeDown':
         changeVolume(-VOLUME_STEP);
         break;
+      case 'setVolume':
+        player.volume = control.percent / 100;
+        break;
       case 'toggleMute':
         toggleMute();
         break;
@@ -168,6 +173,10 @@
         // 届くまでに次の曲へ移ることがあるため、再生中の曲ではなく、操作した曲を変える
         setFavoriteMutation.mutate({ trackIds: [control.trackId], favorite: control.favorite });
         break;
+      case 'playPlaylist':
+        return playPlaylist(control.playlistId);
+      case 'playSmartPlaylist':
+        return playSmartPlaylist(control.smartPlaylistId);
     }
   }
 
