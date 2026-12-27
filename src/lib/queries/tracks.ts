@@ -26,6 +26,7 @@ import { patchEachTrackInCache, patchTrackInCache, patchTracksInCache } from './
 import { albumSort } from '#lib/stores/albumSort.svelte.js';
 import { sortAlbumGroups } from '#lib/utils/albumSort.js';
 import { sortByName, sortTracksByArtistAndAlbum } from '#lib/utils/nameSort.js';
+import type { TagValueType } from '#lib/utils/tagValues.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import {
   invalidateAllTrackQueries,
@@ -153,7 +154,7 @@ export function usePlayHistoryQuery() {
   }));
 }
 
-// ========== アルバム・アーティスト・ジャンルの一覧と、その曲 ==========
+// ========== アルバム・アーティスト・ジャンル・作曲者の一覧と、その曲 ==========
 //
 // 一覧（名前・曲数・代表の曲）と曲を分けて取得する。曲は、詳細を開いた時・再生する時に
 // そのアルバムなどの分だけを取得する。
@@ -164,8 +165,8 @@ export function usePlayHistoryQuery() {
 // アルバムの並び順の選択（`#lib/stores/albumSort.svelte`）は、キャッシュには反映しない（キャッシュは名前の順の
 // まま。選び直しても取り直さない）。表示する所と、下の曲を1つの一覧にする所で並べ替える（ADR-177）。
 
-/** アルバム・アーティスト・ジャンルのどれかを指す種類 */
-export type GroupType = 'album' | 'artist' | 'genre';
+/** アルバム・アーティスト・ジャンル・作曲者のどれかを指す種類 */
+export type GroupType = 'album' | 'artist' | TagValueType;
 
 function albumTracksOptions(album: string, artist: string | null) {
   return {
@@ -204,6 +205,17 @@ function genreTracksOptions(genre: string) {
     queryFn: () =>
       withErrorToast(m.operations.fetchTracks, async () =>
         sortTracksByArtistAndAlbum(await commands.getGenreTracks(genre))
+      ),
+    ...CACHE_POLICY.detail
+  };
+}
+
+function composerTracksOptions(composer: string) {
+  return {
+    queryKey: queryKeys.tracks.composer(composer),
+    queryFn: () =>
+      withErrorToast(m.operations.fetchTracks, async () =>
+        sortTracksByArtistAndAlbum(await commands.getComposerTracks(composer))
       ),
     ...CACHE_POLICY.detail
   };
@@ -278,12 +290,33 @@ export function useGenresQuery() {
 }
 
 /**
- * アルバム・アーティスト・ジャンルの曲を、表示順の1つの一覧で取得するクエリ
+ * 作曲者の一覧を取得（曲は含まない）
+ */
+function useComposersQuery() {
+  return createQuery(() => ({
+    queryKey: queryKeys.composers.list,
+    queryFn: () =>
+      withErrorToast(m.operations.fetchComposers, async () =>
+        sortByName(await commands.getComposers())
+      ),
+    ...CACHE_POLICY.library
+  }));
+}
+
+/**
+ * 値ごとに曲をまとめた一覧（ジャンル・作曲者）を取得（曲は含まない）
+ */
+export function useTagValuesQuery(type: TagValueType) {
+  return type === 'genre' ? useGenresQuery() : useComposersQuery();
+}
+
+/**
+ * アルバム・アーティスト・ジャンル・作曲者の曲を、表示順の1つの一覧で取得するクエリ
  *
  * アーティストは、アルバムごとの曲（`useArtistAlbumsQuery`と同じキャッシュ）を、選んだアルバムの並び順で
  * 1つの一覧にする。
  * @param type - 種類
- * @param name - アルバム・アーティスト・ジャンルの名前
+ * @param name - アルバム・アーティスト・ジャンル・作曲者の名前
  * @param albumArtist - アルバムの場合の、アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）
  */
 export function useGroupTracksQuery(
@@ -304,11 +337,13 @@ export function useGroupTracksQuery(
       });
     case 'genre':
       return createQuery(() => genreTracksOptions(name));
+    case 'composer':
+      return createQuery(() => composerTracksOptions(name));
   }
 }
 
 /**
- * アルバム・アーティスト・ジャンルの曲を取得する（再生などの操作で使う。キャッシュがあれば使う）
+ * アルバム・アーティスト・ジャンル・作曲者の曲を取得する（再生などの操作で使う。キャッシュがあれば使う）
  */
 export async function fetchGroupTracks(
   queryClient: QueryClient,
@@ -328,6 +363,8 @@ export async function fetchGroupTracks(
       );
     case 'genre':
       return queryClient.fetchQuery(genreTracksOptions(name));
+    case 'composer':
+      return queryClient.fetchQuery(composerTracksOptions(name));
   }
 }
 

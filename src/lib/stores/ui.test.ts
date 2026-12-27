@@ -107,7 +107,13 @@ describe('グリッドの下の中身の領域の高さ', () => {
 });
 
 describe('画面ごとの表示モード', () => {
-  const DEFAULT_MODES = { songs: 'list', albums: 'list', artists: 'list', genres: 'grid' };
+  const DEFAULT_MODES = {
+    songs: 'list',
+    albums: 'list',
+    artists: 'list',
+    genres: 'grid',
+    composers: 'list'
+  };
 
   it('保存がなければ画面ごとの既定値で、変えると保存して次の起動でも使う', async () => {
     let ui = await importFreshUi();

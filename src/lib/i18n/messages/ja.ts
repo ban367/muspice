@@ -37,6 +37,7 @@ export const ja = {
     unknownArtist: '不明なアーティスト',
     unknownAlbum: '不明なアルバム',
     unknownGenre: 'ジャンル不明',
+    unknownComposer: '作曲者不明',
     fileMissing: 'ファイルが見つかりません',
     more: 'その他',
     play: '再生',
@@ -160,6 +161,7 @@ export const ja = {
     fetchAlbums: 'アルバム一覧の取得',
     fetchArtists: 'アーティスト一覧の取得',
     fetchGenres: 'ジャンル一覧の取得',
+    fetchComposers: '作曲者一覧の取得',
     setFavorite: 'お気に入りの変更',
     setRating: 'レーティングの設定',
     resetPlayCounts: '再生回数のリセット',
@@ -364,6 +366,7 @@ export const ja = {
     artists: 'アーティスト',
     genres: 'ジャンル',
     expandGenres: 'ジャンルを展開',
+    composers: '作曲者',
     library: 'ライブラリ',
     favorites: 'お気に入り',
     playHistory: '再生履歴',
@@ -617,7 +620,7 @@ export const ja = {
     albumPlaceholder: 'アルバムを入力',
     genrePlaceholder: 'ジャンルを入力',
     multiValueHint:
-      'アーティストとジャンルは、「;」で区切ると複数の値になります（例: Rock; Pop）。',
+      'アーティスト・ジャンル・作曲者は、「;」で区切ると複数の値になります（例: Rock; Pop）。',
     /** 「詳細」のタブの、複数の値の説明 */
     detailsMultiValueHint:
       '作詞者・指揮者・リミキサー・レーベルは、「;」で区切ると複数の値になります。',
@@ -1022,6 +1025,7 @@ export const ja = {
       'CUEシートの曲は、ファイルの場所を指定できません。「見つからない曲」の「フォルダから探す...」で結び付け直してください',
     goToAlbum: 'アルバムへ移動',
     goToArtist: 'アーティストへ移動',
+    goToComposer: '作曲者へ移動',
     /** 「評価」のサブメニューの、評価を外す項目 */
     noRating: 'なし',
     /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
@@ -1254,13 +1258,16 @@ export const ja = {
     albums: 'アルバム',
     artists: 'アーティスト',
     genres: 'ジャンル',
+    composers: '作曲者',
     songCount: (count: number) => `${count}曲`,
     albumCount: (count: number) => `${count}枚`,
     artistCount: (count: number) => `${count}人`,
     genreCount: (count: number) => `${count}種類`,
+    composerCount: (count: number) => `${count}人`,
     albumSummary: (count: number) => `${count}枚のアルバム`,
     artistSummary: (count: number) => `${count}人のアーティスト`,
     genreSummary: (count: number) => `${count}種類のジャンル`,
+    composerSummary: (count: number) => `${count}人の作曲者`,
     searchSongs: '曲を検索...',
     /** プレイリスト・お気に入りなど、一覧の中だけを探す検索欄 */
     searchInList: '一覧の中を検索...',
@@ -1270,8 +1277,10 @@ export const ja = {
     selectYear: '年代か年を選んでください',
     decade: (decade: number) => `${decade}年代`,
     unknownYear: '年不明',
-    /** カラムブラウザ（ジャンル / アーティスト / アルバムでの絞り込み） */
+    /** カラムブラウザ（ジャンル / 作曲者 / アーティスト / アルバムでの絞り込み） */
     columnBrowser: 'カラムブラウザ',
+    /** カラムブラウザの列の見出しの説明（右クリックで、列を選ぶメニューを開く） */
+    browserColumnsHint: '右クリックで、表示する列を選べます',
     browserAll: (count: number) => `すべて（${count}）`,
     filters: {
       button: 'フィルタ',
@@ -1304,6 +1313,7 @@ export const ja = {
     searchAlbums: 'アルバムを検索...',
     searchArtists: 'アーティストを検索...',
     searchGenres: 'ジャンルを検索...',
+    searchComposers: '作曲者を検索...',
     search: '検索...',
     clearSearch: '検索をクリア',
     selectAlbumArtist: 'アルバムアーティストを選択してください',
@@ -1321,14 +1331,20 @@ export const ja = {
     noArtistsHint: '音楽をインポートしてアーティストを追加してください',
     noGenres: 'ジャンルがありません',
     noGenresHint: '音楽をインポートしてジャンルを追加してください',
+    noComposers: '作曲者の入った曲がありません',
+    noComposersHint: '曲の情報の編集で、作曲者を入れられます',
     playAlbum: 'アルバムを再生',
     playArtist: 'アーティストを再生',
     playGenre: 'ジャンルを再生',
+    playComposer: '作曲者の曲を再生',
     albumsAndTracks: (albums: number, tracks: number) => `${albums}アルバム · ${tracks}曲`,
     stars: (count: number) => `${count}つ星`,
     genreList: 'ジャンル一覧',
     noTracksInGenre: 'このジャンルに曲がありません',
     noTracksInGenreHint: '他のジャンルを選択してください',
+    composerList: '作曲者一覧',
+    noTracksByComposer: 'この作曲者の曲がありません',
+    noTracksByComposerHint: '他の作曲者を選択してください',
     noMostPlayed: 'よく再生する曲がありません',
     noMostPlayedHint: '曲の半分か4分を聴くと、1回と数えます',
     duplicates: '重複した曲',

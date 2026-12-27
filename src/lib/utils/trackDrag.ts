@@ -6,7 +6,7 @@
  *
  * 運ぶものは2種類ある。
  * - 曲（トラックID）: 曲の一覧の行と、曲を取得済みのまとまり（アーティストの詳細のアルバムの見出しなど）
- * - 曲のまとまり（アルバム・アーティスト・ジャンル・アルバムアーティスト）: 曲を持たない一覧の
+ * - 曲のまとまり（アルバム・アーティスト・ジャンル・作曲者・アルバムアーティスト）: 曲を持たない一覧の
  *   カード・行。`dragstart`の間に曲を取得できないため、まとまりを運び、落とした時に曲を取得する
  */
 import type { QueryClient } from '@tanstack/svelte-query';
@@ -34,7 +34,7 @@ export type TrackDragGroup =
       /** アルバムをまとめたアーティスト（`AlbumSummary`の`artist`） */
       albumArtist: string | null;
     }
-  | { type: 'artist' | 'genre'; name: string }
+  | { type: 'artist' | 'genre' | 'composer'; name: string }
   | {
       /** アルバムの画面のリスト表示の左の一覧（アルバムアーティストのアルバムすべて） */
       type: 'albumArtist';
@@ -143,6 +143,7 @@ function parseGroup(value: unknown): TrackDragGroup | null {
         : null;
     case 'artist':
     case 'genre':
+    case 'composer':
       return isString(name) ? { type, name } : null;
     case 'albumArtist':
       return name === null || isString(name) ? { type, name } : null;

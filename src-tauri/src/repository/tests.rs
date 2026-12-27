@@ -2448,14 +2448,14 @@ fn test_find_genre_summaries_and_tracks() {
     assert_eq!(
         genres,
         [
-            GenreSummary {
+            TagValueSummary {
                 name: "ポップ".to_string(),
                 track_count: 1,
                 total_duration: 0,
                 representative_track_id: "t4".to_string(),
             },
             // 代表の曲は、アーティスト → アルバムの順で最初の曲
-            GenreSummary {
+            TagValueSummary {
                 name: "ロック".to_string(),
                 track_count: 3,
                 total_duration: 60,
@@ -2485,6 +2485,53 @@ fn test_genre_summaries_are_sorted_by_normalized_name() {
 
     // 全角と半角・ひらがなとカタカナをそろえた順（文字コードのままなら、全角の「Ｂ」とカタカナが後ろになる）
     assert_eq!(names, ["Ｂlues", "Jazz", "パンク", "ろっく"]);
+}
+
+/// 作曲者は、ジャンルと同じく、複数ある曲をそれぞれの作曲者に入れる（ADR-189）
+#[test]
+fn test_find_composer_summaries_and_tracks() {
+    let conn = setup_test_db();
+    insert_test_track(&conn, "t1", "曲A", "アーティストY", "アルバム1", "ロック");
+    insert_test_track(&conn, "t2", "曲B", "アーティストX", "アルバム2", "ロック");
+    insert_test_track(&conn, "t3", "曲C", "アーティストX", "アルバム1", "ロック");
+    insert_test_track(&conn, "t4", "曲D", "アーティストZ", "アルバム1", "ロック");
+    for (id, composer) in [
+        ("t1", "Lennon; McCartney"),
+        ("t2", "McCartney"),
+        // 名前の一部が同じだけの作曲者は、別の作曲者
+        ("t3", "McCartney Jr."),
+    ] {
+        conn.execute(
+            "UPDATE tracks SET composer = ?2, duration = 10 WHERE id = ?1",
+            [id, composer],
+        )
+        .unwrap();
+    }
+
+    let summary = |name: &str, track_count, representative: &str| TagValueSummary {
+        name: name.to_string(),
+        track_count,
+        total_duration: track_count * 10,
+        representative_track_id: representative.to_string(),
+    };
+    // 作曲者のない曲（t4）は、一覧に入らない
+    assert_eq!(
+        find_composer_summaries(&conn).unwrap(),
+        [
+            summary("Lennon", 1, "t1"),
+            summary("McCartney", 2, "t2"),
+            summary("McCartney Jr.", 1, "t3"),
+        ]
+    );
+
+    let tracks = find_composer_tracks(&conn, "McCartney").unwrap();
+    assert_eq!(track_ids(&tracks), ["t2", "t1"]);
+    // 分ける前の文字列では、引けない（一覧に出る名前ではない）
+    assert!(
+        find_composer_tracks(&conn, "Lennon; McCartney")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

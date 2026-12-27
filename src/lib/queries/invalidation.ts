@@ -33,7 +33,7 @@ export function invalidateSyncSummaries(queryClient: QueryClient): void {
 }
 
 /**
- * 曲の一覧と、アルバム・アーティスト・ジャンルの一覧を無効化（インポート・メタデータ編集時）
+ * 曲の一覧と、アルバム・アーティスト・ジャンル・作曲者の一覧を無効化（インポート・メタデータ編集時）
  *
  * `queryKeys.tracks.all`をプレフィックスに持つ全クエリ（全曲の一覧・検索・フィルタ・
  * アルバムやプレイリストの曲など）を無効化する。
@@ -43,6 +43,7 @@ export function invalidateTrackListQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.albums.list });
   void queryClient.invalidateQueries({ queryKey: queryKeys.artists.list });
   void queryClient.invalidateQueries({ queryKey: queryKeys.genres.list });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.composers.list });
   void queryClient.invalidateQueries({ queryKey: queryKeys.unique.all });
   // デバイスの同期する内容の見通し（曲数・サイズ）も変わる（オートプレイリストの曲・ファイルのサイズ）
   invalidateSyncSummaries(queryClient);

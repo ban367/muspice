@@ -7,7 +7,7 @@ import type {
   AlbumGroup,
   AlbumSummary,
   ArtistSummary,
-  GenreSummary,
+  TagValueSummary,
   Track
 } from '#lib/types/models.js';
 import { albumAddedAt, albumYear } from '#lib/utils/albumArtists.js';
@@ -160,9 +160,24 @@ function tracksByValues(s: MockState, values: (track: Track) => string[]): Map<s
  * まとめるアーティスト（複数のアーティストの曲のアルバムでは、`A; B`の形）。
  */
 
-/** ジャンルの曲を並べる（アルバムをまとめるアーティスト → アルバム → アルバムの中の並び） */
-const sortGenreTracks = (items: Track[]) =>
+/** ジャンル・作曲者の曲を並べる（アルバムをまとめるアーティスト → アルバム → アルバムの中の並び） */
+const sortTagValueTracks = (items: Track[]) =>
   [...items].sort(orderBy(groupArtist, (t) => t.album, ...albumTrackOrder));
+
+/** 値ごとに曲をまとめた一覧（ジャンル・作曲者。値が複数ある曲は、それぞれの値に入る） */
+function tagValueSummaries(
+  s: MockState,
+  valueOf: (track: Track) => string | null
+): TagValueSummary[] {
+  return [...tracksByValues(s, (track) => splitValues(valueOf(track)))]
+    .map(([name, items]) => ({
+      name,
+      trackCount: items.length,
+      totalDuration: sumDuration(items),
+      representativeTrackId: sortTagValueTracks(items)[0]?.id ?? ''
+    }))
+    .sort(bySortName);
+}
 
 /** 項目の値の一覧（アーティスト・ジャンルは、複数ある曲のそれぞれの値） */
 function uniqueValues(s: MockState, key: 'artist' | 'album' | 'genre'): string[] {
@@ -235,6 +250,8 @@ export function tracksHandlers(
   | 'getAlbumArtistAlbums'
   | 'getGenres'
   | 'getGenreTracks'
+  | 'getComposers'
+  | 'getComposerTracks'
   | 'deleteTracksCommand'
   | 'deleteTracksWithFilesCommand'
   | 'canMoveToTrash'
@@ -288,18 +305,13 @@ export function tracksHandlers(
       toAlbumGroups(
         s.tracks.filter((track) => track.album !== null && groupArtist(track) === artist)
       ),
-    // ジャンルが複数ある曲は、それぞれのジャンルに入る
-    getGenres: () =>
-      [...tracksByValues(s, (track) => splitValues(track.genre))]
-        .map(([name, items]): GenreSummary => ({
-          name,
-          trackCount: items.length,
-          totalDuration: sumDuration(items),
-          representativeTrackId: sortGenreTracks(items)[0]?.id ?? ''
-        }))
-        .sort(bySortName),
+    // ジャンル・作曲者が複数ある曲は、それぞれの値に入る
+    getGenres: () => tagValueSummaries(s, (track) => track.genre),
     getGenreTracks: (genre) =>
-      sortGenreTracks(s.tracks.filter((track) => hasValue(track.genre, genre))),
+      sortTagValueTracks(s.tracks.filter((track) => hasValue(track.genre, genre))),
+    getComposers: () => tagValueSummaries(s, (track) => track.details.composer),
+    getComposerTracks: (composer) =>
+      sortTagValueTracks(s.tracks.filter((track) => hasValue(track.details.composer, composer))),
     // ファイルは残すため、削除した曲として記録する（フォルダの取り込みで、読み込み直さない）
     deleteTracksCommand: (trackIds) => {
       validateTrackIdsForDeletion(trackIds);

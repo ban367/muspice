@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::models::{
-    AlbumGroup, AlbumSummary, ArtistSummary, GenreSummary, MAX_PLAY_COUNT, Metadata,
-    PlayHistoryEntry, PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays, ReplayGain,
-    SortTags, Track, TrackCue, TrackDetails,
+    AlbumGroup, AlbumSummary, ArtistSummary, MAX_PLAY_COUNT, Metadata, PlayHistoryEntry,
+    PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays, ReplayGain, SortTags, TagValueSummary,
+    Track, TrackCue, TrackDetails,
 };
 use crate::track_relink::MissingTrack;
 
@@ -869,20 +869,64 @@ fn group_album_tracks(tracks: Vec<Track>) -> Vec<AlbumGroup> {
     albums
 }
 
-/// ジャンルの曲の並び（アルバムをまとめるアーティスト → アルバム → アルバムの中の並び）
-fn genre_track_order() -> String {
+/// ジャンル・作曲者の曲の並び（アルバムをまとめるアーティスト → アルバム → アルバムの中の並び）
+fn tag_value_track_order() -> String {
     format!("{ALBUM_ARTIST}, album, {ALBUM_TRACK_ORDER}")
 }
 
+/// 値ごとに曲をまとめる一覧（ジャンル・作曲者）の、`tracks`の列
+#[derive(Debug, Clone, Copy)]
+enum TagValueColumn {
+    Genre,
+    Composer,
+}
+
+impl TagValueColumn {
+    fn as_sql(self) -> &'static str {
+        match self {
+            Self::Genre => "genre",
+            Self::Composer => "composer",
+        }
+    }
+}
+
 /// ジャンルの一覧を取得（ジャンル名の順。曲は含めない）
+pub fn find_genre_summaries(conn: &Connection) -> AppResult<Vec<TagValueSummary>> {
+    find_tag_value_summaries(conn, TagValueColumn::Genre)
+}
+
+/// ジャンルの曲を取得（アーティスト → アルバム → アルバムの中の並び）
 ///
-/// ジャンルが複数ある曲は、それぞれのジャンルに入る。
-/// 代表の曲は、ジャンルの最初の曲（`find_genre_tracks`の順）。
-pub fn find_genre_summaries(conn: &Connection) -> AppResult<Vec<GenreSummary>> {
+/// ジャンルが複数ある曲は、そのどれかが`genre`なら含める。
+pub fn find_genre_tracks(conn: &Connection, genre: &str) -> AppResult<Vec<Track>> {
+    find_tag_value_tracks(conn, TagValueColumn::Genre, genre)
+}
+
+/// 作曲者の一覧を取得（作曲者の名前の順。曲は含めない）
+pub fn find_composer_summaries(conn: &Connection) -> AppResult<Vec<TagValueSummary>> {
+    find_tag_value_summaries(conn, TagValueColumn::Composer)
+}
+
+/// 作曲者の曲を取得（アーティスト → アルバム → アルバムの中の並び）
+///
+/// 作曲者が複数ある曲は、そのどれかが`composer`なら含める。
+pub fn find_composer_tracks(conn: &Connection, composer: &str) -> AppResult<Vec<Track>> {
+    find_tag_value_tracks(conn, TagValueColumn::Composer, composer)
+}
+
+/// 列の値ごとに曲をまとめた一覧を取得（値の名前の順。曲は含めない）
+///
+/// 値が複数ある曲は、それぞれの値に入る。
+/// 代表の曲は、その値の最初の曲（`find_tag_value_tracks`の順）。
+fn find_tag_value_summaries(
+    conn: &Connection,
+    column: TagValueColumn,
+) -> AppResult<Vec<TagValueSummary>> {
+    let column = column.as_sql();
     let sql = format!(
-        "SELECT genre, id, duration FROM tracks WHERE genre IS NOT NULL
+        "SELECT {column}, id, duration FROM tracks WHERE {column} IS NOT NULL
          ORDER BY {}",
-        genre_track_order()
+        tag_value_track_order()
     );
     let rows = query_rows(conn, &sql, &[], |row| {
         Ok((
@@ -892,40 +936,43 @@ pub fn find_genre_summaries(conn: &Connection) -> AppResult<Vec<GenreSummary>> {
         ))
     })?;
 
-    let mut genres: Vec<GenreSummary> = Vec::new();
+    let mut summaries: Vec<TagValueSummary> = Vec::new();
     let mut index_by_name: HashMap<String, usize> = HashMap::new();
-    for (genre, id, duration) in rows {
-        for name in crate::multi_value::split(&genre) {
+    for (text, id, duration) in rows {
+        for name in crate::multi_value::split(&text) {
             let position = *index_by_name.entry(name.clone()).or_insert_with(|| {
-                genres.push(GenreSummary {
+                summaries.push(TagValueSummary {
                     name,
                     track_count: 0,
                     total_duration: 0,
-                    // 曲は`find_genre_tracks`の順に並んでいるため、最初に見つかった曲が代表の曲
+                    // 曲は`find_tag_value_tracks`の順に並んでいるため、最初に見つかった曲が代表の曲
                     representative_track_id: id.clone(),
                 });
-                genres.len() - 1
+                summaries.len() - 1
             });
-            genres[position].track_count += 1;
-            genres[position].total_duration += duration.unwrap_or(0);
+            summaries[position].track_count += 1;
+            summaries[position].total_duration += duration.unwrap_or(0);
         }
     }
 
     // アルバム・アーティストの一覧と同じく、正規化した名前の順にする
-    genres.sort_by_cached_key(|a| sort_key(None, &a.name));
-    Ok(genres)
+    summaries.sort_by_cached_key(|a| sort_key(None, &a.name));
+    Ok(summaries)
 }
 
-/// ジャンルの曲を取得（アーティスト → アルバム → アルバムの中の並び）
-///
-/// ジャンルが複数ある曲は、そのどれかが`genre`なら含める。
-pub fn find_genre_tracks(conn: &Connection, genre: &str) -> AppResult<Vec<Track>> {
+/// 列の値のどれかが`value`の曲を取得（アーティスト → アルバム → アルバムの中の並び）
+fn find_tag_value_tracks(
+    conn: &Connection,
+    column: TagValueColumn,
+    value: &str,
+) -> AppResult<Vec<Track>> {
     let sql = format!(
-        "SELECT {} FROM tracks WHERE multi_value_contains(genre, ?1) ORDER BY {}",
+        "SELECT {} FROM tracks WHERE multi_value_contains({}, ?1) ORDER BY {}",
         TRACK_COLUMNS,
-        genre_track_order()
+        column.as_sql(),
+        tag_value_track_order()
     );
-    query_tracks(conn, &sql, &[&genre])
+    query_tracks(conn, &sql, &[&value])
 }
 
 /// トラックのメタデータ（一覧・検索・並び替え・まとめ方に使う項目）を、編集画面の値で更新

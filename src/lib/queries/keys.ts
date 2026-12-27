@@ -29,6 +29,7 @@ export const queryKeys = {
     artistAlbums: (artist: string) => ['tracks', 'artistAlbums', artist] as const,
     albumArtistAlbums: (artist: string | null) => ['tracks', 'albumArtistAlbums', artist] as const,
     genre: (genre: string) => ['tracks', 'genre', genre] as const,
+    composer: (composer: string) => ['tracks', 'composer', composer] as const,
     playlists: ['tracks', 'playlist'] as const,
     playlist: (playlistId: string) => ['tracks', 'playlist', playlistId] as const,
     /** オートプレイリストの曲（条件に合う曲。ADR-127） */
@@ -37,7 +38,7 @@ export const queryKeys = {
       ['tracks', 'smartPlaylist', smartPlaylistId] as const
   },
 
-  /** アルバム・アーティスト・ジャンルの一覧（名前・曲数・代表の曲。曲は含まない） */
+  /** アルバム・アーティスト・ジャンル・作曲者の一覧（名前・曲数・代表の曲。曲は含まない） */
   albums: {
     list: ['albums', 'list'] as const
   },
@@ -46,6 +47,9 @@ export const queryKeys = {
   },
   genres: {
     list: ['genres', 'list'] as const
+  },
+  composers: {
+    list: ['composers', 'list'] as const
   },
 
   /** ユニーク値一覧（フィルタの選択肢） */

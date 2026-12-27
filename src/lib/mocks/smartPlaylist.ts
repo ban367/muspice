@@ -138,9 +138,9 @@ function matchesText(track: Track, rule: TextRule): boolean {
 
   // 検索と同じ正規化をして比べる（値のない項目は、空の文字列として扱う）
   const needle = normalizeSearchText(rule.value.trim());
-  // アーティスト・ジャンルは複数の値を持てるため、値のどれか（か、分ける前の文字列）が合うかで比べる
+  // アーティスト・ジャンル・作曲者は複数の値を持てるため、値のどれか（か、分ける前の文字列）が合うかで比べる
   const candidates =
-    rule.field === 'artist' || rule.field === 'genre'
+    rule.field === 'artist' || rule.field === 'genre' || rule.field === 'composer'
       ? [raw ?? '', ...splitValues(raw)]
       : [raw ?? ''];
   const values = candidates.map((value) => normalizeSearchText(value.trim()));

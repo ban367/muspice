@@ -32,6 +32,8 @@ export const STORAGE_KEYS = {
   artistAlbumSort: 'muspice:artistAlbumSort',
   miniPlayerAlwaysOnTop: 'muspice:miniPlayerAlwaysOnTop',
   columnBrowserVisible: 'muspice:columnBrowserVisible',
+  /** カラムブラウザに出す列 */
+  columnBrowserColumns: 'muspice:columnBrowserColumns',
   equalizer: 'muspice:equalizer',
   convertOptions: 'muspice:convertOptions',
   fileOrganizeTemplate: 'muspice:fileOrganizeTemplate'

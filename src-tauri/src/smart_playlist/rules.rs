@@ -623,11 +623,12 @@ impl<'a> Resolver<'a> {
                 // 検索と同じ正規化（大文字と小文字・全角と半角・ひらがなとカタカナをそろえる）をして比べる
                 let normalized = format!("search_text({column})");
                 let needle = crate::search_text::normalize(value.trim());
-                // アーティスト・ジャンルは複数の値を持てるため、値のどれかが条件に合うかで比べる
-                // （「ジャンルがRock」は、`Rock; Pop`の曲にも合う。`multi_value`）。作曲者は、
-                // 1つの文字列として比べる（一覧・検索と同じ。ADR-115）
-                if matches!(field, TextField::Artist | TextField::Genre)
-                    && let Some((match_op, negate)) = multi_value_op(*op)
+                // アーティスト・ジャンル・作曲者は複数の値を持てるため、値のどれかが条件に合うかで
+                // 比べる（「ジャンルがRock」は、`Rock; Pop`の曲にも合う。`multi_value`）
+                if matches!(
+                    field,
+                    TextField::Artist | TextField::Genre | TextField::Composer
+                ) && let Some((match_op, negate)) = multi_value_op(*op)
                 {
                     return Ok(Condition::new(
                         format!(
@@ -1917,12 +1918,17 @@ mod tests {
     fn test_composer_grouping_and_comment_rules() {
         let conn = library();
         set(&conn, "a", "composer", &"Bach");
-        set(&conn, "b", "composer", &"Bachmann");
+        set(&conn, "b", "composer", &"Bachmann; Schubert");
         set(&conn, "c", "grouping", &"Live");
         set(&conn, "d", "comment", &"Remastered 2020");
 
         let all = |rule| ids(&conn, &rules(MatchMode::All, vec![rule]));
         assert_eq!(all(text(TextField::Composer, TextOp::Is, "bach")), ["a"]);
+        // 作曲者が複数ある曲は、そのどれかが合えばよい
+        assert_eq!(
+            all(text(TextField::Composer, TextOp::Is, "schubert")),
+            ["b"]
+        );
         assert_eq!(
             all(text(TextField::Composer, TextOp::Contains, "bach")),
             ["a", "b"]

@@ -1,13 +1,14 @@
 /**
  * ライブラリの絞り込み（フィルタと、カラムブラウザ）
  *
- * 曲の一覧を、条件（評価・年・お気に入り）と、カラムブラウザの選択（ジャンル → アーティスト →
- * アルバム）で絞り込む。取得済みの曲の一覧に対して計算する（ファイル・データベースは読まない）。
+ * 曲の一覧を、条件（評価・年・お気に入り）と、カラムブラウザの選択（ジャンル → 作曲者 →
+ * アーティスト → アルバム）で絞り込む。取得済みの曲の一覧に対して計算する（ファイル・データベースは
+ * 読まない）。
  *
- * 絞り込みの順は、条件 → ジャンル → アーティスト → アルバム。カラムブラウザの各列には、
- * その列より前の絞り込みに合う曲の値だけを出す。
+ * 絞り込みの順は、条件 → カラムブラウザの列の順。カラムブラウザの各列には、その列より前の絞り込みに
+ * 合う曲の値だけを出す。出す列は選べる（隠した列では、絞り込まない。ADR-189）。
  *
- * ジャンル・アーティストが複数ある曲（`Rock; Pop`）は、それぞれの値の項目に入る（`multiValue`）。
+ * ジャンル・作曲者・アーティストが複数ある曲（`Rock; Pop`）は、それぞれの値の項目に入る（`multiValue`）。
  */
 import type { Track } from '#lib/types/models.js';
 import { albumKey, groupArtist } from './albumKey.js';
@@ -76,16 +77,24 @@ export function applyTrackFilters(
   });
 }
 
-// ---------- カラムブラウザ（ジャンル → アーティスト → アルバム） ----------
+// ---------- カラムブラウザ（ジャンル → 作曲者 → アーティスト → アルバム） ----------
 
-/** カラムブラウザの列 */
-export type BrowserColumn = 'genres' | 'artists' | 'albums';
-export const BROWSER_COLUMNS: readonly BrowserColumn[] = ['genres', 'artists', 'albums'];
+/** カラムブラウザの列（並ぶ順。どの列を出しても、この順に絞り込む） */
+export const BROWSER_COLUMNS = ['genres', 'composers', 'artists', 'albums'] as const;
+export type BrowserColumn = (typeof BROWSER_COLUMNS)[number];
+
+/** 既定で出す列（作曲者は、使う人が選んで出す） */
+export const DEFAULT_BROWSER_COLUMNS: readonly BrowserColumn[] = ['genres', 'artists', 'albums'];
 
 /** カラムブラウザで選んでいる項目（列ごとのキー。空は「すべて」） */
 export type BrowserSelection = Record<BrowserColumn, string[]>;
 
-export const EMPTY_SELECTION: BrowserSelection = { genres: [], artists: [], albums: [] };
+export const EMPTY_SELECTION: BrowserSelection = {
+  genres: [],
+  composers: [],
+  artists: [],
+  albums: []
+};
 
 /** カラムブラウザの1項目 */
 export interface BrowserItem {
@@ -101,17 +110,15 @@ export interface BrowserItem {
   count: number;
 }
 
-export interface BrowserResult {
-  genres: BrowserItem[];
-  artists: BrowserItem[];
-  albums: BrowserItem[];
+/** 各列の項目（出していない列は、空）と、選択で絞り込んだ曲 */
+export interface BrowserResult extends Record<BrowserColumn, BrowserItem[]> {
   /** 今の一覧にある項目だけにした選択（上の列の絞り込みでなくなった項目は外す） */
   selection: BrowserSelection;
   /** 選択で絞り込んだ曲 */
   tracks: Track[];
 }
 
-/** 値のないジャンル・アーティストのキー（空の文字列は、タグの値としては入らない） */
+/** 値のないジャンル・作曲者・アーティストのキー（空の文字列は、タグの値としては入らない） */
 const UNKNOWN_KEY = '';
 
 /** 集計の途中の項目（並び順に使う値は、最初に見つかったものを使う） */
@@ -158,26 +165,39 @@ function markSameNames(items: BrowserItem[]): BrowserItem[] {
   );
 }
 
-/** 値がなければ、値のない項目のキーにする */
-const orUnknown = (keys: string[]) => (keys.length > 0 ? keys : [UNKNOWN_KEY]);
+/** 列の1項目の、曲から分かる中身（件数は、集計で数える） */
+type Entry = Omit<Bucket, 'count'>;
 
-/** 曲のジャンルのキー（複数ある曲は、それぞれ） */
-const genreKeys = (track: Track) => orUnknown(splitValues(track.genre));
-/** 曲をまとめるアーティストのキー（アルバムアーティストがなく、曲のアーティストが複数ある曲は、それぞれ） */
-const artistKeys = (track: Track) => orUnknown(listedArtists(track));
-const albumKeysOf = (track: Track) => [
-  albumKey({ name: track.album ?? '', artist: groupArtist(track) })
-];
-
-/**
- * まとめるアーティストの項目（並び順に使う値は、アーティストが1つの曲のものだけを使う。
- * 複数ある曲の読みは、どのアーティストのものか分からないため）
- */
-function artistItems(track: Track): Omit<Bucket, 'count'>[] {
-  const keys = artistKeys(track);
-  const sortName = keys.length === 1 ? groupArtistSortName(track) : null;
-  return keys.map((key) => ({ key, name: key === UNKNOWN_KEY ? null : key, sortName }));
+/** 値ごとの項目（値がなければ、値のない項目の1つ） */
+function valueEntries(values: string[], sortName: string | null = null): Entry[] {
+  return values.length > 0
+    ? values.map((value) => ({ key: value, name: value, sortName }))
+    : [{ key: UNKNOWN_KEY, name: null, sortName: null }];
 }
+
+/** 列ごとの、曲が入る項目（値が複数ある曲は、それぞれの項目に入る） */
+const COLUMN_ENTRIES: Record<BrowserColumn, (track: Track) => Entry[]> = {
+  genres: (track) => valueEntries(splitValues(track.genre)),
+  composers: (track) => valueEntries(splitValues(track.details.composer)),
+  // まとめるアーティスト（アルバムアーティスト。なければ曲のアーティスト）。並び順に使う値は、アーティストが
+  // 1つの曲のものだけを使う（複数ある曲の読みは、どのアーティストのものか分からないため）
+  artists: (track) => {
+    const artists = listedArtists(track);
+    return valueEntries(artists, artists.length <= 1 ? groupArtistSortName(track) : null);
+  },
+  // 同じ名前のアルバムでも、まとめるアーティストが違えば別の項目
+  albums: (track) => {
+    const artist = groupArtist(track);
+    return [
+      {
+        key: albumKey({ name: track.album ?? '', artist }),
+        name: track.album,
+        artist,
+        sortName: track.sortTags.album
+      }
+    ];
+  }
+};
 
 /** 選んだ項目に合う曲だけにする（何も選んでいなければ、すべて） */
 function narrow(
@@ -200,46 +220,60 @@ function keepExisting(selected: readonly string[], items: readonly BrowserItem[]
 /**
  * カラムブラウザの各列の項目と、選択で絞り込んだ曲を求める
  *
- * - ジャンルの列: 渡した曲のジャンル（複数ある曲は、それぞれ）
- * - アーティストの列: 選んだジャンルの曲の、アーティスト（アルバムアーティスト。なければ曲のアーティスト。
- *   複数ある曲は、それぞれ）
- * - アルバムの列: 選んだジャンル・アーティストの曲の、アルバム（同じ名前でも、アーティストが違えば別）
+ * 列には、それより前の列の選択に合う曲の項目だけを出す。出していない列は、項目を空にし、選択も外す
+ * （見えない選択で、絞り込まない）。
+ * @param columns - 出している列（順は問わない）
  */
-export function browseTracks(tracks: readonly Track[], selection: BrowserSelection): BrowserResult {
-  const genres = collect(tracks, (track) =>
-    genreKeys(track).map((key) => ({
-      key,
-      name: key === UNKNOWN_KEY ? null : key,
-      sortName: null
-    }))
-  );
-  const selectedGenres = keepExisting(selection.genres, genres);
-  const inGenres = narrow(tracks, selectedGenres, genreKeys);
-
-  const artists = collect(inGenres, artistItems);
-  const selectedArtists = keepExisting(selection.artists, artists);
-  const inArtists = narrow(inGenres, selectedArtists, artistKeys);
-
-  const albums = markSameNames(
-    collect(inArtists, (track) => [
-      {
-        key: albumKeysOf(track)[0],
-        name: track.album,
-        artist: groupArtist(track),
-        sortName: track.sortTags.album
-      }
-    ])
-  );
-  const selectedAlbums = keepExisting(selection.albums, albums);
-  const inAlbums = narrow(inArtists, selectedAlbums, albumKeysOf);
-
-  return {
-    genres,
-    artists,
-    albums,
-    selection: { genres: selectedGenres, artists: selectedArtists, albums: selectedAlbums },
-    tracks: inAlbums as Track[]
+export function browseTracks(
+  tracks: readonly Track[],
+  selection: BrowserSelection,
+  columns: readonly BrowserColumn[] = DEFAULT_BROWSER_COLUMNS
+): BrowserResult {
+  const items: Record<BrowserColumn, BrowserItem[]> = {
+    genres: [],
+    composers: [],
+    artists: [],
+    albums: []
   };
+  const kept = { ...EMPTY_SELECTION };
+  let narrowed = tracks;
+
+  for (const column of BROWSER_COLUMNS) {
+    if (!columns.includes(column)) continue;
+    const entriesOf = COLUMN_ENTRIES[column];
+    const collected = collect(narrowed, entriesOf);
+    items[column] = column === 'albums' ? markSameNames(collected) : collected;
+    kept[column] = keepExisting(selection[column], items[column]);
+    narrowed = narrow(narrowed, kept[column], (track) => entriesOf(track).map(({ key }) => key));
+  }
+
+  return { ...items, selection: kept, tracks: narrowed as Track[] };
+}
+
+/** 1つの列の選択を変える（上の列を変えたら、下の列の選択は解除する） */
+export function selectInColumn(
+  selection: BrowserSelection,
+  column: BrowserColumn,
+  keys: string[]
+): BrowserSelection {
+  const index = BROWSER_COLUMNS.indexOf(column);
+  const next = { ...EMPTY_SELECTION };
+  for (const upper of BROWSER_COLUMNS.slice(0, index)) next[upper] = selection[upper];
+  next[column] = keys;
+  return next;
+}
+
+/**
+ * 列を出す・隠す（最後の1列は隠せない。並ぶ順は、いつも同じ）
+ */
+export function toggleBrowserColumn(
+  columns: readonly BrowserColumn[],
+  column: BrowserColumn
+): BrowserColumn[] {
+  const next = BROWSER_COLUMNS.filter((each) =>
+    each === column ? !columns.includes(each) : columns.includes(each)
+  );
+  return next.length > 0 ? next : [...columns];
 }
 
 /** カラムブラウザで、何かを選んでいるか */

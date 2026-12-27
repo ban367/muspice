@@ -21,7 +21,14 @@
     QueueMenuItems,
     Icon
   } from '#lib/components/ui/index.js';
-  import { albumOf, artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
+  import {
+    albumOf,
+    artistsOf,
+    composersOf,
+    goToAlbum,
+    goToArtist,
+    goToComposer
+  } from '#lib/utils/libraryReveal.js';
   import { useSetFavoriteMutation } from '#lib/queries/tracks.js';
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { useConvertFormatsQuery } from '#lib/queries/convert.js';
@@ -167,9 +174,10 @@
     onClose();
   }
 
-  // 右クリックした曲のアルバムと、アーティストの画面でまとめるアーティスト（ADR-110）
+  // 右クリックした曲のアルバム・作曲者と、アーティストの画面でまとめるアーティスト（ADR-110・ADR-189）
   const hasAlbum = $derived(albumOf(track) !== null);
   const artists = $derived(artistsOf(track));
+  const composers = $derived(composersOf(track));
 
   /** 右クリックした曲の、アルバムの画面を開く */
   function handleGoToAlbum() {
@@ -180,6 +188,12 @@
   /** そのアーティストの、アーティストの画面を開く */
   function handleGoToArtist(artist: string) {
     void goToArtist(artist);
+    onClose();
+  }
+
+  /** その作曲者の曲の画面を開く */
+  function handleGoToComposer(composer: string) {
+    void goToComposer(composer);
     onClose();
   }
 
@@ -214,6 +228,11 @@
     <path stroke-linecap="round" stroke-linejoin="round" d="M20 21a8 8 0 0 0-16 0" />
     <circle cx="12" cy="8" r="4" />
   </svg>
+{/snippet}
+
+<!-- 「作曲者へ移動」のアイコン（同上） -->
+{#snippet composerIcon()}
+  <Icon name="feather" class="menu-icon" />
 {/snippet}
 
 <BaseContextMenu {x} {y} {onClose}>
@@ -273,7 +292,7 @@
     {m.contextMenu.resetPlayCounts}
   </MenuItem>
 
-  {#if hasAlbum || artists.length > 0}
+  {#if hasAlbum || artists.length > 0 || composers.length > 0}
     <MenuSeparator />
   {/if}
 
@@ -295,6 +314,19 @@
     <MenuSub label={m.contextMenu.goToArtist} icon={artistIcon}>
       {#each artists as artist (artist)}
         <MenuItem onSelect={() => handleGoToArtist(artist)}>{artist}</MenuItem>
+      {/each}
+    </MenuSub>
+  {/if}
+
+  <!-- 作曲者のない曲では、項目を出さない（入っていない曲が多いため） -->
+  {#if composers.length === 1}
+    <MenuItem onSelect={() => handleGoToComposer(composers[0])} icon={composerIcon}>
+      {m.contextMenu.goToComposer}
+    </MenuItem>
+  {:else if composers.length > 1}
+    <MenuSub label={m.contextMenu.goToComposer} icon={composerIcon}>
+      {#each composers as composer (composer)}
+        <MenuItem onSelect={() => handleGoToComposer(composer)}>{composer}</MenuItem>
       {/each}
     </MenuSub>
   {/if}

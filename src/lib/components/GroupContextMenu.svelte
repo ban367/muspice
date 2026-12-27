@@ -1,13 +1,13 @@
 <!--
   @component GroupContextMenu
-  アルバム/アーティスト/ジャンルグループ用コンテキストメニュー。
+  アルバム/アーティスト/ジャンル/作曲者グループ用コンテキストメニュー。
   再生キューへの追加（次のキューに追加して再生・次のキューに追加・キューの末尾に追加・キューを置き換えて
   再生）、プレイリスト追加のアクションを提供する
   （アルバムでは、アルバムの曲の情報の編集（別のウィンドウ。アルバムアートの変更もそこで行う）も）。
   一覧の項目は曲を持たないため、メニューを開いた時にそのグループの曲を取得する。
 -->
 <script lang="ts">
-  import type { AlbumSummary, ArtistSummary, GenreSummary } from '#lib/types/models.js';
+  import type { AlbumSummary, ArtistSummary, TagValueSummary } from '#lib/types/models.js';
   import {
     BaseContextMenu,
     MenuItem,
@@ -21,7 +21,7 @@
   import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
-  type Group = AlbumSummary | ArtistSummary | GenreSummary;
+  type Group = AlbumSummary | ArtistSummary | TagValueSummary;
 
   // Props
   interface Props {

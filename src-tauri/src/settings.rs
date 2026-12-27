@@ -105,6 +105,7 @@ pub enum SidebarItem {
     Albums,
     Artists,
     Genres,
+    Composers,
     Folders,
     Years,
     Favorites,

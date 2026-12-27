@@ -310,9 +310,9 @@ fn test_saving_unchanged_details_keeps_the_values_of_other_apps() {
         text(ItemKey::Conductor, "A"),
         text(ItemKey::Conductor, "B"),
         text(ItemKey::Publisher, "Publisher"),
-        // 画面に出すのは、最初の値だけの項目
         text(ItemKey::Composer, "Composer 1"),
         text(ItemKey::Composer, "Composer 2"),
+        // 画面に出すのは、最初の値だけの項目
         text(ItemKey::Work, "Work 1"),
         text(ItemKey::Work, "Work 2"),
     ] {
@@ -322,7 +322,7 @@ fn test_saving_unchanged_details_keeps_the_values_of_other_apps() {
     assert_eq!(shown.original_date.as_deref(), Some("1987-06-05"));
     assert_eq!(shown.conductor.as_deref(), Some("A; B"));
     assert_eq!(shown.label.as_deref(), Some("Publisher"));
-    assert_eq!(shown.composer.as_deref(), Some("Composer 1"));
+    assert_eq!(shown.composer.as_deref(), Some("Composer 1; Composer 2"));
 
     let before: Vec<TagItem> = tag.items().cloned().collect();
     apply_metadata(&mut tag, &shown, true);
@@ -354,9 +354,9 @@ fn test_saving_unchanged_details_keeps_the_values_of_other_apps() {
     assert_eq!(tag.get_string(ItemKey::Publisher), None);
 }
 
-/// アーティスト・ジャンルは、同じ項目が複数あるタグと、`;`で区切った値を、複数の値として読む
+/// アーティスト・ジャンル・作曲者は、同じ項目が複数あるタグと、`;`で区切った値を、複数の値として読む
 #[test]
-fn test_reads_multiple_artists_and_genres() {
+fn test_reads_multiple_artists_genres_and_composers() {
     let mut tag = Tag::new(TagType::VorbisComments);
     for artist in ["Artist A", "Artist B"] {
         tag.push(TagItem::new(
@@ -364,18 +364,27 @@ fn test_reads_multiple_artists_and_genres() {
             ItemValue::Text(artist.to_string()),
         ));
     }
+    for composer in ["Composer A", "Composer B"] {
+        tag.push(TagItem::new(
+            ItemKey::Composer,
+            ItemValue::Text(composer.to_string()),
+        ));
+    }
     tag.insert_text(ItemKey::Genre, "Rock;Pop".to_string());
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.artist.as_deref(), Some("Artist A; Artist B"));
     assert_eq!(metadata.genre.as_deref(), Some("Rock; Pop"));
+    assert_eq!(metadata.composer.as_deref(), Some("Composer A; Composer B"));
 
     // 複数の値でない項目は、そのまま（`/`・`,`・`&`では分けない）
     let mut tag = Tag::new(TagType::Id3v2);
     tag.insert_text(ItemKey::TrackArtist, "AC/DC".to_string());
     tag.insert_text(ItemKey::Genre, "Rock, Pop & Soul".to_string());
+    tag.insert_text(ItemKey::Composer, "Lennon/McCartney".to_string());
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.artist.as_deref(), Some("AC/DC"));
     assert_eq!(metadata.genre.as_deref(), Some("Rock, Pop & Soul"));
+    assert_eq!(metadata.composer.as_deref(), Some("Lennon/McCartney"));
     assert_eq!(library_metadata(&Tag::new(TagType::Id3v2)).artist, None);
 }
 
@@ -1612,9 +1621,9 @@ fn test_edits_are_mirrored_to_the_riff_info_of_a_wav() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 空のタイトル・アルバム・作曲者（Vorbisコメントの`TITLE=`など）は、タグがないものとして読む
+/// 空のタイトル・アルバム・作曲者など（Vorbisコメントの`TITLE=`など）は、タグがないものとして読む
 #[test]
-fn test_blank_title_album_and_composer_are_treated_as_missing() {
+fn test_blank_text_fields_are_treated_as_missing() {
     let tag = {
         let mut tag = Tag::new(TagType::VorbisComments);
         tag.push(TagItem::new(
@@ -1625,16 +1634,17 @@ fn test_blank_title_album_and_composer_are_treated_as_missing() {
             ItemKey::AlbumTitle,
             ItemValue::Text("  ".to_string()),
         ));
-        tag.push(TagItem::new(
-            ItemKey::Composer,
-            ItemValue::Text(String::new()),
-        ));
+        // 複数の値を持てる項目も同じ
+        for key in [ItemKey::Composer, ItemKey::TrackArtist] {
+            tag.push(TagItem::new(key, ItemValue::Text(" ".to_string())));
+        }
         tag
     };
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.title, None);
     assert_eq!(metadata.album, None);
     assert_eq!(metadata.composer, None);
+    assert_eq!(metadata.artist, None);
 
     // ファイルに書いた空の`TITLE=`も、読み取りではタイトルなし
     let dir = temp_dir();

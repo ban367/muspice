@@ -10,8 +10,10 @@ import { ui } from '#lib/stores/ui.svelte.js';
 import {
   albumOf,
   artistsOf,
+  composersOf,
   goToAlbum,
   goToArtist,
+  goToComposer,
   matchesReveal,
   revealAlbumArtistKey,
   revealAlbumKey
@@ -109,5 +111,18 @@ describe('goToAlbum / goToArtist', () => {
     await goToArtist('B');
     expect(ui.revealGroup).toEqual({ kind: 'artist', name: 'B' });
     expect(goto).toHaveBeenCalledWith('/library/artists');
+  });
+
+  it('作曲者は、その作曲者の曲の画面を直接開く（Now Playingの画面は閉じる）', async () => {
+    const composedBy = (composer: string | null) =>
+      composersOf({ details: { ...track().details, composer } });
+    expect(composedBy('Lennon; McCartney')).toEqual(['Lennon', 'McCartney']);
+    expect(composedBy(null)).toEqual([]);
+
+    ui.isNowPlayingOpen = true;
+    await goToComposer('A/B 100%');
+    expect(goto).toHaveBeenCalledWith('/library/composers/A%2FB%20100%25');
+    expect(ui.revealGroup).toBeNull();
+    expect(ui.isNowPlayingOpen).toBe(false);
   });
 });
