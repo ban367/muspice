@@ -168,8 +168,8 @@ pub use settings::{get_global_shortcuts, get_settings, save_settings, set_mini_p
 
 // システム
 pub use system::{
-    PROJECT_URL, log_frontend_message, open_log_folder, open_project_page, show_in_folder,
-    take_startup_notices,
+    PROJECT_URL, copy_tracks, log_frontend_message, open_log_folder, open_project_page,
+    show_in_folder, take_startup_notices,
 };
 
 // ライブラリのデータ（DB・設定）のバックアップと復元

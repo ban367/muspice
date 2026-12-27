@@ -174,6 +174,7 @@ export const ja = {
     musicAnalysis: '曲の解析',
     convert: '形式の変換',
     showInFolder: 'ファイルの場所を開く',
+    copyTracks: '曲のコピー',
     fetchPlaylists: 'プレイリスト一覧の取得',
     createPlaylist: 'プレイリストの作成',
     fetchSmartPlaylists: 'オートプレイリスト一覧の取得',
@@ -288,7 +289,12 @@ export const ja = {
     tracksRated: (count: number) => `${count}曲の評価を変更しました`,
     tracksPartiallyRated: (rated: number, failed: number) =>
       `${rated}曲の評価を変更しました（${failed}曲は変更に失敗）`,
-    allTracksRatingFailed: '評価の変更に失敗しました'
+    allTracksRatingFailed: '評価の変更に失敗しました',
+    /** 選んだ曲のファイルと曲名をコピーした */
+    tracksCopied: (count: number) => `${count}曲をコピーしました`,
+    tracksPartiallyCopied: (copied: number, missing: number) =>
+      `${copied}曲をコピーしました（見つからない${missing}曲は、曲名だけ）`,
+    onlyTrackNamesCopied: 'ファイルが見つからないため、曲名だけをコピーしました'
   },
 
   validation: {
@@ -1018,6 +1024,8 @@ export const ja = {
     fileOrganize: 'ファイルを整理...',
     loudnessScan: '音量を解析...',
     convert: '形式を変換...',
+    /** 曲のファイルと曲名を、ペーストボードへコピーする */
+    copy: 'コピー',
     showInFolder: 'ファイルの場所を開く',
     locateFile: 'ファイルの場所を指定...',
     /** 見つからないCUEシートの曲は、1つのファイルに結び付けられない */
@@ -1206,6 +1214,7 @@ export const ja = {
       moveToEnds: '最初 / 最後の曲へ移る',
       extendSelection: '選ぶ範囲を広げる',
       selectAll: 'すべて選ぶ',
+      copyTracks: '選んだ曲をコピーする（ファイルと曲名）',
       activate: '選んだ曲を再生する / 項目を開く',
       removeFromList: 'プレイリスト・再生キュー・再生履歴から外す',
       showInFinder: 'ファイルの場所を開く',

@@ -63,6 +63,7 @@ mod state;
 mod tag_history;
 #[cfg(test)]
 mod test_support;
+mod track_copy;
 mod track_notification;
 mod track_relink;
 mod transcode;
@@ -76,11 +77,11 @@ use commands::{
     can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize, cancel_import,
     cancel_library_folder_relocation, cancel_library_rescan, cancel_library_restore,
     cancel_loudness_scan, cancel_music_folder_change, cancel_pending_import, clear_resume_position,
-    confirm_music_folder_change, convert_tracks, count_smart_playlist_tracks, create_playlist,
-    create_playlist_folder, create_playlist_with_tracks, create_smart_playlist, delete_playlist,
-    delete_playlist_folder, delete_tracks_command, delete_tracks_with_files_command,
-    eject_sync_device, export_all_playlists_m3u, export_library, export_library_backup,
-    export_playlist_m3u, find_missing_tracks_in_folder, get_album_art_info,
+    confirm_music_folder_change, convert_tracks, copy_tracks, count_smart_playlist_tracks,
+    create_playlist, create_playlist_folder, create_playlist_with_tracks, create_smart_playlist,
+    delete_playlist, delete_playlist_folder, delete_tracks_command,
+    delete_tracks_with_files_command, eject_sync_device, export_all_playlists_m3u, export_library,
+    export_library_backup, export_playlist_m3u, find_missing_tracks_in_folder, get_album_art_info,
     get_album_artist_albums, get_album_tracks, get_albums, get_all_tracks, get_artist_albums,
     get_artists, get_composer_tracks, get_composers, get_convert_formats, get_favorite_tracks,
     get_genre_tracks, get_genres, get_global_shortcuts, get_library_folders,
@@ -286,6 +287,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_output_devices,
             set_now_playing,
             show_in_folder,
+            copy_tracks,
             open_project_page,
             set_favorite,
             set_rating,

@@ -72,6 +72,30 @@ export async function runFileLocationAction(track: Pick<Track, 'id' | 'isMissing
   }
 }
 
+/**
+ * 選んだ曲（一覧の順）のファイルと曲名を、OSのペーストボードへコピーする（失敗を投げない。ADR-190）
+ *
+ * Finderに貼るとファイルがコピーされ、文字の欄に貼ると曲名の一覧が入る。見た目では分からない操作の
+ * ため、終わったことをトーストで知らせる。見つからない曲は、曲名だけをコピーする。
+ */
+export async function copyTracks(selected: readonly Pick<Track, 'id'>[]): Promise<void> {
+  if (selected.length === 0) return;
+  const result = await withErrorToast(m.operations.copyTracks, () =>
+    commands.copyTracks(selected.map((track) => track.id))
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (result === null) return;
+
+  const { copiedCount, missingCount } = result;
+  if (missingCount === 0) {
+    showSuccess(m.notices.tracksCopied(copiedCount));
+  } else if (copiedCount === 0) {
+    showWarning(m.notices.onlyTrackNamesCopied);
+  } else {
+    showWarning(m.notices.tracksPartiallyCopied(copiedCount, missingCount));
+  }
+}
+
 /** ファイルを書き換える操作の画面（CUEシートの曲は対応していない。ADR-123） */
 const REWRITE_DIALOGS = {
   tagTools: tagToolsDialog,

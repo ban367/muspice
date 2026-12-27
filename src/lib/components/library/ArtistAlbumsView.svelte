@@ -31,6 +31,7 @@
   import { formatDuration, formatTotalDuration } from '#lib/utils/format.js';
   import { twoColumnSideTarget } from '#lib/utils/listNavigation.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
+  import { copyTracks } from '#lib/utils/trackActions.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import PlayingIndicator from './PlayingIndicator.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -41,6 +42,7 @@
   import GroupContextMenu from '../GroupContextMenu.svelte';
   import {
     BaseContextMenu,
+    MenuItem,
     MenuSeparator,
     PlaylistSubmenu,
     QueueMenuItems,
@@ -218,6 +220,12 @@
   // すべて再生（再生中の曲の次に入れて再生する）
   function handlePlayAll() {
     playNow(displayTracks);
+  }
+
+  /** 一覧のメニュー: 表示している曲すべてのファイルと曲名をコピーする（結果はトーストで知らせる） */
+  function handleCopyAll() {
+    void copyTracks(displayTracks);
+    groupMenu = null;
   }
 
   // その曲を、再生中の曲の次に入れて再生する（ダブルクリック・Enter）
@@ -535,6 +543,15 @@
       <MenuSeparator />
 
       <PlaylistSubmenu tracks={displayTracks} onClose={() => (groupMenu = null)} />
+
+      <MenuSeparator />
+
+      <MenuItem onSelect={handleCopyAll} disabled={displayTracks.length === 0}>
+        {#snippet icon()}
+          <Icon name="copy" class="menu-icon" />
+        {/snippet}
+        {m.contextMenu.copy}
+      </MenuItem>
     </BaseContextMenu>
   {/if}
 {/if}
