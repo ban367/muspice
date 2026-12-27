@@ -96,7 +96,7 @@ fn insert_number(dict: &mut Dictionary, key: &str, value: Option<i32>) {
 fn kind(format: &str) -> String {
     match format.to_ascii_uppercase().as_str() {
         "MP3" | "MP2" => "MPEG audio file".to_string(),
-        "M4A" | "AAC" => "AAC audio file".to_string(),
+        "M4A" | "M4B" | "AAC" => "AAC audio file".to_string(),
         "WAV" => "WAV audio file".to_string(),
         "AIFF" => "AIFF audio file".to_string(),
         other => format!("{} audio file", other),

@@ -2,7 +2,8 @@
  * 再生状態の保存と復元
  *
  * 音量・シャッフル・AIシャッフル・リピート・再生キュー・再生していた曲を、Rust側のファイル
- * （アプリデータの`playback-state.json`）に保存し、次の起動で復元する。再生位置は保存しない。
+ * （アプリデータの`playback-state.json`）に保存し、次の起動で復元する。再生位置は、ここでは保存しない
+ * （長い曲だけ、`./resumePositions.ts`が覚える）。
  *
  * - 復元（`restorePlaybackState`）: 起動時に1回呼ぶ。キューと再生していた曲を戻すが、再生は始めない
  * - 保存（`watchPlaybackState`）: 再生状態（`./player.svelte.ts`）を監視し、変更を少し待ってから
@@ -34,7 +35,7 @@ export interface RestorePlaybackStateOptions {
  * 保存してある再生状態を、再生状態（`player`）へ復元する
  *
  * 音量・シャッフル・AIシャッフル・リピートは常に戻す。キューと再生していた曲は、復元を待つ間に再生を
- * 始めていなければ戻す（再生は始めない。再生ボタンで、その曲を頭から再生する）。
+ * 始めていなければ戻す（再生は始めない。再生ボタンで、その曲を頭から（長い曲は、前に止めた位置から）再生する）。
  */
 export async function restorePlaybackState(options: RestorePlaybackStateOptions): Promise<void> {
   const state = await commands.getPlaybackState();

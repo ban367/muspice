@@ -2204,7 +2204,7 @@ describe('曲の情報の編集画面', () => {
   });
 
   it('タグ・アルバムアートを書き換えると、ほかのウィンドウへ知らせる', async () => {
-    const [first, second] = await commands.getAllTracks();
+    const [first, second] = (await commands.getAllTracks()).filter((track) => !track.isMissing);
     events.length = 0;
 
     await commands.updateTrackMetadata(first.id, { title: first.title ?? 'x' });
@@ -3712,8 +3712,9 @@ describe('再生エンジン', () => {
     vi.useFakeTimers();
     const track = (await commands.getAllTracks()).find((t) => !t.isMissing && t.duration)!;
 
-    await expect(commands.playbackPlay(track.id, 1)).resolves.toEqual({
-      duration: track.duration
+    await expect(commands.playbackPlay(track.id, 1, 0)).resolves.toEqual({
+      duration: track.duration,
+      position: 0
     });
     await commands.playbackSeek(track.duration! - 1);
     vi.advanceTimersByTime(1500);
@@ -3723,13 +3724,29 @@ describe('再生エンジン', () => {
     expect(payloads.at(-1)).toEqual({ type: 'ended', token: 1 });
   });
 
+  it('指定した位置から再生する（曲の長さを超える位置では、頭から）', async () => {
+    const track = (await commands.getAllTracks()).find((t) => t.format === 'M4B')!;
+    await expect(commands.playbackPlay(track.id, 1, 600)).resolves.toMatchObject({ position: 600 });
+    await commands.playbackPause();
+    const last = events.filter((e) => e.event === 'playback-event').at(-1)!.payload;
+    expect(last).toMatchObject({ type: 'position', token: 1 });
+    expect((last as { position: number }).position).toBeGreaterThanOrEqual(600);
+
+    await expect(commands.playbackPlay(track.id, 2, track.duration!)).resolves.toMatchObject({
+      position: 0
+    });
+    await expect(commands.playbackPlay(track.id, 3, -1)).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+  });
+
   it('見つからない曲・不正な値はエラーになる', async () => {
     const missing = (await commands.getAllTracks()).find((t) => t.isMissing)!;
 
-    await expect(commands.playbackPlay(missing.id, 1)).rejects.toMatchObject({
+    await expect(commands.playbackPlay(missing.id, 1, 0)).rejects.toMatchObject({
       code: 'NOT_FOUND'
     });
-    await expect(commands.playbackPlay('not-a-uuid', 2)).rejects.toMatchObject({
+    await expect(commands.playbackPlay('not-a-uuid', 2, 0)).rejects.toMatchObject({
       code: 'VALIDATION'
     });
     await expect(commands.playbackSeek(-1)).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -3918,6 +3935,43 @@ describe('再生状態の保存と復元', () => {
     await expect(
       commands.savePlaybackState(cursor, { trackIds: ['x'], originalTrackIds: null })
     ).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+});
+
+describe('続きから再生する位置', () => {
+  it('曲ごとに保存・消去でき、保存先を渡すと作り直した後も残る', async () => {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value)
+    };
+    const at = (n: number, position: number) => ({
+      trackId: mockTrackId(n),
+      position,
+      listened: position
+    });
+    const first = createMockBackend({ emit: () => {}, storage });
+    for (const position of [at(1, 100), at(2, 200), at(3, 300), at(1, 150)]) {
+      await first.invoke('save_resume_position', { position });
+    }
+    await first.invoke('clear_resume_position', { trackId: mockTrackId(2) });
+
+    const second = createMockBackend({ emit: () => {}, storage });
+    await expect(second.invoke('get_resume_positions')).resolves.toEqual([at(3, 300), at(1, 150)]);
+  });
+
+  it('正しくない値は保存しない', async () => {
+    const position = { trackId: mockTrackId(1), position: 10, listened: 10 };
+    for (const invalid of [
+      { ...position, trackId: 'x' },
+      { ...position, position: -1 },
+      { ...position, listened: Number.NaN }
+    ]) {
+      await expect(commands.saveResumePosition(invalid)).rejects.toMatchObject({
+        code: 'VALIDATION'
+      });
+    }
+    await expect(commands.getResumePositions()).resolves.toEqual([]);
   });
 });
 

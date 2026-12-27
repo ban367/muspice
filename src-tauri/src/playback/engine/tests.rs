@@ -193,6 +193,7 @@ fn request(token: u32, path: &Path) -> PlayRequest {
         token,
         path: path.to_path_buf(),
         region: None,
+        start_seconds: 0.0,
         replay_gain: ReplayGain::default(),
         album: None,
     }
@@ -504,6 +505,67 @@ fn test_plays_a_track_to_the_end() {
         vec![PlaybackEvent::Ended { token: 1 }]
     );
     assert!(harness.engine.position().is_none());
+}
+
+/// 長い曲の続きから: 指定した位置から鳴らし始め、頭の音は鳴らさない（ADR-188）
+#[test]
+fn test_starts_playing_from_the_given_position() {
+    let mut harness = Harness::new();
+    let path = harness.track("a.wav", 8_000);
+    let start_at = |token, start_seconds| PlayRequest {
+        start_seconds,
+        ..request(token, &path)
+    };
+
+    let info = harness.engine.play(start_at(1, 0.5)).unwrap();
+    harness.engine.tick();
+    assert_eq!((info.duration, info.position), (Some(1.0), 0.5));
+    assert_eq!(harness.position(), 0.5);
+    let played = harness.render(10_000);
+    assert_eq!(played.len(), 4_000);
+    assert_sample(&played, 1_000, 5_000);
+    assert_eq!(
+        harness.take_transitions(),
+        vec![PlaybackEvent::Ended { token: 1 }]
+    );
+
+    // 今のファイルの長さを超える位置は、頭から
+    let info = harness.engine.play(start_at(2, 1.0)).unwrap();
+    harness.engine.tick();
+    assert_eq!(info.position, 0.0);
+    assert_eq!(harness.render(10_000).len(), 8_000);
+}
+
+/// 続きから再生した後も、シーク・次の曲への切り替わりは、頭から再生した時と同じ
+#[test]
+fn test_seeks_and_advances_after_starting_from_a_position() {
+    let mut harness = Harness::new();
+    let first = harness.track("a.wav", 24_000);
+    let second = harness.track("b.wav", 8_000);
+    // CUEシートの曲では、曲の範囲の中の位置
+    harness
+        .engine
+        .play(PlayRequest {
+            region: Some(TrackRegion {
+                start: 75,
+                end: None,
+            }),
+            start_seconds: 1.5,
+            ..request(1, &first)
+        })
+        .unwrap();
+    harness.engine.tick();
+    harness.set_next(2, &second).unwrap();
+
+    let played = harness.render(1_000);
+    assert_sample(&played, 500, 20_500);
+    harness.send(Command::Seek(0.25));
+    assert_eq!(harness.position(), 0.25);
+    harness.send(Command::Seek(1.75));
+    // 1曲目の残り（2000フレーム）の後、2曲目は頭から続く
+    let played = harness.render(3_000);
+    assert_sample(&played, 500, 22_500);
+    assert_sample(&played, 2_500, 500);
 }
 
 /// CUEシートの曲は、ファイルの範囲だけを鳴らして終わる（ADR-123）

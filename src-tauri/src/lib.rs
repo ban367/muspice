@@ -51,6 +51,7 @@ mod playlist_export;
 mod rating_tag;
 mod removed_tracks;
 mod repository;
+mod resume_positions;
 // 使うのはスクリプトを受け取れるOS（macOS）だけで、ほかのOSでは状態を持つだけになる
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod scripting;
@@ -74,7 +75,7 @@ use commands::{
     add_library_folder_exclusion, add_tracks_to_playlist, apply_metadata_changes,
     can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize, cancel_import,
     cancel_library_folder_relocation, cancel_library_rescan, cancel_library_restore,
-    cancel_loudness_scan, cancel_music_folder_change, cancel_pending_import,
+    cancel_loudness_scan, cancel_music_folder_change, cancel_pending_import, clear_resume_position,
     confirm_music_folder_change, convert_tracks, count_smart_playlist_tracks, create_playlist,
     create_playlist_folder, create_playlist_with_tracks, create_smart_playlist, delete_playlist,
     delete_playlist_folder, delete_tracks_command, delete_tracks_with_files_command,
@@ -84,14 +85,14 @@ use commands::{
     get_artists, get_convert_formats, get_favorite_tracks, get_genre_tracks, get_genres,
     get_global_shortcuts, get_library_folders, get_loudness_scan_status, get_most_played_tracks,
     get_music_folder, get_output_devices, get_play_history, get_playback_state,
-    get_playlist_folders, get_playlist_tracks, get_playlists, get_removed_tracks, get_settings,
-    get_sync_devices, get_sync_selection_summary, get_tag_write_history, get_track_editor_position,
-    get_track_editor_tracks, get_track_lyrics, get_track_tags, get_unique_albums,
-    get_unique_artists, get_unique_genres, import_dropped_files, import_files, import_folder,
-    import_library_xml, import_m3u_playlists, import_pending_folders, increment_play_count,
-    increment_skip_count, locate_track_file, log_frontend_message, move_playlist,
-    move_track_editor, open_project_page, open_track_editor, organize_files, pick_album_art,
-    pick_music_folder, plan_conversion, plan_device_sync, plan_file_organize,
+    get_playlist_folders, get_playlist_tracks, get_playlists, get_removed_tracks,
+    get_resume_positions, get_settings, get_sync_devices, get_sync_selection_summary,
+    get_tag_write_history, get_track_editor_position, get_track_editor_tracks, get_track_lyrics,
+    get_track_tags, get_unique_albums, get_unique_artists, get_unique_genres, import_dropped_files,
+    import_files, import_folder, import_library_xml, import_m3u_playlists, import_pending_folders,
+    increment_play_count, increment_skip_count, locate_track_file, log_frontend_message,
+    move_playlist, move_track_editor, open_project_page, open_track_editor, organize_files,
+    pick_album_art, pick_music_folder, plan_conversion, plan_device_sync, plan_file_organize,
     plan_library_folder_relocation, plan_library_restore, playback_pause, playback_play,
     playback_resume, playback_seek, playback_set_equalizer, playback_set_next,
     playback_set_shuffle, playback_set_speed, playback_set_volume, playback_stop,
@@ -102,11 +103,11 @@ use commands::{
     reorder_playlist_folders, reorder_playlist_tracks, reorder_playlists, rescan_library_folder,
     rescan_outside_tracks, reshuffle_smart_playlists, restore_library_backup,
     restore_playlist_tracks, restore_removed_tracks, run_device_sync, save_playback_state,
-    save_settings, search_tracks, set_album_art, set_favorite, set_mini_player, set_music_folder,
-    set_now_playing, set_playlist_description, set_rating, show_in_folder, start_loudness_scan,
-    take_opened_files, take_pending_playback_controls, take_startup_notices, undo_tag_write,
-    update_multiple_tracks_metadata, update_smart_playlist, update_sync_device,
-    update_track_metadata,
+    save_resume_position, save_settings, search_tracks, set_album_art, set_favorite,
+    set_mini_player, set_music_folder, set_now_playing, set_playlist_description, set_rating,
+    show_in_folder, start_loudness_scan, take_opened_files, take_pending_playback_controls,
+    take_startup_notices, undo_tag_write, update_multiple_tracks_metadata, update_smart_playlist,
+    update_sync_device, update_track_metadata,
 };
 use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
 use commands::{clear_play_history, delete_play_history, reset_play_counts, restore_plays};
@@ -265,6 +266,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             export_library,
             save_playback_state,
             get_playback_state,
+            get_resume_positions,
+            save_resume_position,
+            clear_resume_position,
             playback_play,
             playback_set_next,
             playback_pause,
@@ -643,6 +647,11 @@ pub fn run() {
             // AppleScriptからの操作（再生中の曲・音量を持っておく。受け付け始めるのは、準備が済んだ後）
             app.manage(scripting::Scripting::new(playback_state.volume()));
             app.manage(playback_state);
+
+            // 長い曲の、続きから再生する位置（ADR-188）
+            app.manage(resume_positions::ResumePositionStore::load(
+                app_data_dir.join("resume-positions.json"),
+            ));
 
             // タグの書き込みの記録（後から元に戻すため。使う時に読む。ADR-178）
             app.manage(tag_history::TagHistory::new(

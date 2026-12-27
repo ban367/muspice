@@ -31,6 +31,13 @@
         "rank": "Alternate"
       },
       {
+        "ext": ["m4b"],
+        "name": "MPEG-4 Audiobook",
+        "mimeType": "audio/x-m4b",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
         "ext": ["aac"],
         "name": "AAC Audio",
         "mimeType": "audio/aac",

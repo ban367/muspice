@@ -73,6 +73,13 @@
         "rank": "Alternate"
       },
       {
+        "ext": ["m4b"],
+        "name": "MPEG-4 Audiobook",
+        "contentTypes": ["com.apple.protected-mpeg-4-audio-b"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
         "ext": ["aac"],
         "name": "AAC Audio",
         "contentTypes": ["public.aac-audio"],

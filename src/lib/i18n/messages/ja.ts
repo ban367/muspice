@@ -1697,6 +1697,9 @@ export const ja = {
     outputDeviceDisconnected: '接続されていないデバイス',
     outputDeviceHint:
       '音を出すデバイスです。選んだデバイスが接続されていない間は、システムの既定のデバイスで再生します。再生中に変えると、同じ位置から続けて再生します',
+    resumeLongTracks: '長い曲を続きから再生する',
+    resumeLongTracksHint:
+      '20分以上の曲とオーディオブック（.m4b）を、前に止めた位置から再生します。最後まで聴いた曲は、次は頭から再生します。途中で頭に戻すには、「前の曲」を押します',
     autoSync: '変更の自動反映',
     watchFolders: 'フォルダの変更を監視する',
     watchFoldersHint:

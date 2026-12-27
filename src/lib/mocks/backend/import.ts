@@ -27,6 +27,7 @@ const AUDIO_EXTENSIONS = [
   'flac',
   'wav',
   'm4a',
+  'm4b',
   'aac',
   'mp2',
   'aiff',

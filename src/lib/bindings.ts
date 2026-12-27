@@ -737,7 +737,7 @@ export const commands = {
 	 * 再生状態（音量・シャッフル・リピート・再生キュー・再生していた曲）を保存する
 	 * 
 	 * `queue`は、キューが変わった時だけ渡す（nullなら、保存してあるキューから変えない）。
-	 * 再生位置は保存しない。
+	 * 再生位置は含めない（長い曲の位置は`save_resume_position`）。
 	 */
 	savePlaybackState: (cursor: PlaybackCursor_Deserialize, queue: PlaybackQueue_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_playback_state", { cursor, queue }, options),
 	/**
@@ -746,12 +746,24 @@ export const commands = {
 	 * ライブラリからなくなった曲・ファイルが見つからない曲は、キューから除いて返す。
 	 */
 	getPlaybackState: (options?: InvokeOptions) => __TAURI_INVOKE<RestoredPlaybackState_Serialize>("get_playback_state", undefined, options),
+	/** 続きから再生する位置を、覚えている曲すべてについて取得する（起動時に1回。ADR-188） */
+	getResumePositions: (options?: InvokeOptions) => __TAURI_INVOKE<ResumePosition[]>("get_resume_positions", undefined, options),
 	/**
-	 * トラックを頭から再生する（再生中の曲は止める）
+	 * 曲を次に再生する時に、続きから始める位置を保存する
 	 * 
+	 * どの曲の位置を覚えるか・いつ保存するかは、フロントエンドが決める（`resumePositions.ts`）。
+	 */
+	saveResumePosition: (position: ResumePosition, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_resume_position", { position }, options),
+	/** 続きから再生する位置を消す（次は頭から再生する。最後まで聴いた曲・頭へ戻した曲） */
+	clearResumePosition: (trackId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_resume_position", { trackId }, options),
+	/**
+	 * トラックを再生する（再生中の曲は止める）
+	 * 
+	 * `position`は、再生を始める位置（秒。0で頭から。長い曲の続きから再生する時に使う）。曲の長さを超える
+	 * 位置・移動できない位置では、頭から再生する（実際に始めた位置を返す）。
 	 * `token`は、フロントエンドが再生ごとに振る番号。この曲についての`PlaybackEvent`に付いて返る。
 	 */
-	playbackPlay: (trackId: string, token: number, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackTrackInfo_Serialize>("playback_play", { trackId, token }, options),
+	playbackPlay: (trackId: string, token: number, position: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackTrackInfo_Serialize>("playback_play", { trackId, token, position }, options),
 	/**
 	 * 再生中の曲に続けて再生するトラックを用意する（nullで取り消す）
 	 * 
@@ -2769,12 +2781,16 @@ export type PlaybackTrackInfo = PlaybackTrackInfo_Serialize;
 export type PlaybackTrackInfo_Deserialize = {
 	/**  曲の長さ（秒。ファイルから分からない場合はnull） */
 	duration?: number | null,
+	/**  再生を始めた位置（秒。頭からなら0） */
+	position: number | null,
 };
 
 /**  再生を始めた曲の情報 */
 export type PlaybackTrackInfo_Serialize = {
 	/**  曲の長さ（秒。ファイルから分からない場合はnull） */
 	duration: number | null,
+	/**  再生を始めた位置（秒。頭からなら0） */
+	position: number | null,
 };
 
 /**  プレイリストのデータモデル */
@@ -3124,6 +3140,15 @@ export type RestoredPlaybackState_Serialize = {
 	currentIndex: number | null,
 };
 
+/**  1曲の、続きから再生する位置 */
+export type ResumePosition = {
+	trackId: string,
+	/**  続きから再生する位置（秒） */
+	position: number | null,
+	/**  この位置までに聴いた時間の合計（秒。再生回数に数えるかを、続きから数える） */
+	listened: number | null,
+};
+
 /**  評価を設定した結果（ADR-176） */
 export type SetRatingResult = SetRatingResult_Serialize;
 
@@ -3185,6 +3210,8 @@ export type Settings_Deserialize = {
 	normalizationPreventClipping: boolean,
 	/**  ギャップレス再生（次の曲を先読みし、曲間に無音を入れずに続ける） */
 	gaplessPlayback: boolean,
+	/**  長い曲（20分以上の曲と、オーディオブックの`.m4b`）を、前に止めた位置から再生する（ADR-188） */
+	resumeLongTracks: boolean,
 	/**  クロスフェードする（曲の終わりと次の曲の頭を重ねる） */
 	crossfadeEnabled: boolean,
 	/**  クロスフェードの秒数（1〜12。オフの間も覚えておく） */
@@ -3264,6 +3291,8 @@ export type Settings_Serialize = {
 	normalizationPreventClipping: boolean,
 	/**  ギャップレス再生（次の曲を先読みし、曲間に無音を入れずに続ける） */
 	gaplessPlayback: boolean,
+	/**  長い曲（20分以上の曲と、オーディオブックの`.m4b`）を、前に止めた位置から再生する（ADR-188） */
+	resumeLongTracks: boolean,
 	/**  クロスフェードする（曲の終わりと次の曲の頭を重ねる） */
 	crossfadeEnabled: boolean,
 	/**  クロスフェードの秒数（1〜12。オフの間も覚えておく） */

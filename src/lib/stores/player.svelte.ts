@@ -28,6 +28,9 @@ import { showWarning } from './error.svelte.js';
 // リピートモード
 export type RepeatMode = 'off' | 'all' | 'one';
 
+/** 「前へ」で、前のトラックではなく、再生中のトラックの頭へ戻る再生位置（秒。これを超えていれば戻る） */
+const PREVIOUS_RESTART_SECONDS = 3;
+
 class Player {
   /** 現在再生中のトラック */
   currentTrack = $state.raw<Track | null>(null);
@@ -100,6 +103,16 @@ class Player {
     this.repeatMode === 'all' || this.repeatMode === 'one'
       ? this.playQueue.length > 0
       : this.currentTrackIndex > 0
+  );
+
+  /**
+   * 「前へ」を押せるか（前のトラックがあるか、再生中のトラックの頭へ戻れるか）
+   *
+   * キューの先頭のトラックでも、頭へは戻れる（続きから再生した長い曲を、頭から聴き直す時に使う）。
+   */
+  readonly canGoPrevious = $derived(
+    this.hasPreviousTrack ||
+      (this.currentTrack !== null && this.currentTime > PREVIOUS_RESTART_SECONDS)
   );
 
   /**
@@ -541,7 +554,7 @@ export function playPreviousTrack(): boolean {
   }
 
   // 3秒以上再生している場合は最初に戻る
-  if (time > 3) {
+  if (time > PREVIOUS_RESTART_SECONDS) {
     player.currentTime = 0;
     return true;
   }

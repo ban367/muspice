@@ -1659,6 +1659,9 @@ export const en: Messages = {
     outputDeviceDisconnected: 'Disconnected device',
     outputDeviceHint:
       'The device that plays the sound. While the selected device is disconnected, the system default device is used. Changing it during playback continues from the same position.',
+    resumeLongTracks: 'Resume long tracks where you left off',
+    resumeLongTracksHint:
+      'Songs of 20 minutes or longer and audiobooks (.m4b) start from where you stopped. Once you reach the end, they start from the beginning again. To go back to the beginning at any time, press Previous.',
     autoSync: 'Automatic updates',
     watchFolders: 'Watch folders for changes',
     watchFoldersHint:

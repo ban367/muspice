@@ -168,11 +168,12 @@ fn read_tagged_file(file_path: &Path, options: ParseOptions) -> AppResult<Tagged
     match probe.file_type() {
         Some(file_type) if ape_tag::uses_ape_tag(file_type) => {
             ape_tag::read_file(&mut probe.into_inner(), file_type, options)
+                .map_err(rating_tag::ReadError::from)
         }
         Some(file_type) if rating_tag::reads_raw_rating(file_type) => {
             rating_tag::read_file(&mut probe.into_inner(), file_type, options)
         }
-        _ => probe.read(),
+        _ => probe.read().map_err(rating_tag::ReadError::from),
     }
     .map_err(|e| read_error(&e))
 }

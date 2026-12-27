@@ -10,11 +10,11 @@ use std::path::{Component, Path, PathBuf};
 /// 一般的な音楽プレーヤーが扱う形式のうち、再生（再生エンジン）とタグの読み書き（lofty）の両方が
 /// できる形式に限る。追加する時は、実ファイルで両方を確かめる（調査の結果は
 /// `docs/design/decisions.md`のADR-024・ADR-025）。
-/// m4aは、AACとALACのどちらも扱える。aacはADTS形式のAAC。oggは、中がVorbisでもOpusでも扱える。
+/// m4a・m4b（オーディオブック）は、AACとALACのどちらも扱える。aacはADTS形式のAAC。oggは、中がVorbisでもOpusでも扱える。
 /// wv（WavPack）とape（Monkey's Audio）は、`symphonia`ではなく専用のデコーダーで再生する
 /// （ADR-047。WavPackは可逆のものだけ）。
 const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "mp3", "flac", "wav", "m4a", "aac", "mp2", "aiff", "aif", "ogg", "opus", "wv", "ape",
+    "mp3", "flac", "wav", "m4a", "m4b", "aac", "mp2", "aiff", "aif", "ogg", "opus", "wv", "ape",
 ];
 
 /// サポートされている音楽ファイルの拡張子（ファイルを選ぶダイアログの絞り込みに使う）
@@ -821,6 +821,7 @@ mod tests {
         assert!(is_supported_audio_file(Path::new("test.flac")));
         assert!(is_supported_audio_file(Path::new("test.wav")));
         assert!(is_supported_audio_file(Path::new("test.m4a")));
+        assert!(is_supported_audio_file(Path::new("book.M4B")));
         for extension in ["aac", "mp2", "aiff", "aif", "ogg", "opus", "wv", "ape"] {
             assert!(
                 is_supported_audio_file(Path::new(&format!("test.{extension}"))),
