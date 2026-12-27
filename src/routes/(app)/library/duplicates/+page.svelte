@@ -6,7 +6,9 @@
 <script lang="ts">
   import { PageHeader } from '#lib/components/ui/index.js';
   import { useTracksQuery } from '#lib/queries/tracks.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import {
     duplicateGroupLookup,
     findDuplicateGroups,
@@ -18,6 +20,14 @@
   const groups = $derived(tracksQuery.data ? findDuplicateGroups(tracksQuery.data) : null);
   const tracks = $derived(groups ? flattenDuplicateGroups(groups) : null);
   const groupOf = $derived(duplicateGroupLookup(groups ?? []));
+
+  // 一覧の中の検索とフィルタ。どの曲を残すかを比べる画面のため、1曲でも合えば、まとまりごと出す
+  const narrowing = useTrackNarrowing();
+  const shownTracks = $derived(
+    groups && narrowing.isActive
+      ? flattenDuplicateGroups(groups.filter((group) => narrowing.apply(group.tracks).length > 0))
+      : tracks
+  );
 </script>
 
 <div class="duplicates-page">
@@ -29,12 +39,13 @@
       {/if}
       {m.library.duplicatesDescription}
     {/snippet}
+    <TrackNarrowingControls {narrowing} />
   </PageHeader>
 
   <!-- トラックリスト（まとまりの順のまま並べ、まとまりの間に線を引く） -->
   <div class="track-list-container">
     <TrackList
-      {tracks}
+      tracks={shownTracks}
       isLoading={tracksQuery.isLoading}
       isError={tracksQuery.isError}
       error={tracksQuery.error}
@@ -54,6 +65,7 @@
       defaultSort={null}
       label={m.library.duplicates}
       {groupOf}
+      {narrowing}
     />
   </div>
 </div>

@@ -2,7 +2,9 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { useGroupTracksQuery } from '#lib/queries/tracks.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import { Icon } from '#lib/components/ui/index.js';
 
@@ -17,6 +19,10 @@
   const isLoading = $derived(genreQuery.isLoading);
   const isError = $derived(genreQuery.isError);
   const error = $derived(genreQuery.error);
+
+  // 一覧の中の検索とフィルタ（別のジャンルへ移ったら、解除する）
+  const narrowing = useTrackNarrowing(() => genreName);
+  const shownTracks = $derived(narrowing.apply(tracks));
 </script>
 
 <div class="genre-detail-page">
@@ -27,15 +33,20 @@
       {m.library.genreList}
     </a>
     <h1 class="genre-title">{genreName}</h1>
-    {#if tracks}
-      <span class="track-count">{m.common.trackCount(tracks.length)}</span>
+    {#if tracks && shownTracks}
+      <span class="track-count">
+        {narrowing.isActive
+          ? m.library.filteredCount(shownTracks.length, tracks.length)
+          : m.common.trackCount(tracks.length)}
+      </span>
     {/if}
+    <TrackNarrowingControls {narrowing} />
   </div>
 
   <!-- トラックリスト -->
   <div class="track-list-container">
     <TrackList
-      {tracks}
+      tracks={shownTracks}
       {isLoading}
       {isError}
       {error}
@@ -44,6 +55,7 @@
       viewId="genre"
       defaultColumns={['title', 'artist', 'album', 'favorite', 'rating', 'duration']}
       defaultSort={null}
+      {narrowing}
     />
   </div>
 </div>
@@ -54,8 +66,9 @@
     @apply flex flex-col h-full;
   }
 
+  /* 幅が狭い時は、検索欄を次の行へ送る */
   .genre-header {
-    @apply flex items-center gap-4 p-4 border-b border-border;
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2 p-4 border-b border-border;
   }
 
   .back-link {

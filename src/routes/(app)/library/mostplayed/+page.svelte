@@ -1,7 +1,9 @@
 <script lang="ts">
   import { PageHeader } from '#lib/components/ui/index.js';
   import { useMostPlayedTracksQuery } from '#lib/queries/tracks.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // よく再生する曲を取得
@@ -10,16 +12,21 @@
   const isLoading = $derived(mostPlayedQuery.isLoading);
   const isError = $derived(mostPlayedQuery.isError);
   const error = $derived(mostPlayedQuery.error);
+
+  // 一覧の中の検索とフィルタ
+  const narrowing = useTrackNarrowing();
 </script>
 
 <div class="mostplayed-page">
   <!-- ヘッダー -->
-  <PageHeader screen="mostPlayed" />
+  <PageHeader screen="mostPlayed">
+    <TrackNarrowingControls {narrowing} />
+  </PageHeader>
 
   <!-- トラックリスト -->
   <div class="track-list-container">
     <TrackList
-      {tracks}
+      tracks={narrowing.apply(tracks)}
       {isLoading}
       {isError}
       {error}
@@ -28,6 +35,7 @@
       viewId="mostplayed"
       defaultColumns={['title', 'artist', 'favorite', 'rating', 'playCount', 'duration']}
       defaultSort={{ field: 'playCount', direction: 'desc' }}
+      {narrowing}
     />
   </div>
 </div>

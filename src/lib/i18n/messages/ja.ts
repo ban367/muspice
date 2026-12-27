@@ -1262,6 +1262,8 @@ export const ja = {
     artistSummary: (count: number) => `${count}人のアーティスト`,
     genreSummary: (count: number) => `${count}種類のジャンル`,
     searchSongs: '曲を検索...',
+    /** プレイリスト・お気に入りなど、一覧の中だけを探す検索欄 */
+    searchInList: '一覧の中を検索...',
     /** ビュー（最近追加した曲・フォルダ別・年代別） */
     recentlyAdded: '最近追加した曲',
     selectFolder: 'フォルダを選んでください',
@@ -1285,6 +1287,8 @@ export const ja = {
     /** 絞り込み（検索・フィルタ・カラムブラウザ）に合う曲がない時 */
     noMatches: '条件に合う曲がありません',
     noMatchesHint: '検索・フィルタ・カラムブラウザの条件を変えてください',
+    /** カラムブラウザのない画面（プレイリスト・お気に入りなど） */
+    noMatchesInListHint: '検索かフィルタの条件を変えてください',
     clearFilters: '絞り込みを解除',
     filteredCount: (count: number, total: number) => `${count} / ${total}曲`,
     /** アルバムの並び順のボタンとメニュー（アルバムの画面・アーティストの詳細） */

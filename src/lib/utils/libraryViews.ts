@@ -67,6 +67,12 @@ export interface RecentItem {
   track?: Track;
 }
 
+/** 曲が入る項目のキー（アルバムのある曲はアルバム、ない曲はその曲） */
+export function recentItemKey(track: Track): string {
+  if (track.album === null) return `track:${track.id}`;
+  return `album:${albumKey({ name: track.album, artist: groupArtist(track) })}`;
+}
+
 /**
  * 曲を、追加した日時の新しい順の項目にまとめる
  *
@@ -77,9 +83,10 @@ export function recentlyAdded(tracks: readonly Track[]): RecentItem[] {
   const items = new Map<string, RecentItem & { first: Track }>();
 
   for (const track of tracks) {
+    const key = recentItemKey(track);
     if (track.album === null) {
-      items.set(`track:${track.id}`, {
-        key: `track:${track.id}`,
+      items.set(key, {
+        key,
         kind: 'track',
         name: track.title || track.fileName,
         artist: track.artist,
@@ -94,7 +101,6 @@ export function recentlyAdded(tracks: readonly Track[]): RecentItem[] {
     }
 
     const artist = groupArtist(track);
-    const key = `album:${albumKey({ name: track.album, artist })}`;
     const item = items.get(key);
     if (!item) {
       items.set(key, {

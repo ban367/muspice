@@ -7,6 +7,8 @@
   - キーボード: ほかのグリッド（`LibraryGrid`）と同じく、矢印キー・Home・Endで現在位置を移す
   - 選んだアルバムの曲は、グリッドの下の領域に出す（`AlbumDetail`。ほかのグリッドと同じ。ADR-097）。
     曲のカード（アルバムのない曲）は、中身がないため出さない
+  - 検索とフィルタに合う曲を、1曲でも含むカードだけに絞り込める（ADR-187。カードの曲数・再生は、
+    アルバムの全体のまま）
   - カードは、サイドバーのプレイリストへドラッグできる（アルバムはその曲すべて、曲のカードはその曲を追加する）
 -->
 <script lang="ts">
@@ -15,12 +17,14 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { AlbumSummary } from '#lib/types/models.js';
   import { useTracksQuery } from '#lib/queries/tracks.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import { playNow } from '#lib/stores/player.svelte.js';
   import { GRID_CARD_GAP, ui } from '#lib/stores/ui.svelte.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { formatDate } from '#lib/utils/format.js';
   import { playGroup } from '#lib/utils/groupPlayback.js';
-  import { recentlyAdded, type RecentItem } from '#lib/utils/libraryViews.js';
+  import { recentItemKey, recentlyAdded, type RecentItem } from '#lib/utils/libraryViews.js';
+  import { setOf } from '#lib/utils/collections.js';
   import { openableListAction } from '#lib/utils/listNavigation.js';
   import { startTrackDrag, startTrackGroupDrag } from '#lib/utils/trackDrag.js';
   import { VirtualList } from '#lib/components/ui/index.js';
@@ -31,6 +35,7 @@
   import CardSizeSlider from '#lib/components/library/CardSizeSlider.svelte';
   import AlbumDetail from '#lib/components/library/AlbumDetail.svelte';
   import GridDetailSplit from '#lib/components/library/GridDetailSplit.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // カードの、アルバムアートを除いた高さの見積もり（描画した後は、実測した高さを使う）
@@ -38,7 +43,15 @@
 
   const queryClient = useQueryClient();
   const tracksQuery = useTracksQuery();
-  const items = $derived(tracksQuery.data ? recentlyAdded(tracksQuery.data) : []);
+  const allItems = $derived(tracksQuery.data ? recentlyAdded(tracksQuery.data) : []);
+
+  // 検索とフィルタ（合う曲を1曲でも含むカードを、そのまま出す）
+  const narrowing = useTrackNarrowing();
+  const items = $derived.by(() => {
+    if (!narrowing.isActive || !tracksQuery.data) return allItems;
+    const matched = setOf(narrowing.apply(tracksQuery.data).map(recentItemKey));
+    return allItems.filter((item) => matched.has(item.key));
+  });
 
   /** アルバムの項目を、アルバムの一覧の1件と同じ形にする（メニューと中身の領域に渡す。使わない値は、値なしにする） */
   const toAlbum = (item: RecentItem): AlbumSummary => ({
@@ -132,9 +145,8 @@
 
 <div class="recent-page">
   <PageHeader screen="recentlyAdded">
-    <div class="ml-auto">
-      <CardSizeSlider />
-    </div>
+    <TrackNarrowingControls {narrowing} />
+    <CardSizeSlider />
   </PageHeader>
 
   <div class="grid-container">
@@ -152,8 +164,10 @@
       </div>
     {:else if items.length === 0}
       <div class="empty-state">
-        <p>{m.library.emptyLibrary}</p>
-        <p class="text-sm text-text-dimmed">{m.library.emptyLibraryHint}</p>
+        <p>{narrowing.isActive ? m.library.noMatches : m.library.emptyLibrary}</p>
+        <p class="text-sm text-text-dimmed">
+          {narrowing.isActive ? m.library.noMatchesInListHint : m.library.emptyLibraryHint}
+        </p>
       </div>
     {:else}
       <GridDetailSplit detail={detailItem ? detailPane : undefined}>

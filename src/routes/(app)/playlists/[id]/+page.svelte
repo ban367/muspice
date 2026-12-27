@@ -4,6 +4,8 @@
   - 並び順の既定は、プレイリストの順（手動の並び）。その間だけ、行のドラッグで並べ替えられる
   - 表示する列は、どのプレイリストでも共通。並び順は、プレイリストごとに覚える（ADR-039）
   - 選択した曲は、右クリックのメニュー・Deleteキーでプレイリストから外せる
+  - 検索とフィルタで、一覧の中を絞り込める（ADR-187）。見出しの曲数・時間と「すべて再生」は、絞り込みに
+    関わらず、プレイリストの全体を指す。絞り込んでいる間は、行のドラッグで並べ替えられない
   - オートプレイリスト（条件で曲を集めるプレイリスト）は、別の画面（`smart-playlists/[id]`。ADR-127）
 -->
 <script lang="ts">
@@ -19,7 +21,9 @@
     useReorderPlaylistTracksMutation
   } from '#lib/queries/playlists.js';
   import { useSmartPlaylistsQuery } from '#lib/queries/smartPlaylists.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import PlaylistPageHeader from '#lib/components/PlaylistPageHeader.svelte';
   import PlaylistPageShell from '#lib/components/PlaylistPageShell.svelte';
   import { playlistExportDialog, playlistInfoDialog } from '#lib/stores/playlistSidebar.svelte.js';
@@ -73,6 +77,9 @@
       .filter((t): t is Track => t !== undefined);
   });
   const trackCount = $derived(selectedPlaylist?.tracks.length ?? 0);
+
+  // 一覧の中の検索とフィルタ（別のプレイリストへ移ったら、解除する）
+  const narrowing = useTrackNarrowing(() => playlistId);
 
   /**
    * プレイリストを削除
@@ -183,6 +190,9 @@
             <Icon name="trash" class="icon-action" />
           </button>
         {/snippet}
+        {#snippet search()}
+          <TrackNarrowingControls {narrowing} />
+        {/snippet}
       </PlaylistPageHeader>
     {/if}
   {/snippet}
@@ -198,7 +208,7 @@
       <!-- トラック一覧（プレイリストを切り替えたら、選択・並び順の設定ごと作り直す） -->
       {#key selectedPlaylist.id}
         <TrackList
-          tracks={tracksQuery?.data ? playlistTracks : null}
+          tracks={tracksQuery?.data ? narrowing.apply(playlistTracks) : null}
           isLoading={tracksQuery?.isLoading ?? false}
           isError={tracksQuery?.isError ?? false}
           error={tracksQuery?.error ?? null}
@@ -210,6 +220,7 @@
           onReorder={handleReorder}
           onRemove={handleRemoveTracks}
           removeLabel={m.playlists.removeFromPlaylist}
+          {narrowing}
         />
       {/key}
     {/if}

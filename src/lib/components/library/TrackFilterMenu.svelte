@@ -14,9 +14,11 @@
     onChange: (filters: TrackFilters) => void;
     /** 音楽フォルダを設定しているか（していなければ「音楽フォルダの外の曲のみ」を出さない） */
     hasMusicFolder?: boolean;
+    /** 「お気に入りのみ」を出すか（お気に入りの曲だけの一覧では、出さない） */
+    showFavoritesOnly?: boolean;
   }
 
-  let { filters, onChange, hasMusicFolder = false }: Props = $props();
+  let { filters, onChange, hasMusicFolder = false, showFavoritesOnly = true }: Props = $props();
 
   const activeCount = $derived(countActiveFilters(filters));
 
@@ -96,15 +98,17 @@
     </div>
   </div>
 
-  <label class="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
-    <input
-      type="checkbox"
-      class="w-4 h-4"
-      checked={filters.favoritesOnly}
-      onchange={(e) => onChange({ ...filters, favoritesOnly: e.currentTarget.checked })}
-    />
-    {m.library.filters.favoritesOnly}
-  </label>
+  {#if showFavoritesOnly}
+    <label class="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
+      <input
+        type="checkbox"
+        class="w-4 h-4"
+        checked={filters.favoritesOnly}
+        onchange={(e) => onChange({ ...filters, favoritesOnly: e.currentTarget.checked })}
+      />
+      {m.library.filters.favoritesOnly}
+    </label>
+  {/if}
 
   {#if hasMusicFolder}
     <label class="flex items-center gap-2 mt-2 text-sm text-text-secondary cursor-pointer">

@@ -7,6 +7,8 @@
   - 開いている間は、曲を取り直さない（評価を下げた曲が、その場で消えない）。条件を変えた時・
     「選び直す」を押した時は、すぐに取り直す
   - 「プレイリストとして保存」で、今の曲を入れた通常のプレイリストを作れる
+  - 検索とフィルタで、一覧の中を絞り込める（ADR-187）。見出しの曲数・時間と操作は、絞り込みに関わらず、
+    条件に合う曲の全体を指す
 -->
 <script lang="ts">
   import { mapById } from '#lib/utils/collections.js';
@@ -19,7 +21,9 @@
     useSmartPlaylistTracksQuery,
     useSmartPlaylistsQuery
   } from '#lib/queries/smartPlaylists.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import PlaylistIcon from '#lib/components/PlaylistIcon.svelte';
   import PlaylistPageHeader from '#lib/components/PlaylistPageHeader.svelte';
   import PlaylistPageShell from '#lib/components/PlaylistPageShell.svelte';
@@ -70,6 +74,9 @@
   // 条件に合う曲がない（取得が済んでいる場合だけ）
   const hasNoMatches = $derived(tracksQuery?.data?.length === 0);
   const totalDuration = $derived(trackTotals(tracks).duration);
+
+  // 一覧の中の検索とフィルタ（別のオートプレイリストへ移ったら、解除する）
+  const narrowing = useTrackNarrowing(() => smartPlaylistId);
 
   async function handleDelete() {
     if (!smartPlaylist) return;
@@ -178,6 +185,9 @@
             <Icon name="trash" class="icon-action" />
           </button>
         {/snippet}
+        {#snippet search()}
+          <TrackNarrowingControls {narrowing} />
+        {/snippet}
       </PlaylistPageHeader>
     {/if}
   {/snippet}
@@ -193,7 +203,7 @@
       <!-- トラック一覧（オートプレイリストを切り替えたら、選択・並び順の設定ごと作り直す） -->
       {#key smartPlaylist.id}
         <TrackList
-          tracks={tracksQuery?.data ?? null}
+          tracks={narrowing.apply(tracksQuery?.data ?? null)}
           isLoading={tracksQuery?.isLoading ?? false}
           isError={tracksQuery?.isError ?? false}
           error={tracksQuery?.error ?? null}
@@ -202,6 +212,7 @@
           sortViewId={smartPlaylistSortViewId(smartPlaylist.id)}
           defaultColumns={['title', 'artist', 'album', 'duration']}
           defaultSort={null}
+          {narrowing}
         />
       {/key}
     {/if}

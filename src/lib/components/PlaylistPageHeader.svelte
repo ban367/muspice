@@ -25,6 +25,8 @@
     details?: Snippet;
     /** 操作のボタン */
     actions: Snippet;
+    /** 操作のボタンの下に出す、曲の一覧の検索とフィルタ（`TrackNarrowingControls`） */
+    search?: Snippet;
   }
 
   let {
@@ -34,7 +36,8 @@
     duration,
     smart = false,
     details,
-    actions
+    actions,
+    search
   }: Props = $props();
 </script>
 
@@ -54,21 +57,27 @@
       {@render details?.()}
     </div>
   </div>
-  <div class="playlist-actions">
-    {@render actions()}
+  <div class="playlist-side">
+    <div class="playlist-actions">
+      {@render actions()}
+    </div>
+    {#if search}
+      <div class="playlist-search">{@render search()}</div>
+    {/if}
   </div>
 </div>
 
 <style>
   @reference "../../app.css";
 
+  /* 幅が狭い時（右サイドバーのパネルを並べている時など）は、操作と検索欄を次の行へ送る */
   .playlist-header {
-    @apply flex items-center justify-between gap-4 p-6 rounded-lg mb-4;
+    @apply flex flex-wrap items-center justify-between gap-4 p-6 rounded-lg mb-4;
     background: linear-gradient(135deg, var(--color-base-200) 0%, var(--color-base-300) 100%);
   }
 
   .playlist-info {
-    @apply flex items-center gap-4 min-w-0;
+    @apply flex flex-[1_1_14rem] items-center gap-4 min-w-0;
   }
 
   .playlist-icon {
@@ -97,8 +106,18 @@
     overflow: hidden;
   }
 
+  .playlist-side {
+    @apply flex flex-col gap-2 ml-auto max-w-full;
+    min-width: min(20rem, 100%);
+  }
+
   .playlist-actions {
-    @apply flex items-center gap-2 shrink-0;
+    @apply flex flex-wrap items-center justify-end gap-2;
+  }
+
+  /* 幅はボタンの並びに合わせる（検索欄は、フォーカスすると広がる。それで次の行へ送られないように） */
+  .playlist-search {
+    @apply flex w-0 min-w-full;
   }
 
   /* 操作のボタン（呼ぶ側が`actions`に並べる） */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import CardSizeSlider from './CardSizeSlider.svelte';
+  import SearchBox from './SearchBox.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
   import { Icon } from '#lib/components/ui/index.js';
 
@@ -39,15 +40,6 @@
     showCardSizeSlider = true,
     actions
   }: Props = $props();
-
-  // 検索語は、呼び出し側が持つ（入力のたびに`onSearchInput`で更新し、`searchTerm`で返してもらう）
-  function handleInput(event: Event) {
-    onSearchInput?.((event.target as HTMLInputElement).value);
-  }
-
-  function handleClear() {
-    onSearchClear?.();
-  }
 
   function setDisplayMode(mode: 'grid' | 'list') {
     onDisplayModeChange?.(mode);
@@ -108,24 +100,12 @@
   <!-- 右側: 画面ごとのボタン、検索バー（ライブラリの再読み込みは、メニューバーの「ファイル」。ADR-128） -->
   <div class="header-right">
     {@render actions?.()}
-    <div class="search-box">
-      <Icon name="search" class="absolute left-3 w-4 h-4 text-text-dimmed" />
-      <!-- メニューバーの「検索」（⌘F）は、この欄へ移る（`stores/menuCommands.ts`） -->
-      <input
-        type="text"
-        data-library-search
-        placeholder={searchPlaceholder ?? m.library.search}
-        aria-label={searchPlaceholder ?? m.library.search}
-        value={searchTerm}
-        oninput={handleInput}
-        class="search-input"
-      />
-      {#if searchTerm}
-        <button onclick={handleClear} class="search-clear" aria-label={m.library.clearSearch}>
-          ✕
-        </button>
-      {/if}
-    </div>
+    <SearchBox
+      value={searchTerm}
+      onInput={onSearchInput}
+      onClear={onSearchClear}
+      placeholder={searchPlaceholder}
+    />
   </div>
 </div>
 
@@ -153,26 +133,6 @@
   /* 次の行へ送るかは、検索欄を縮めた幅（12rem）で決め、余った幅は検索欄が元の幅まで使う */
   .header-right {
     @apply flex flex-[1_1_12rem] items-center justify-end gap-3 min-w-0;
-  }
-
-  .search-box {
-    @apply relative flex items-center min-w-0;
-  }
-
-  .search-input {
-    @apply w-56 min-w-0 py-2 pl-9 pr-8 bg-base-400 border border-border rounded-md text-sm text-text-primary transition-all duration-200;
-  }
-
-  .search-input:focus {
-    @apply outline-none border-primary w-72;
-  }
-
-  .search-input::placeholder {
-    @apply text-text-dimmed;
-  }
-
-  .search-clear {
-    @apply absolute right-2 p-1 text-text-dimmed hover:text-text-primary bg-transparent border-none cursor-pointer;
   }
 
   .view-toggle {

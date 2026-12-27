@@ -31,7 +31,7 @@
 <div class="page-header">
   <Icon shape={shown.icon} class="w-6 h-6 text-primary shrink-0" />
   {#if description}
-    <div class="min-w-0 flex-1">
+    <div class="min-w-0 flex-[1_1_16rem]">
       <h1 class="page-title">{shown.title}</h1>
       <p class="page-description">{@render description()}</p>
     </div>
@@ -44,8 +44,9 @@
 <style>
   @reference "../../../app.css";
 
+  /* 幅が狭い時は、右側の操作（検索欄など）を次の行へ送る */
   .page-header {
-    @apply flex items-center gap-3 p-4 border-b border-border;
+    @apply flex flex-wrap items-center gap-x-3 gap-y-2 p-4 border-b border-border;
   }
 
   .page-title {
