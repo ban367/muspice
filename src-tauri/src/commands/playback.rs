@@ -18,8 +18,23 @@ use crate::validation::validate_track_id;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
 
+/// 再生位置（秒）として受け入れられる値か確かめる
+fn validate_position(position: f64) -> AppResult<()> {
+    if !position.is_finite() || position < 0.0 {
+        return Err(AppError::Validation(
+            "再生位置が正しくありません".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// トラックIDから、再生するファイルと、音量の正規化・クロスフェードの判断に使う値を決める
-fn play_request(state: &AppState, track_id: &str, token: u32) -> AppResult<PlayRequest> {
+fn play_request(
+    state: &AppState,
+    track_id: &str,
+    token: u32,
+    start_seconds: f64,
+) -> AppResult<PlayRequest> {
     validate_track_id(track_id)?;
     let track = state.with_db(|db| crate::repository::find_track_by_id(db, track_id))?;
     let album = track
@@ -47,23 +62,28 @@ fn play_request(state: &AppState, track_id: &str, token: u32) -> AppResult<PlayR
         token,
         path,
         region,
+        start_seconds,
         replay_gain: track.replay_gain,
         album,
     })
 }
 
-/// トラックを頭から再生する（再生中の曲は止める）
+/// トラックを再生する（再生中の曲は止める）
 ///
+/// `position`は、再生を始める位置（秒。0で頭から。長い曲の続きから再生する時に使う）。曲の長さを超える
+/// 位置・移動できない位置では、頭から再生する（実際に始めた位置を返す）。
 /// `token`は、フロントエンドが再生ごとに振る番号。この曲についての`PlaybackEvent`に付いて返る。
 #[tauri::command]
 pub async fn playback_play(
     track_id: String,
     token: u32,
+    position: f64,
     app: AppHandle,
 ) -> AppResult<PlaybackTrackInfo> {
+    validate_position(position)?;
     // ファイルを開く・出力デバイスを開くのに時間がかかる場合があるため、別スレッドで待つ
     run_blocking(move || {
-        let request = play_request(&app.state::<AppState>(), &track_id, token)?;
+        let request = play_request(&app.state::<AppState>(), &track_id, token, position)?;
         app.state::<PlaybackEngine>().play(request)
     })
     .await
@@ -81,7 +101,7 @@ pub async fn playback_set_next(
 ) -> AppResult<()> {
     run_blocking(move || {
         let request = track_id
-            .map(|track_id| play_request(&app.state::<AppState>(), &track_id, token))
+            .map(|track_id| play_request(&app.state::<AppState>(), &track_id, token, 0.0))
             .transpose()?;
         app.state::<PlaybackEngine>().set_next(request)
     })
@@ -103,11 +123,7 @@ pub async fn playback_resume(engine: State<'_, PlaybackEngine>) -> AppResult<()>
 /// 再生中の曲の、指定した位置（秒）へ移動する
 #[tauri::command]
 pub async fn playback_seek(position: f64, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
-    if !position.is_finite() || position < 0.0 {
-        return Err(AppError::Validation(
-            "再生位置が正しくありません".to_string(),
-        ));
-    }
+    validate_position(position)?;
     engine.seek(position)
 }
 

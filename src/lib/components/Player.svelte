@@ -66,6 +66,7 @@
       gapless: () => settingsQuery.data?.gaplessPlayback ?? true,
       crossfadeSeconds: () =>
         settingsQuery.data?.crossfadeEnabled ? settingsQuery.data.crossfadeSeconds : 0,
+      resumeLongTracks: () => settingsQuery.data?.resumeLongTracks ?? true,
       queryClient
     });
     playback = controller;
@@ -292,7 +293,7 @@
           <button
             class="control-button"
             onclick={() => playback?.previous()}
-            disabled={!player.hasPreviousTrack}
+            disabled={!player.canGoPrevious}
             title={m.player.previousTitle}
             aria-label={m.player.previous}
           >

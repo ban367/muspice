@@ -6,6 +6,7 @@
  * クロスフェード）・曲の終わりを、画面の動きとして確認できる。
  * イコライザ・音量の正規化は、音を鳴らさないため再現しない。
  */
+import type { PlaybackTrackInfo } from '#lib/bindings.js';
 import type { AppError, OutputDevice, PlaybackEvent } from '#lib/types/models.js';
 
 /** 再生位置を通知する間隔（Rustの`POSITION_INTERVAL`と同じ） */
@@ -28,7 +29,8 @@ export interface MockPlaybackEngineOptions {
 }
 
 export interface MockPlaybackEngine {
-  play(trackId: string, token: number): { duration: number | null };
+  /** `start`（秒）から再生する（曲の長さを超える位置では、頭から） */
+  play(trackId: string, token: number, start?: number): PlaybackTrackInfo;
   setNext(trackId: string | null, token: number): void;
   pause(): void;
   resume(): void;
@@ -125,7 +127,7 @@ export function createMockPlaybackEngine(options: MockPlaybackEngineOptions): Mo
   }
 
   return {
-    play(trackId, token) {
+    play(trackId, token, start = 0) {
       // 続けて出した要求が逆の順で届いた場合に、古い要求で新しい再生を止めない
       if (latestPlayToken !== null && token < latestPlayToken) {
         const error: AppError = {
@@ -137,9 +139,10 @@ export function createMockPlaybackEngine(options: MockPlaybackEngineOptions): Mo
       latestPlayToken = token;
       clear();
       const duration = options.durationOf(trackId);
-      current = { token, trackId, duration, base: 0, startedAt: Date.now() };
+      const base = duration === null || start < duration ? start : 0;
+      current = { token, trackId, duration, base, startedAt: Date.now() };
       timer = setInterval(tick, POSITION_INTERVAL_MS);
-      return { duration };
+      return { duration, position: base };
     },
     setNext(trackId, token) {
       if (trackId === null) {

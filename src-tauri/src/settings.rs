@@ -139,6 +139,8 @@ pub struct Settings {
     pub normalization_prevent_clipping: bool,
     /// ギャップレス再生（次の曲を先読みし、曲間に無音を入れずに続ける）
     pub gapless_playback: bool,
+    /// 長い曲（20分以上の曲と、オーディオブックの`.m4b`）を、前に止めた位置から再生する（ADR-188）
+    pub resume_long_tracks: bool,
     /// クロスフェードする（曲の終わりと次の曲の頭を重ねる）
     pub crossfade_enabled: bool,
     /// クロスフェードの秒数（1〜12。オフの間も覚えておく）
@@ -216,6 +218,7 @@ impl Default for Settings {
             normalization_untagged_preamp_db: 0,
             normalization_prevent_clipping: true,
             gapless_playback: true,
+            resume_long_tracks: true,
             crossfade_enabled: false,
             crossfade_seconds: DEFAULT_CROSSFADE_SECONDS,
             crossfade_skip_album_tracks: true,
@@ -506,6 +509,7 @@ mod tests {
             normalization_untagged_preamp_db: -4,
             normalization_prevent_clipping: false,
             gapless_playback: false,
+            resume_long_tracks: false,
             crossfade_enabled: true,
             crossfade_seconds: 7,
             crossfade_skip_album_tracks: false,

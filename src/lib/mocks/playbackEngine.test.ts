@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe('createMockPlaybackEngine', () => {
   it('時計に合わせて再生位置を通知し、曲の終わりで終了を通知する', () => {
-    expect(engine.play('a', 1)).toEqual({ duration: 10 });
+    expect(engine.play('a', 1)).toEqual({ duration: 10, position: 0 });
 
     vi.advanceTimersByTime(3000);
     expect(lastPosition()).toBe(3);
@@ -162,7 +162,7 @@ describe('createMockPlaybackEngine', () => {
   });
 
   it('長さの分からない曲は、止めるまで再生を続ける', () => {
-    expect(engine.play('endless', 1)).toEqual({ duration: null });
+    expect(engine.play('endless', 1)).toEqual({ duration: null, position: 0 });
     vi.advanceTimersByTime(3_600_000);
     expect(transitions()).toEqual([]);
 

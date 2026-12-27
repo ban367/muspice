@@ -143,8 +143,11 @@ pub use m3u::{
     export_all_playlists_m3u, export_playlist_m3u, export_smart_playlist_m3u, import_m3u_playlists,
 };
 
-// 再生状態の保存・復元
-pub use player::{get_playback_state, save_playback_state};
+// 再生状態・続きから再生する位置の保存と復元
+pub use player::{
+    clear_resume_position, get_playback_state, get_resume_positions, save_playback_state,
+    save_resume_position,
+};
 
 // 再生エンジンと、OSのNow Playing
 pub use playback::{

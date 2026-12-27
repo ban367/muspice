@@ -602,6 +602,17 @@
               {m.settings.outputDeviceHint}
             </p>
           </div>
+          <div class="setting-item">
+            <label class="setting-checkbox-label">
+              <input
+                type="checkbox"
+                class="setting-checkbox"
+                bind:checked={pending.resumeLongTracks}
+              />
+              {m.settings.resumeLongTracks}
+            </label>
+            <p class="setting-description">{m.settings.resumeLongTracksHint}</p>
+          </div>
         </section>
       {:else if activeSection === 'ai'}
         <section class="settings-section">

@@ -126,6 +126,7 @@ src-tauri/src/
 ├── file_organize.rs       # ファイルの整理（書式の解釈・計画・上書きしない移動とコピー・フォルダの片付け。ADR-052・音楽フォルダへ集める。ADR-070）
 ├── removed_tracks.rs      # ライブラリから削除した曲の記録（SQL。再スキャン・フォルダの取り込みで読み込み直さない。ADR-141）
 ├── repository.rs
+├── resume_positions.rs    # 長い曲の、続きから再生する位置の保存（resume-positions.json。ADR-188）
 ├── scripting/             # AppleScriptからの操作（ADR-186）
 │   ├── mod.rs             # 再生中の曲・音量の保持、準備ができる前の命令の預かり、プレイリストを名前で探す処理
 │   ├── macos.rs           # OSとのやり取り（Cocoa Scripting。macOSだけでコンパイルする）
@@ -214,7 +215,7 @@ src-tauri/src/
 ### 共有する状態（Runesのモジュール）
 
 - コンポーネントをまたいで共有する状態は`src/lib/stores/*.svelte.ts`に、`$state`のフィールドを持つクラスのインスタンスとして置く（例: `ui.svelte.ts`の`ui`、`error.svelte.ts`の`notifications`、`equalizer.svelte.ts`の`equalizer`、`player.svelte.ts`の`player`）。ユーティリティに付随する状態は、そのユーティリティの`*.svelte.ts`に置く（例: `#lib/utils/dialog.svelte.ts`のテキスト入力の要求`textPrompt`）。`svelte/store`（`writable`など）は使わない（ESLintの`no-restricted-imports`で禁止）
-- 再生コントローラー（`playback.svelte.ts`）の補助で、状態を持たない関数のモジュール（`nowPlaying.ts`・`playTracker.ts`・`openedFiles.ts`）と、メニューバーの操作を受け取る`menuCommands.ts`・ライブラリの再読み込みの`libraryReload.ts`も`stores/`に置く（状態・コマンドと一緒に読むため）。拡張子は`.ts`（`$state`を使わない）
+- 再生コントローラー（`playback.svelte.ts`）の補助で、状態を持たない関数のモジュール（`nowPlaying.ts`・`playTracker.ts`・`resumePositions.ts`・`openedFiles.ts`）と、メニューバーの操作を受け取る`menuCommands.ts`・ライブラリの再読み込みの`libraryReload.ts`も`stores/`に置く（状態・コマンドと一緒に読むため）。拡張子は`.ts`（`$state`を使わない）
 - コンポーネント（`.svelte`）の中では`Map`・`Set`を作らない（`$derived`の中で作り直す集まりは、`#lib/utils/collections`の`setOf`・`idSetOf`・`mapById`・`indexById`で作る。書き換える集まりは`svelte/reactivity`の`SvelteSet`・`SvelteMap`）
 - イベントの購読（`events.xxx.listen()`・`onFocusChanged()`）は、`#lib/utils/listen`の`stopListening`で解除する（購読に失敗していた場合に、未処理の拒否にしない）
 - 読み書きはプロパティを直接使う（例: `ui.isSidebarOpen = false`）。`$`接頭辞や`get()`は不要で、コンポーネント外の`.ts`からも同じように読める
@@ -305,12 +306,17 @@ src-tauri/src/
 ### 再生制御
 
 - 再生エンジンの操作・キュー遷移・リピート・再生回数の記録・イコライザの設定の送信は`#lib/stores/playback.svelte`の`createPlaybackController(options)`が担う。`Player.svelte`は表示と操作の受付だけを行い、コントローラーのメソッドを呼ぶ
-- 再生コントローラーは、`player.currentTrack`のIDが、エンジンに再生させた曲と同じ間は再生し直さない。ただし、一覧・キューから同じ曲を選んで再生した場合は、頭から再生する（再生中・一時停止中の曲はシークで頭へ戻し、再生を始めずに置いてある曲（起動して復元した曲・キューの最後まで再生した曲・「この曲が終わったら停止」で進めた曲・再生に失敗した曲）は再生し始める。ADR-080）。選んで再生したことは、`player.playRequestCount`（`playNow`・`replaceQueueAndPlay`・`playQueueIndex`が増やす）で見分ける（同じ曲では、IDもオブジェクトも変わらないことがあるため）
+- 再生コントローラーは、`player.currentTrack`のIDが、エンジンに再生させた曲と同じ間は再生し直さない。ただし、一覧・キューから同じ曲を選んで再生した場合は、頭から再生する（再生中・一時停止中の曲はシークで頭へ戻し、再生を始めずに置いてある曲（起動して復元した曲・キューの最後まで再生した曲・「この曲が終わったら停止」で進めた曲・再生に失敗した曲）は再生し始める。ADR-080）。選んで再生したことは、`player.playRequestCount`（`playNow`・`replaceQueueAndPlay`・`playQueueIndex`が増やす）で見分ける（同じ曲では、IDもオブジェクトも変わらないことがあるため）。続きから再生する長い曲は、選び直しても頭へ戻さず、止まっていれば再開する（下の`resumePositions`）
 - 次・前のトラックの決定は`#lib/stores/player.svelte`のキュー操作（`playNextTrack`・`playPreviousTrack`）が担う。キュー操作の結果が再生中と同じトラックだった場合（1曲リピート、3秒以上再生中の「前へ」、1曲だけのキューの全曲リピート）はトラックIDが変わらず再生が始まらないため、コントローラーが頭から再生し直す
 - 再生状態の復元と保存は`#lib/stores/playbackState.svelte`が担い、再生コントローラーが作成時に呼ぶ（ADR-028）
-  - 復元（`restorePlaybackState`）は、音量・シャッフル・リピートと、キュー・再生していた曲を`player`へ戻す。再生コントローラーは`player.currentTrack`の変化で再生を始めるため、戻す直前に「この曲は再生を始めない」と記録する（復元した曲は、再生ボタンで頭から再生する）。何も再生していなかった（キューへ入れただけの）キューも戻す（「次へ」で先頭から再生する）
+  - 復元（`restorePlaybackState`）は、音量・シャッフル・リピートと、キュー・再生していた曲を`player`へ戻す。再生コントローラーは`player.currentTrack`の変化で再生を始めるため、戻す直前に「この曲は再生を始めない」と記録する（復元した曲は、再生ボタンで頭から再生する。長い曲は、覚えた位置から）。何も再生していなかった（キューへ入れただけの）キューも戻す（「次へ」で先頭から再生する）
   - 保存（`watchPlaybackState`）は、復元が済んでから始める（先に始めると、復元する前の空の状態で上書きする）。変更から0.3秒待ってまとめて送り、キューは、キューの配列が置き換わった時だけ送る
-  - エンジンが曲を持っていない間（復元した直後・再生に失敗した後）は、シークしても位置を動かさない（再生ボタンで頭から再生するため）
+  - エンジンが曲を持っていない間（復元した直後・再生に失敗した後）は、シークしても位置を動かさない（再生ボタンで頭か、覚えた位置から再生するため）
+- 長い曲の続きからの再生は`#lib/stores/resumePositions`が決める（ADR-188）。再生コントローラーが、曲の再生の始まり（`begin`）・再生位置の通知（`progress`）・曲の終わり（`finish`）・停止（`end`）などを伝え、`resumePoint(track)`の位置から再生する
+  - 覚える曲は`remembersPosition`（20分以上か`.m4b`）、続ける範囲は`isResumable`（頭の近く・終わりの近くを除く）で決める。保存は、再生中は10秒ごと（通知の時に確かめる。タイマーは使わない）、一時停止中は、エンジンが止めた時・シークした時に送る位置の通知で行う
+  - `begin`は、`playTracker`の`begin`より先に呼ぶ（前の曲の位置と一緒に、前の曲を聴いた時間を保存するため）
+  - 続きから再生する曲は、`syncNext`でエンジンへ先に伝えない（`startsFromHead`）。再生中の曲と同じ曲（1曲リピート）は、頭から繰り返すため伝える
+  - 再生を始めずに置いてある曲（起動して復元した曲など）には、`$effect`で覚えた位置を出しておく
 - 再生回数・スキップ回数に数えるかどうかは`#lib/stores/playTracker`が決める（ADR-030）。再生コントローラーが、曲の再生の始まり（`begin`）・再生位置の通知（`progress`）・曲の終わり（`finish`）・停止や失敗（`reset`）を伝え、数える時に`#lib/queries/tracks`の`recordPlay`・`recordSkip`が呼ばれる
   - `recordPlay`は、キャッシュにあるその曲の再生回数を書き換え、再生履歴と「よく再生する曲」を取り直す（開いている画面に、そのまま反映される）
   - 再生回数のリセット（`resetPlayCounts`）と再生履歴の削除（`deletePlayHistory`）も`#lib/queries/tracks`に置く（ADR-183）。曲ごとに違う値になるため、`trackCache`の`patchEachTrackInCache`で書き換え、結果の通知に「元に戻す」を付ける

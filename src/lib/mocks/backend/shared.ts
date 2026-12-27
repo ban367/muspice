@@ -16,6 +16,14 @@ export function validateTrackId(id: string): void {
   if (!UUID_PATTERN.test(id)) fail('VALIDATION', '不正なトラックID形式です');
 }
 
+/** 0以上の秒数か確かめて返す（Rustの`commands/playback.rs`の`validate_position`と同じ） */
+export function validateSeconds(seconds: number | null): number {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) {
+    fail('VALIDATION', '再生位置が正しくありません');
+  }
+  return seconds;
+}
+
 export type SortKey = string | number | null;
 
 /** SQLiteの`ORDER BY ... ASC`と同様に、NULLを先頭にして昇順比較する */

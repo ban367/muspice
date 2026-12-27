@@ -9,9 +9,12 @@
  *   - 曲の長さが分からない場合は、4分か、曲の終わりまで再生した時
  *   - 同じ曲を頭から再生し直した場合（1曲リピートの繰り返し・「前へ」での頭出し）は、
  *     聴いた時間を数え直す（届くたびに1回）
+ *   - 長い曲を続きから再生した場合は、前に聴いた時間の続きから数える（何日かに分けて聴いても、
+ *     頭から終わりまでで1回。ADR-188）
  * - スキップ回数: 再生回数に数える前に、別の曲を再生し始めた時に1回
  *   - 鳴らした時間が2秒に満たない曲は数えない（続けて次へ送っている途中の曲）
  *   - 停止・キューの終わり・再生の失敗・アプリの終了では数えない
+ *   - 位置を覚える長い曲は数えない（途中でやめて、後で続きを聴くため）
  */
 
 /** 再生回数に数えるまでに聴く時間の上限（秒）。曲の半分がこれより長ければ、この時間で数える */
@@ -32,14 +35,26 @@ export interface PlayTrackerCallbacks {
   onSkipped: (trackId: string) => void;
 }
 
+/** 曲を途中から再生し始めた時の状態（省略した項目は、頭から再生し始めた時の値） */
+export interface PlayStart {
+  /** 再生を始めた位置（秒） */
+  position?: number;
+  /** その位置までに、前に聴いた時間（秒） */
+  listened?: number;
+  /** 別の曲へ移った時に、スキップに数えるか */
+  countsSkip?: boolean;
+}
+
 export interface PlayTracker {
+  /** 再生中の曲を聴いた時間の合計（秒。再生中の曲がなければ0） */
+  readonly listened: number;
   /**
-   * 曲を頭から再生し始めた
+   * 曲を再生し始めた
    *
    * 前の曲を再生回数に数える前に別の曲へ移った場合は、前の曲をスキップに数える。
    * @param duration 曲の長さ（秒。分からなければ0）
    */
-  begin(trackId: string, duration: number): void;
+  begin(trackId: string, duration: number, start?: PlayStart): void;
   /** 再生中の曲の長さ（秒）が分かった（再生エンジンがファイルから読んだ値） */
   setDuration(duration: number): void;
   /** 再生位置（秒）が届いた */
@@ -59,6 +74,8 @@ interface Session {
   position: number;
   /** 再生回数に数えたか */
   counted: boolean;
+  /** 別の曲へ移った時に、スキップに数えるか */
+  countsSkip: boolean;
 }
 
 /** 再生回数に数えるのに必要な、聴いた時間（秒） */
@@ -67,7 +84,7 @@ function playedThreshold(duration: number): number {
 }
 
 export function createPlayTracker(callbacks: PlayTrackerCallbacks): PlayTracker {
-  /** 再生中の曲（頭から再生し始めてから、終わるか別の曲へ移るまで） */
+  /** 再生中の曲（再生し始めてから、終わるか別の曲へ移るまで） */
   let session: Session | null = null;
 
   function countIfPlayed(current: Session): void {
@@ -77,17 +94,24 @@ export function createPlayTracker(callbacks: PlayTrackerCallbacks): PlayTracker 
   }
 
   return {
-    begin(trackId, duration) {
+    get listened() {
+      return session?.listened ?? 0;
+    },
+
+    begin(trackId, duration, { position = 0, listened = 0, countsSkip = true } = {}) {
       const previous = session;
       if (
         previous &&
         previous.trackId !== trackId &&
         !previous.counted &&
+        previous.countsSkip &&
         previous.listened >= SKIP_MIN_SECONDS
       ) {
         callbacks.onSkipped(previous.trackId);
       }
-      session = { trackId, duration, listened: 0, position: 0, counted: false };
+      // 前に再生回数に数えた後の続きなら、もう一度は数えない
+      const counted = listened >= playedThreshold(duration);
+      session = { trackId, duration, listened, position, counted, countsSkip };
     },
 
     setDuration(duration) {

@@ -1319,6 +1319,58 @@ pub(super) fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
     file
 }
 
+/// オーディオブック（`.m4b`）は、`.m4a`と同じくタグを読み書きでき、章・種類の印・音声はそのまま残る
+/// （ADR-188）
+#[test]
+fn test_m4b_keeps_chapters_and_audio_after_writing_tags() {
+    let dir = crate::test_support::TempDir::new();
+    let file = copy_fixture(dir.path(), "chapters.m4b");
+    let decode = || {
+        let mut decoder = crate::playback::TrackDecoder::open(&file).unwrap();
+        let mut samples = Vec::new();
+        while let Some(chunk) = decoder.next_chunk().unwrap() {
+            samples.extend_from_slice(chunk);
+        }
+        samples
+    };
+    let contains = |name: &[u8]| {
+        let bytes = std::fs::read(&file).unwrap();
+        bytes.windows(name.len()).any(|window| window == name)
+    };
+
+    let info = extract_all_file_info(&file).unwrap();
+    assert_eq!(info.metadata.title.as_deref(), Some("Chapter Test"));
+    assert_eq!(info.duration, Some(3));
+    let samples = decode();
+    // 章の文字のトラックではなく、音声のトラックを再生する（3秒・22050Hz）
+    assert_eq!(samples.len(), 66_150);
+
+    let metadata = full_metadata();
+    update_file_metadata(&file, &metadata, true).unwrap();
+    update_file_rating(&file, 7).unwrap();
+
+    assert_eq!(read_file_tags(&file).unwrap(), metadata);
+    assert_eq!(extract_all_file_info(&file).unwrap().rating, 7);
+    // Neroの章（`chpl`）と、種類の印（`stik`。オーディオブック）
+    assert!(contains(b"chpl") && contains(b"stik"));
+    assert_eq!(decode(), samples);
+}
+
+/// DRMで保護されたファイルは、再生できないため、理由を付けて取り込まない
+#[test]
+fn test_drm_protected_files_are_rejected_with_a_reason() {
+    let dir = crate::test_support::TempDir::new();
+    let file = copy_fixture(dir.path(), "chapters.m4b");
+    // 音声の形式の名前を、保護されたものの名前に書き換える
+    let mut bytes = std::fs::read(&file).unwrap();
+    let at = bytes.windows(4).position(|name| name == b"mp4a").unwrap();
+    bytes[at..at + 4].copy_from_slice(b"drms");
+    std::fs::write(&file, bytes).unwrap();
+
+    let error = extract_all_file_info(&file).err().unwrap();
+    assert!(error.to_string().contains("DRM"), "{error}");
+}
+
 pub(super) fn read_mpeg(file: &Path) -> MpegFile {
     let mut reader = BufReader::new(File::open(file).unwrap());
     MpegFile::read_from(&mut reader, ParseOptions::new().read_properties(false)).unwrap()

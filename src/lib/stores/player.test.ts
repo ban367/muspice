@@ -839,6 +839,20 @@ describe('clearQueue', () => {
 });
 
 describe('派生ストア', () => {
+  it('canGoPrevious は、先頭の曲でも、頭へ戻れる位置（3秒を超えた所）ならtrueになる', () => {
+    expect(player.canGoPrevious).toBe(false);
+    replaceQueueAndPlay(tracks, 0);
+    expect(player.canGoPrevious).toBe(false);
+    player.currentTime = 3.5;
+    expect(player.canGoPrevious).toBe(true);
+    playPreviousTrack();
+    expect(player.currentTime).toBe(0);
+    expect(player.canGoPrevious).toBe(false);
+
+    playNextTrack();
+    expect(player.canGoPrevious).toBe(true);
+  });
+
   it('hasNextTrack / hasPreviousTrack はリピートなしでは両端でfalseになる', () => {
     replaceQueueAndPlay(tracks, 0);
     expect(player.hasPreviousTrack).toBe(false);

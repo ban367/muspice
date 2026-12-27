@@ -20,6 +20,7 @@ import type {
   Playlist,
   PlaylistFolder,
   RemovedTrack,
+  ResumePosition,
   Settings,
   SmartPlaylist,
   StartupNotice,
@@ -41,7 +42,7 @@ import { createMockPlaybackEngine, type MockPlaybackEngine } from '../playbackEn
 import { devicePathOf, GIB } from './devices.js';
 import { IMPORT_FILE_COUNT } from './import.js';
 import { SYSTEM_MUSIC_FOLDER } from './musicFolder.js';
-import { PLAYBACK_STATE_KEY } from './player.js';
+import { PLAYBACK_STATE_KEY, RESUME_POSITIONS_KEY } from './player.js';
 import { fail, validateTrackId } from './shared.js';
 import { findTrack } from './tracks.js';
 import type {
@@ -162,6 +163,8 @@ export interface MockState {
   editorSequence: string[];
   /** 前回の再生状態（保存先に壊れた内容があれば使わない） */
   playbackState: StoredPlaybackState;
+  /** 長い曲の、続きから再生する位置（保存した順。保存先に壊れた内容があれば使わない） */
+  resumePositions: ResumePosition[];
   settings: Settings;
   /**
    * ライブラリフォルダ（existsは「フォルダが見つかるか」。外付けドライブが外れた状態を再現する）
@@ -287,6 +290,11 @@ export function createMockState(options: MockBackendOptions): MockState {
   } catch {
     s.playbackState = EMPTY_PLAYBACK_STATE;
   }
+  try {
+    s.resumePositions = JSON.parse(options.storage?.getItem(RESUME_POSITIONS_KEY) ?? '[]');
+  } catch {
+    s.resumePositions = [];
+  }
   s.settings = {
     language: 'ja',
     startupPage: 'lastOpened',
@@ -298,6 +306,7 @@ export function createMockState(options: MockBackendOptions): MockState {
     normalizationUntaggedPreampDb: 0,
     normalizationPreventClipping: true,
     gaplessPlayback: true,
+    resumeLongTracks: true,
     crossfadeEnabled: false,
     crossfadeSeconds: DEFAULT_CROSSFADE_SECONDS,
     crossfadeSkipAlbumTracks: true,

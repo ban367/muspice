@@ -126,6 +126,8 @@ pub struct PlayRequest {
     pub path: PathBuf,
     /// 曲の範囲（CUEシートの曲。ファイルの一部だけを鳴らす。ふつうの曲はNone。ADR-123）
     pub region: Option<TrackRegion>,
+    /// 再生を始める位置（秒。曲の中の位置で、0は頭から。続けて再生する曲は、いつも頭から）
+    pub start_seconds: f64,
     /// 音量の正規化に使うゲインとピーク（タグから読んだもの）
     pub replay_gain: ReplayGain,
     /// アルバムの中の位置（アルバム名のない曲はNone。同じアルバムの続きの曲を見分ける）
@@ -165,6 +167,8 @@ impl AlbumPosition {
 pub struct PlaybackTrackInfo {
     /// 曲の長さ（秒。ファイルから分からない場合はnull）
     pub duration: Option<f64>,
+    /// 再生を始めた位置（秒。頭からなら0）
+    pub position: f64,
 }
 
 /// エンジンのスレッドへ送るコマンド
@@ -354,6 +358,23 @@ fn open_track(
         Some(region) => decoder.with_region(region),
         None => Ok(decoder),
     }
+}
+
+/// 開いたばかりのデコーダーを、再生を始める位置（秒）へ移し、移した位置を返す
+///
+/// 覚えていた位置が、今のファイルの長さを超えている（短いファイルに差し替えた）・そこへ移動できない場合は、
+/// 頭から再生する（再生できない曲にしない）。
+fn seek_to_start(decoder: &mut TrackDecoder, seconds: f64) -> AppResult<f64> {
+    let is_inside = decoder
+        .duration_seconds()
+        .is_none_or(|duration| seconds < duration);
+    if seconds <= 0.0 || !is_inside {
+        return Ok(0.0);
+    }
+    decoder.seek(seconds).or_else(|e| {
+        log::warn!("Cannot start playback from the saved position: {}", e);
+        decoder.seek(0.0)
+    })
 }
 
 /// `set_next`の結果を返す先
@@ -830,10 +851,11 @@ impl Engine {
             .filter(|next| next.path == request.path && next.region == request.region);
         self.stop_playback();
 
-        let decoder = match prepared {
+        let mut decoder = match prepared {
             Some(deck) => deck.decoder,
             None => open_track(&self.open_decoder, &request.path, request.region)?,
         };
+        let position = seek_to_start(&mut decoder, request.start_seconds)?;
         let gain = self.gain_of(&request.replay_gain);
         let deck = Deck::new(request, decoder, gain);
         if self.output.is_none() {
@@ -847,10 +869,11 @@ impl Engine {
         )?;
         let info = PlaybackTrackInfo {
             duration: deck.decoder.duration_seconds(),
+            position,
         };
 
         self.segments
-            .push_back(deck.segment(output.pushed_frames, 0.0));
+            .push_back(deck.segment(output.pushed_frames, position));
         self.current = Some(deck);
         self.converter = Some(converter);
         self.set_paused(false);
@@ -1461,6 +1484,7 @@ impl Engine {
                     token: front.token,
                     path: front.path.clone(),
                     region: front.region,
+                    start_seconds: 0.0,
                     replay_gain: front.replay_gain.clone(),
                     album: front.album.clone(),
                 };

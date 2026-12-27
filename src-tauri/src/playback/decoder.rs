@@ -1039,6 +1039,13 @@ pub(crate) mod tests {
     //   ffmpeg -f lavfi -i "anullsrc=r=44100:cl=stereo" -t 6 -c:a flac
     //     -metadata title="Ogg FLAC Title" -metadata artist="Ogg FLAC Artist"
     //     -fflags +bitexact -flags:a +bitexact ogg_flac.ogg
+    //
+    // `.m4b`のファイルは、章・表紙のあるオーディオブックのタグと音声のテスト（`metadata`）で使う。
+    // `chapters.txt`は、`title`・`artist`・`album`・`media_type=2`と、章を2つ書いたFFMETADATA。
+    //
+    //   ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=22050:duration=3" -i chapters.txt
+    //     -i cover.jpg -map 0:a -map 2:v -map_metadata 1 -map_chapters 1 -c:a aac -b:a 32k
+    //     -c:v copy -disposition:v attached_pic -movflags +faststart -f ipod chapters.m4b
 
     /// フィクスチャの元の音源: 200Hzから4kHzへ上がる音にノイズを足したもの（頭から終わりまで音がある）
     fn fixture_signal(rate: u32) -> Vec<i16> {

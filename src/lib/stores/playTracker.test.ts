@@ -179,3 +179,32 @@ describe('スキップ回数', () => {
     expect(skipped).toEqual([]);
   });
 });
+
+describe('途中からの再生（長い曲）', () => {
+  it('前に聴いた時間の続きから数える', () => {
+    tracker.begin('long', 3600, { position: 1000, listened: 200 });
+    expect(tracker.listened).toBe(200);
+    play(1000, 1039.5);
+    expect(played).toEqual([]);
+
+    play(1039.75, 1040);
+    expect(played).toEqual(['long']);
+    expect(tracker.listened).toBe(240);
+  });
+
+  it('前に数えた後の続きは、もう1回は数えない', () => {
+    tracker.begin('long', 3600, { position: 1000, listened: 240 });
+    play(1000, 1500);
+    tracker.finish();
+    expect(played).toEqual([]);
+  });
+
+  it('スキップに数えない曲は、数える前に別の曲へ移っても数えない', () => {
+    tracker.begin('long', 3600, { countsSkip: false });
+    play(0, 60);
+    tracker.begin('t1', 200);
+    play(0, 10);
+    tracker.begin('t2', 200);
+    expect(skipped).toEqual(['t1']);
+  });
+});

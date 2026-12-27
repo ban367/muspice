@@ -66,7 +66,7 @@ interface TrackSeed {
   trackNumber: number | null;
   /** 秒 */
   duration: number;
-  format?: 'mp3' | 'flac' | 'm4a';
+  format?: 'mp3' | 'flac' | 'm4a' | 'm4b';
   isFavorite?: boolean;
   /** 評価（半分の星の単位。7は星3.5） */
   rating?: number;
@@ -114,10 +114,12 @@ const TRACK_SEEDS: TrackSeed[] = [
   // 別のアーティストの、同じ名前のアルバム
   { title: 'Rough Draft', artist: 'The Voltage', album: 'Sketches', genre: 'Electronic', year: 2022, trackNumber: 1, duration: 174 },
   // ファイルが見つからない曲（再スキャンで見つからなくなり、ライブラリに残している）
-  { title: 'Lost Tape', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 3, duration: 201, isMissing: true }
+  { title: 'Lost Tape', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 3, duration: 201, isMissing: true },
+  // オーディオブック（続きから再生する長い曲）
+  { title: '流星の駅 第1章', titleSort: 'りゅうせいのえき だいいっしょう', artist: 'Mika Hayashi', album: '流星の駅', albumSort: 'りゅうせいのえき', genre: 'Audiobook', year: 2020, trackNumber: 1, duration: 1980, format: 'm4b' }
 ];
 
-const BITRATE_BY_FORMAT = { mp3: 320, flac: 1411, m4a: 256 } as const;
+const BITRATE_BY_FORMAT = { mp3: 320, flac: 1411, m4a: 256, m4b: 64 } as const;
 
 /**
  * 拡張子から、記録する形式の名前を決める（Rustの`library::get_file_format`と同じ。大文字にし、
