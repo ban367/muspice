@@ -93,6 +93,9 @@ pub fn write_to_clipboard(_app: &AppHandle, _content: CopyContent) -> AppResult<
 }
 
 #[cfg(target_os = "macos")]
+pub use macos::write as write_to_pasteboard;
+
+#[cfg(target_os = "macos")]
 mod macos {
     use super::CopyContent;
     use objc2::rc::Retained;

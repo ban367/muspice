@@ -64,6 +64,7 @@ mod tag_history;
 #[cfg(test)]
 mod test_support;
 mod track_copy;
+mod track_drag;
 mod track_notification;
 mod track_relink;
 mod transcode;
@@ -74,21 +75,21 @@ mod vorbis_tag;
 
 use commands::{
     add_library_folder_exclusion, add_tracks_to_playlist, apply_metadata_changes,
-    can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize, cancel_import,
-    cancel_library_folder_relocation, cancel_library_rescan, cancel_library_restore,
-    cancel_loudness_scan, cancel_music_folder_change, cancel_pending_import, clear_resume_position,
-    confirm_music_folder_change, convert_tracks, copy_tracks, count_smart_playlist_tracks,
-    create_playlist, create_playlist_folder, create_playlist_with_tracks, create_smart_playlist,
-    delete_playlist, delete_playlist_folder, delete_tracks_command,
-    delete_tracks_with_files_command, eject_sync_device, export_all_playlists_m3u, export_library,
-    export_library_backup, export_playlist_m3u, find_missing_tracks_in_folder, get_album_art_info,
-    get_album_artist_albums, get_album_tracks, get_albums, get_all_tracks, get_artist_albums,
-    get_artists, get_composer_tracks, get_composers, get_convert_formats, get_favorite_tracks,
-    get_genre_tracks, get_genres, get_global_shortcuts, get_library_folders,
-    get_loudness_scan_status, get_most_played_tracks, get_music_folder, get_output_devices,
-    get_play_history, get_playback_state, get_playlist_folders, get_playlist_tracks, get_playlists,
-    get_removed_tracks, get_resume_positions, get_settings, get_sync_devices,
-    get_sync_selection_summary, get_tag_write_history, get_track_editor_position,
+    attach_files_to_drag, can_move_to_trash, cancel_conversion, cancel_device_sync,
+    cancel_file_organize, cancel_import, cancel_library_folder_relocation, cancel_library_rescan,
+    cancel_library_restore, cancel_loudness_scan, cancel_music_folder_change,
+    cancel_pending_import, clear_resume_position, confirm_music_folder_change, convert_tracks,
+    copy_tracks, count_smart_playlist_tracks, create_playlist, create_playlist_folder,
+    create_playlist_with_tracks, create_smart_playlist, delete_playlist, delete_playlist_folder,
+    delete_tracks_command, delete_tracks_with_files_command, eject_sync_device,
+    export_all_playlists_m3u, export_library, export_library_backup, export_playlist_m3u,
+    find_missing_tracks_in_folder, get_album_art_info, get_album_artist_albums, get_album_tracks,
+    get_albums, get_all_tracks, get_artist_albums, get_artists, get_composer_tracks, get_composers,
+    get_convert_formats, get_favorite_tracks, get_genre_tracks, get_genres, get_global_shortcuts,
+    get_library_folders, get_loudness_scan_status, get_most_played_tracks, get_music_folder,
+    get_output_devices, get_play_history, get_playback_state, get_playlist_folders,
+    get_playlist_tracks, get_playlists, get_removed_tracks, get_resume_positions, get_settings,
+    get_sync_devices, get_sync_selection_summary, get_tag_write_history, get_track_editor_position,
     get_track_editor_tracks, get_track_lyrics, get_track_tags, get_unique_albums,
     get_unique_artists, get_unique_genres, import_dropped_files, import_files, import_folder,
     import_library_xml, import_m3u_playlists, import_pending_folders, increment_play_count,
@@ -288,6 +289,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_now_playing,
             show_in_folder,
             copy_tracks,
+            attach_files_to_drag,
             open_project_page,
             set_favorite,
             set_rating,
@@ -628,6 +630,11 @@ pub fn run() {
             // Dockのアイコンのメニュー（再生中の曲と再生の操作。常駐の設定によらず出す）
             #[cfg(target_os = "macos")]
             dock_menu::install(app.handle());
+            // 曲のファイルを、ウィンドウの外（Finderなど）へドラッグできるようにする
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
+                track_drag::install(app.handle(), &window);
+            }
             global_shortcuts::apply(
                 app.handle(),
                 initial_settings.global_shortcuts,

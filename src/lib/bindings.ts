@@ -838,6 +838,13 @@ export const commands = {
 	 */
 	copyTracks: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<CopiedTracks>("copy_tracks", { trackIds }, options),
 	/**
+	 * 始めたばかりの曲のドラッグに、曲のファイルと曲名を入れる（macOS。ADR-191）
+	 * 
+	 * 入れたものは、ウィンドウの外（Finderなど）へ落とした時に使われる。ドラッグがもう終わっていれば、
+	 * 何もしない。
+	 */
+	attachFilesToDrag: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("attach_files_to_drag", { trackIds }, options),
+	/**
 	 * プロジェクトのページを既定のブラウザで開く
 	 * 
 	 * WebViewから任意のURLを開けないよう、開く先は固定のURLに限る。
