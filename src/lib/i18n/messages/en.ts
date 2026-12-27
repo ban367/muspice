@@ -233,6 +233,7 @@ export const en: Messages = {
     musicAnalysis: 'Analyzing tracks',
     convert: 'Converting',
     showInFolder: 'Showing the file',
+    copyTracks: 'Copying the tracks',
     fetchPlaylists: 'Loading playlists',
     fetchSmartPlaylists: 'Loading auto playlists',
     createSmartPlaylist: 'Creating auto playlist',
@@ -349,7 +350,11 @@ export const en: Messages = {
     tracksRated: (count) => `Changed the rating of ${plural(count, 'track', 'tracks')}`,
     tracksPartiallyRated: (rated, failed) =>
       `Changed the rating of ${plural(rated, 'track', 'tracks')} (${failed} could not be changed)`,
-    allTracksRatingFailed: 'Failed to change the rating'
+    allTracksRatingFailed: 'Failed to change the rating',
+    tracksCopied: (count) => `Copied ${plural(count, 'track', 'tracks')}`,
+    tracksPartiallyCopied: (copied, missing) =>
+      `Copied ${plural(copied, 'track', 'tracks')} (only the names of ${missing} missing)`,
+    onlyTrackNamesCopied: 'Copied only the names because the files are missing'
   },
 
   validation: {
@@ -1023,6 +1028,7 @@ export const en: Messages = {
     fileOrganize: 'Organize Files...',
     loudnessScan: 'Analyze Loudness...',
     convert: 'Convert Format...',
+    copy: 'Copy',
     showInFolder: 'Show in Folder',
     locateFile: 'Locate File...',
     locateUnavailableForCue:
@@ -1193,6 +1199,7 @@ export const en: Messages = {
       moveToEnds: 'Go to the first / last song',
       extendSelection: 'Extend the selection',
       selectAll: 'Select all',
+      copyTracks: 'Copy the selected songs (files and names)',
       activate: 'Play the selected song / open the item',
       removeFromList: 'Remove from the playlist, the queue or the play history',
       showInFinder: 'Show in Finder',

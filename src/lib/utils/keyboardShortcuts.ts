@@ -136,6 +136,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         ]
       },
       { id: 'selectAll', combos: [['⌘', 'A']] },
+      { id: 'copyTracks', combos: [['⌘', 'C']] },
       { id: 'activate', combos: [['Enter']] },
       { id: 'removeFromList', combos: [['Delete']] },
       { id: 'showInFinder', combos: [menu('show_in_finder')] },

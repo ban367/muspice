@@ -7,6 +7,7 @@ vi.mock('#lib/bindings.js', () => ({
   commands: {
     showInFolder: vi.fn(async () => null),
     locateTrackFile: vi.fn(async () => null),
+    copyTracks: vi.fn(async () => ({ copiedCount: 0, missingCount: 0 })),
     setRating: vi.fn(async (trackIds: string[]) => ({
       updatedTrackIds: trackIds,
       failedTracks: []
@@ -37,6 +38,7 @@ import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import {
   canResetPlayCounts,
   canRewrite,
+  copyTracks,
   editTracks,
   fileLocationAction,
   fileLocationLabel,
@@ -62,6 +64,35 @@ beforeEach(() => {
     dialog.close();
   }
   while (ratingFailuresDialog.current) ratingFailuresDialog.close();
+});
+
+describe('曲のコピー', () => {
+  it.each([
+    [2, 0, 'info', '2曲をコピーしました'],
+    [1, 1, 'warning', '1曲をコピーしました（見つからない1曲は、曲名だけ）'],
+    [0, 2, 'warning', 'ファイルが見つからないため、曲名だけをコピーしました']
+  ])(
+    '%i曲のファイルをコピーし、%i曲が見つからない時',
+    async (copiedCount, missingCount, type, message) => {
+      vi.mocked(commands.copyTracks).mockResolvedValueOnce({ copiedCount, missingCount });
+      await copyTracks([plain('p1'), plain('p2')]);
+      expect(commands.copyTracks).toHaveBeenCalledExactlyOnceWith(['p1', 'p2']);
+      expect(notifications.items.map((item) => [item.type, item.message])).toEqual([
+        [type, message]
+      ]);
+    }
+  );
+
+  it('失敗は、投げずにトーストで知らせる', async () => {
+    vi.mocked(commands.copyTracks).mockRejectedValueOnce({ code: 'IO', message: 'x' });
+    await copyTracks([plain()]);
+    expect(notifications.items.map((item) => item.type)).toEqual(['error']);
+  });
+
+  it('曲を選んでいなければ、何もしない', async () => {
+    await copyTracks([]);
+    expect(commands.copyTracks).not.toHaveBeenCalled();
+  });
 });
 
 describe('ファイルの場所への操作', () => {

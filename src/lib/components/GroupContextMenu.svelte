@@ -2,7 +2,7 @@
   @component GroupContextMenu
   アルバム/アーティスト/ジャンル/作曲者グループ用コンテキストメニュー。
   再生キューへの追加（次のキューに追加して再生・次のキューに追加・キューの末尾に追加・キューを置き換えて
-  再生）、プレイリスト追加のアクションを提供する
+  再生）、プレイリスト追加、コピーのアクションを提供する
   （アルバムでは、アルバムの曲の情報の編集（別のウィンドウ。アルバムアートの変更もそこで行う）も）。
   一覧の項目は曲を持たないため、メニューを開いた時にそのグループの曲を取得する。
 -->
@@ -19,6 +19,7 @@
   import { useGroupTracksQuery, type GroupType } from '#lib/queries/tracks.js';
   import { useOpenTrackEditorMutation } from '#lib/queries/trackEditor.js';
   import { notifyCueTracksSkipped, rewritableTracks } from '#lib/utils/cueTracks.js';
+  import { copyTracks } from '#lib/utils/trackActions.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   type Group = AlbumSummary | ArtistSummary | TagValueSummary;
@@ -56,6 +57,12 @@
     notifyCueTracksSkipped(allTracks.length, editable.length);
     onClose();
   }
+
+  /** グループの全曲のファイルと曲名をコピーする（結果はトーストで知らせる） */
+  function handleCopy() {
+    void copyTracks(allTracks);
+    onClose();
+  }
 </script>
 
 <BaseContextMenu {x} {y} {onClose}>
@@ -69,9 +76,9 @@
 
   <PlaylistSubmenu tracks={allTracks} {onClose} />
 
-  {#if type === 'album'}
-    <MenuSeparator />
+  <MenuSeparator />
 
+  {#if type === 'album'}
     {#if noEditable}
       <div class="menu-note">{m.contextMenu.cueTracksUnsupported}</div>
     {/if}
@@ -82,4 +89,11 @@
       {m.contextMenu.editMetadata}
     </MenuItem>
   {/if}
+
+  <MenuItem onSelect={handleCopy} disabled={isEmpty}>
+    {#snippet icon()}
+      <Icon name="copy" class="menu-icon" />
+    {/snippet}
+    {m.contextMenu.copy}
+  </MenuItem>
 </BaseContextMenu>

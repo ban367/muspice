@@ -785,6 +785,22 @@ describe('エラー', () => {
   });
 });
 
+describe('曲のコピー', () => {
+  it('見つからない曲を数え、ライブラリにない曲は飛ばす', async () => {
+    const tracks = await commands.getAllTracks();
+    const missing = tracks.find((track) => track.isMissing)!;
+    const found = tracks.filter((track) => !track.isMissing).slice(0, 2);
+    const ids = [...found, missing].map((track) => track.id);
+    await expect(commands.copyTracks([...ids, mockTrackId(999)])).resolves.toEqual({
+      copiedCount: 2,
+      missingCount: 1
+    });
+    await expect(commands.copyTracks([mockTrackId(999)])).rejects.toMatchObject({
+      code: 'NOT_FOUND'
+    });
+  });
+});
+
 describe('トラック', () => {
   it('一覧は追加日時の新しい順に返す', async () => {
     const tracks = await commands.getAllTracks();

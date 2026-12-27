@@ -14,6 +14,7 @@
   import type { Track } from '#lib/types/models.js';
   import { useAlbumTracksQuery, useSetRatingMutation } from '#lib/queries/tracks.js';
   import { player, playNow } from '#lib/stores/player.svelte.js';
+  import { copySource } from '#lib/stores/trackCopy.js';
   import { groupArtist } from '#lib/utils/albumKey.js';
   import { artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
   import { groupByDisc } from '#lib/utils/albumDiscs.js';
@@ -254,6 +255,7 @@
         aria-label={albumName}
         tabindex="0"
         onkeydown={handleListKeydown}
+        {@attach copySource(() => tracks.filter((track) => selection.has(track.id)))}
       >
         {#each sections as section (section.key)}
           {#if section.heading !== null}

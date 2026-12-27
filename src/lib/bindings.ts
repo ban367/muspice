@@ -831,6 +831,13 @@ export const commands = {
 	 */
 	showInFolder: (trackId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("show_in_folder", { trackId }, options),
 	/**
+	 * 曲のファイルと曲名を、OSのペーストボードへコピーする（macOS。ADR-190）
+	 * 
+	 * `track_ids`は、コピーする順。見つからない曲は曲名だけをコピーし、その数を結果で返す。
+	 * ライブラリにない曲は飛ばす（1曲もなければ、ペーストボードを変えずに`NOT_FOUND`）。
+	 */
+	copyTracks: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<CopiedTracks>("copy_tracks", { trackIds }, options),
+	/**
 	 * プロジェクトのページを既定のブラウザで開く
 	 * 
 	 * WebViewから任意のURLを開けないよう、開く先は固定のURLに限る。
@@ -1426,6 +1433,14 @@ export type ConvertStatus =
 "targetExists" | 
 /**  選んだ曲の中に、同じ出力先になる曲がある */
 "sameTarget";
+
+/**  コピーした曲の数 */
+export type CopiedTracks = {
+	/**  ファイルと曲名をコピーした曲の数 */
+	copiedCount: number,
+	/**  ファイルが見つからず、曲名だけをコピーした曲の数 */
+	missingCount: number,
+};
 
 /**  クロスフィードの強さ（左右の音を混ぜる量。強いほど多く混ぜる） */
 export type CrossfeedLevel = "weak" | "medium" | "strong";

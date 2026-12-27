@@ -15,6 +15,7 @@
     moveQueueEntry,
     playQueueIndex
   } from '#lib/stores/player.svelte.js';
+  import { copySource } from '#lib/stores/trackCopy.js';
   import { useCreatePlaylistWithTracksMutation } from '#lib/queries/playlists.js';
   import { confirmDestructive, promptText } from '#lib/utils/dialog.svelte.js';
   import { validatePlaylistName, toSafeString } from '#lib/utils/validation.js';
@@ -242,6 +243,9 @@
         aria-label={m.rightSidebar.queueTracks(player.playQueue.length)}
         tabindex={0}
         onkeydown={handleQueueKeydown}
+        {@attach copySource(() =>
+          activeIndex === -1 ? [] : [player.playQueue[activeIndex].track]
+        )}
       >
         {#snippet row({ entryId, track, autoAddedAfter }, index)}
           {const isPlaying = $derived(entryId === playingEntryId)}

@@ -3,7 +3,8 @@
   トラック用コンテキストメニュー。
   再生キューへの追加（次のキューに追加して再生・次のキューに追加・キューの末尾に追加・キューを置き換えて
   再生）、プレイリスト追加、お気に入りの切り替え、評価、再生回数のリセット、曲の情報の編集（別のウィンドウ。
-  アルバムアートの変更もそこで行う）、タグの一括ツール、ファイルの整理、形式の変換、音量の解析、削除などのアクションを提供する。
+  アルバムアートの変更もそこで行う）、タグの一括ツール、ファイルの整理、形式の変換、音量の解析、コピー、削除などの
+  アクションを提供する。
 -->
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -35,6 +36,7 @@
   import {
     canResetPlayCounts,
     canRewrite,
+    copyTracks,
     editTracks,
     fileLocationAction,
     fileLocationLabel,
@@ -194,6 +196,12 @@
   /** その作曲者の曲の画面を開く */
   function handleGoToComposer(composer: string) {
     void goToComposer(composer);
+    onClose();
+  }
+
+  /** 選択した曲（一覧の順）のファイルと曲名をコピーする（結果はトーストで知らせる） */
+  function handleCopy() {
+    void copyTracks(selectedTracks);
     onClose();
   }
 
@@ -423,6 +431,13 @@
       </svg>
     {/snippet}
     {m.contextMenu.loudnessScan}
+  </MenuItem>
+
+  <MenuItem onSelect={handleCopy}>
+    {#snippet icon()}
+      <Icon name="copy" class="menu-icon" />
+    {/snippet}
+    {m.contextMenu.copy}
   </MenuItem>
 
   <!-- 見つからない曲は、ファイルの場所を開く代わりに、場所を指定する（ADR-117） -->

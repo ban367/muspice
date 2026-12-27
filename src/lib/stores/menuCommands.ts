@@ -116,7 +116,7 @@ async function showNormalView(): Promise<void> {
  *
  * ミニプレーヤーの間は、選んでいる曲が見えないため、空にする。
  */
-function selectedTracks(): readonly Track[] {
+export function selectedTracks(): readonly Track[] {
   const selected = ui.selectedTrack;
   if (miniPlayer.isActive || selected === null || selected.count === 0) return [];
   return selected.tracks ?? [selected.track];
@@ -171,7 +171,7 @@ async function rateSelectedTracks(rating: number): Promise<void> {
 }
 
 /** 入力の部品にフォーカスがあるか（プレーヤーのCmd付きのキーと、同じ決まりで見分ける） */
-function isEditingField(): boolean {
+export function isEditingField(): boolean {
   return isGlobalShortcutBlocked(
     { defaultPrevented: false, ctrlKey: false, metaKey: true },
     document.activeElement as HTMLElement | null

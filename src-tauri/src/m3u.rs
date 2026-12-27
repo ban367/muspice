@@ -368,8 +368,8 @@ pub fn unique_playlist_name(name: &str, existing: &[String]) -> String {
         .expect("incrementing the number always yields a unique name")
 }
 
-/// プレイリストでの曲の表示名（`アーティスト - タイトル`。改行などの制御文字は空白にする）
-fn track_label(track: &Track) -> String {
+/// プレイリスト・コピーした文字での曲の表示名（`アーティスト - タイトル`。改行などの制御文字は空白にする）
+pub fn track_label(track: &Track) -> String {
     let non_empty = |value: &Option<String>| {
         value
             .as_deref()
