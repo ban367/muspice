@@ -77,7 +77,7 @@ function defaultColumnWidth(column: WidthColumn): number {
 export type DisplayMode = 'grid' | 'list';
 
 /** グリッド表示とリスト表示を切り替えられる画面 */
-export type DisplayModePage = 'songs' | 'albums' | 'artists' | 'genres';
+export type DisplayModePage = 'songs' | 'albums' | 'artists' | 'genres' | 'composers';
 
 /** 画面ごとの表示モード */
 export type DisplayModes = Record<DisplayModePage, DisplayMode>;
@@ -87,7 +87,9 @@ const DEFAULT_DISPLAY_MODES: DisplayModes = {
   songs: 'list',
   albums: 'list',
   artists: 'list',
-  genres: 'grid'
+  genres: 'grid',
+  // 作曲者は数が多く、名前で探すため、リストで始める
+  composers: 'list'
 };
 
 const loadJson = readStoredJson;

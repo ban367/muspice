@@ -9,6 +9,9 @@ import {
   clickBrowserItem,
   countActiveFilters,
   hasBrowserSelection,
+  selectInColumn,
+  toggleBrowserColumn,
+  type BrowserColumn,
   type BrowserItem
 } from './trackFilter.js';
 
@@ -118,7 +121,11 @@ describe('browseTracks', () => {
     expect(names(pop.artists)).toEqual(['A(1)', 'B(2)']);
     const artistB = browseTracks(multi, { ...EMPTY_SELECTION, artists: ['B'] });
     expect(artistB.tracks.map((t) => t.id)).toEqual(['m1', 'm2']);
-    const rockByA = browseTracks(multi, { genres: ['Rock'], artists: ['A'], albums: [] });
+    const rockByA = browseTracks(multi, {
+      ...EMPTY_SELECTION,
+      genres: ['Rock'],
+      artists: ['A']
+    });
     expect(rockByA.tracks.map((t) => t.id)).toEqual(['m1']);
     // 複数選んでも、同じ曲は1回だけ
     const both = browseTracks(multi, { ...EMPTY_SELECTION, genres: ['Rock', 'Pop'] });
@@ -166,9 +173,9 @@ describe('browseTracks', () => {
 
   it('ジャンル・アーティスト・アルバムの順に絞り込む', () => {
     const artists = browseTracks(tracks, {
+      ...EMPTY_SELECTION,
       genres: ['Rock'],
-      artists: ['ZARD'],
-      albums: []
+      artists: ['ZARD']
     });
     expect(names(artists.albums)).toEqual(['揺れる想い(2)']);
     expect(ids(artists.tracks)).toEqual(['r1', 'r2']);
@@ -176,7 +183,7 @@ describe('browseTracks', () => {
     const albumKeyOfB = browseTracks(tracks, EMPTY_SELECTION).albums.find(
       (album) => album.artist === 'B'
     )!.key;
-    const albums = browseTracks(tracks, { genres: [], artists: [], albums: [albumKeyOfB] });
+    const albums = browseTracks(tracks, { ...EMPTY_SELECTION, albums: [albumKeyOfB] });
     expect(ids(albums.tracks)).toEqual(['r3']);
   });
 
@@ -196,10 +203,14 @@ describe('browseTracks', () => {
   });
 
   it('上の列の絞り込みでなくなった項目は、選択から外す', () => {
-    const result = browseTracks(tracks, { genres: ['Jazz'], artists: ['ZARD', 'A'], albums: [] });
+    const result = browseTracks(tracks, {
+      ...EMPTY_SELECTION,
+      genres: ['Jazz'],
+      artists: ['ZARD', 'A']
+    });
 
     // ZARDは、Jazzの曲にいない
-    expect(result.selection).toEqual({ genres: ['Jazz'], artists: ['A'], albums: [] });
+    expect(result.selection).toEqual({ ...EMPTY_SELECTION, genres: ['Jazz'], artists: ['A'] });
     expect(ids(result.tracks)).toEqual(['j1']);
     // 一覧にないジャンルを選んでいても、絞り込まない
     expect(browseTracks(tracks, { ...EMPTY_SELECTION, genres: ['Pop'] }).tracks).toHaveLength(6);
@@ -228,6 +239,70 @@ describe('browseTracks', () => {
       '無罪モラトリアム',
       '桜の木の下'
     ]);
+  });
+});
+
+describe('カラムブラウザの列の選択', () => {
+  const by = (id: string, composer: string | null, overrides: Partial<Track> = {}) =>
+    track(id, { details: { ...track(id).details, composer }, ...overrides });
+  const tracks = [
+    by('a', 'Bach', { genre: 'Classical', artist: 'Gould' }),
+    by('b', 'Lennon; McCartney', { genre: 'Rock', artist: 'The Beatles' }),
+    by('c', 'McCartney', { genre: 'Rock', artist: 'Wings' }),
+    by('d', null, { genre: 'Rock', artist: 'Wings' })
+  ];
+
+  it('作曲者の列を出すと、ジャンルの次に作曲者で絞り込む（複数ある曲は、それぞれの項目に入る）', () => {
+    const columns: BrowserColumn[] = ['genres', 'composers', 'artists'];
+    const all = browseTracks(tracks, EMPTY_SELECTION, columns);
+    expect(names(all.composers)).toEqual(['Bach(1)', 'Lennon(1)', 'McCartney(2)', 'null(1)']);
+
+    const rock = browseTracks(
+      tracks,
+      { ...EMPTY_SELECTION, genres: ['Rock'], composers: ['McCartney'] },
+      columns
+    );
+    expect(names(rock.composers)).toEqual(['Lennon(1)', 'McCartney(2)', 'null(1)']);
+    expect(names(rock.artists)).toEqual(['The Beatles(1)', 'Wings(1)']);
+    expect(ids(rock.tracks)).toEqual(['b', 'c']);
+
+    // 作曲者のない曲
+    const unknown = all.composers.at(-1)!.key;
+    expect(
+      ids(browseTracks(tracks, { ...EMPTY_SELECTION, composers: [unknown] }, columns).tracks)
+    ).toEqual(['d']);
+  });
+
+  it('出していない列は、項目が空で、選択でも絞り込まない', () => {
+    // 既定の列には、作曲者がない
+    const result = browseTracks(tracks, { ...EMPTY_SELECTION, composers: ['Bach'] });
+
+    expect(result.composers).toEqual([]);
+    expect(result.selection.composers).toEqual([]);
+    expect(result.tracks).toHaveLength(4);
+  });
+
+  it('列の選択を変えると、下の列の選択を解除する（上の列の選択は残す）', () => {
+    const selection = { genres: ['Rock'], composers: ['Bach'], artists: ['Wings'], albums: ['x'] };
+
+    expect(selectInColumn(selection, 'composers', ['McCartney'])).toEqual({
+      genres: ['Rock'],
+      composers: ['McCartney'],
+      artists: [],
+      albums: []
+    });
+    expect(selectInColumn(selection, 'genres', [])).toEqual(EMPTY_SELECTION);
+    expect(selectInColumn(selection, 'albums', [])).toEqual({ ...selection, albums: [] });
+  });
+
+  it('列を出す・隠す（並ぶ順は同じ。最後の1列は隠せない）', () => {
+    expect(toggleBrowserColumn(['genres', 'artists'], 'composers')).toEqual([
+      'genres',
+      'composers',
+      'artists'
+    ]);
+    expect(toggleBrowserColumn(['genres', 'artists'], 'genres')).toEqual(['artists']);
+    expect(toggleBrowserColumn(['artists'], 'artists')).toEqual(['artists']);
   });
 });
 

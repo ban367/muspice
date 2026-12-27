@@ -1008,6 +1008,24 @@ describe('トラック', () => {
     }
   });
 
+  it('作曲者の一覧と曲（複数の作曲者は、それぞれに入る。作曲者のない曲は、入らない）', async () => {
+    const [first, second] = [mockTrackId(1), mockTrackId(2)];
+    await commands.updateMultipleTracksMetadata([first], { composer: 'Lennon;McCartney' });
+    await commands.updateMultipleTracksMetadata([second], { composer: 'McCartney' });
+
+    const track = (await commands.getAllTracks()).find((t) => t.id === first)!;
+    expect(track.details.composer).toBe('Lennon; McCartney');
+    const composers = await commands.getComposers();
+    expect(composers.find((composer) => composer.name === 'Lennon')?.trackCount).toBe(1);
+    expect(composers.find((composer) => composer.name === 'McCartney')?.trackCount).toBe(2);
+    expect(composers.map((composer) => composer.name)).not.toContain('Lennon; McCartney');
+    for (const composer of composers) {
+      const tracks = await commands.getComposerTracks(composer.name);
+      expect(composer.trackCount).toBe(tracks.length);
+      expect(composer.representativeTrackId).toBe(tracks[0].id);
+    }
+  });
+
   it('一括編集は指定したフィールドだけを更新する', async () => {
     const ids = [mockTrackId(1), mockTrackId(2)];
     await commands.updateMultipleTracksMetadata(ids, { genre: 'Rock' });

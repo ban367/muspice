@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_FILTERS, EMPTY_SELECTION } from '#lib/utils/trackFilter.js';
+import { DEFAULT_BROWSER_COLUMNS, EMPTY_FILTERS, EMPTY_SELECTION } from '#lib/utils/trackFilter.js';
 
 /** Node環境にはlocalStorageがないため、メモリ上の実装に差し替える */
 function createMemoryStorage(): Storage {
@@ -75,6 +75,29 @@ describe('libraryBrowser', () => {
     expect(browser.selection).toEqual(EMPTY_SELECTION);
     expect(browser.filters.favoritesOnly).toBe(true);
     expect(browser.isActive).toBe(true);
+  });
+
+  it('出す列を保存し、隠した列の選択だけを解除する', async () => {
+    const browser = await importFresh();
+    expect(browser.columns).toEqual(DEFAULT_BROWSER_COLUMNS);
+
+    browser.columns = ['genres', 'composers', 'albums'];
+    browser.selection = { ...EMPTY_SELECTION, genres: ['Rock'], composers: ['Bach'] };
+    browser.columns = ['genres', 'albums'];
+
+    expect(browser.selection).toEqual({ ...EMPTY_SELECTION, genres: ['Rock'] });
+    expect((await importFresh()).columns).toEqual(['genres', 'albums']);
+  });
+
+  it('覚えている列が壊れていれば、使える列だけにする（なければ、既定の列）', async () => {
+    const columnsFrom = async (stored: string) => {
+      localStorage.setItem('muspice:columnBrowserColumns', stored);
+      return (await importFresh()).columns;
+    };
+
+    expect(await columnsFrom('["albums","unknown","composers"]')).toEqual(['composers', 'albums']);
+    expect(await columnsFrom('["unknown"]')).toEqual(DEFAULT_BROWSER_COLUMNS);
+    expect(await columnsFrom('{')).toEqual(DEFAULT_BROWSER_COLUMNS);
   });
 
   it('選択とフィルタを、まとめて解除できる', async () => {

@@ -1,8 +1,8 @@
 <!--
   曲の画面（ライブラリの全曲の一覧）。
 
-  検索・フィルタ（評価・年・お気に入り）・カラムブラウザ（ジャンル → アーティスト → アルバム）の
-  すべてに合う曲を、一覧に出す。絞り込みは、取得済みの曲の一覧に対して行う
+  検索・フィルタ（評価・年・お気に入り）・カラムブラウザ（ジャンル → 作曲者 → アーティスト → アルバムの
+  うち、出している列）のすべてに合う曲を、一覧に出す。絞り込みは、取得済みの曲の一覧に対して行う
   （`#lib/utils/trackFilter`）。ライブラリが空の時は、音楽フォルダの案内（場所と変更の操作）を出す
   （`MusicFolderSetup`）。
 -->
@@ -18,7 +18,7 @@
   import MusicFolderSetup from '#lib/components/library/MusicFolderSetup.svelte';
   import { libraryBrowser } from '#lib/stores/libraryBrowser.svelte.js';
   import { ui, type DisplayMode } from '#lib/stores/ui.svelte.js';
-  import { applyTrackFilters, browseTracks, type BrowserColumn } from '#lib/utils/trackFilter.js';
+  import { applyTrackFilters, browseTracks, selectInColumn } from '#lib/utils/trackFilter.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   // 表示モード（最後に表示したモードを覚える）
@@ -66,7 +66,7 @@
   // カラムブラウザを隠している間は、選択がない（隠す時に解除する）ため、集計を省く
   const browsed = $derived(
     filteredTracks && libraryBrowser.isVisible
-      ? browseTracks(filteredTracks, libraryBrowser.selection)
+      ? browseTracks(filteredTracks, libraryBrowser.selection, libraryBrowser.columns)
       : null
   );
   const tracks = $derived(browsed ? browsed.tracks : filteredTracks);
@@ -95,16 +95,6 @@
 
   function handleDisplayModeChange(mode: DisplayMode) {
     ui.displayModes = { ...ui.displayModes, songs: mode };
-  }
-
-  /** カラムブラウザの選択を変える（上の列を変えたら、下の列の選択は解除する） */
-  function handleBrowserSelect(column: BrowserColumn, keys: string[]) {
-    const { selection } = libraryBrowser;
-    libraryBrowser.selection = {
-      genres: column === 'genres' ? keys : selection.genres,
-      artists: column === 'artists' ? keys : column === 'genres' ? [] : selection.artists,
-      albums: column === 'albums' ? keys : []
-    };
   }
 
   // 再生中の曲へのジャンプ: 絞り込んでいると、その曲が一覧にないことがあるため、絞り込みを解除する
@@ -168,9 +158,15 @@
     {/snippet}
   </LibraryHeader>
 
-  <!-- カラムブラウザ（ジャンル / アーティスト / アルバム） -->
+  <!-- カラムブラウザ（ジャンル / 作曲者 / アーティスト / アルバム） -->
   {#if browsed}
-    <ColumnBrowser result={browsed} onSelect={handleBrowserSelect} />
+    <ColumnBrowser
+      result={browsed}
+      columns={libraryBrowser.columns}
+      onSelect={(column, keys) =>
+        (libraryBrowser.selection = selectInColumn(libraryBrowser.selection, column, keys))}
+      onColumnsChange={(columns) => (libraryBrowser.columns = columns)}
+    />
   {/if}
 
   <!-- トラックリスト -->

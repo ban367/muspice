@@ -1,16 +1,23 @@
 <!--
   @component ColumnBrowser
-  カラムブラウザ。ジャンル・アーティスト・アルバムの列を並べ、選んだ項目で曲の一覧を絞り込む。
+  カラムブラウザ。ジャンル・作曲者・アーティスト・アルバムの列を並べ、選んだ項目で曲の一覧を絞り込む。
 
   - 各列の先頭の「すべて」を選ぶと、その列の絞り込みを解除する
   - Cmd / Ctrl・Shift を押しながらクリックすると、複数の項目を選べる
+  - 列の見出しを右クリックすると、出す列を選ぶメニューを開く（曲の一覧の見出しと同じ操作。ADR-189）
   - 列の項目と件数は、`#lib/utils/trackFilter`の`browseTracks`が計算したものを受け取る
 -->
 <script lang="ts">
-  import { VirtualList } from '#lib/components/ui/index.js';
+  import {
+    BaseContextMenu,
+    MenuCheckboxItem,
+    MenuHeading,
+    VirtualList
+  } from '#lib/components/ui/index.js';
   import {
     BROWSER_COLUMNS,
     clickBrowserItem,
+    toggleBrowserColumn,
     type BrowserColumn,
     type BrowserItem,
     type BrowserResult
@@ -20,11 +27,23 @@
   interface Props {
     /** 各列の項目と、今の選択 */
     result: BrowserResult;
+    /** 出す列 */
+    columns: readonly BrowserColumn[];
     /** 列の選択を変えた時に呼ばれる（その列の、新しい選択） */
     onSelect: (column: BrowserColumn, keys: string[]) => void;
+    /** 出す列を変えた時に呼ばれる */
+    onColumnsChange: (columns: BrowserColumn[]) => void;
   }
 
-  let { result, onSelect }: Props = $props();
+  let { result, columns, onSelect, onColumnsChange }: Props = $props();
+
+  // 列を選ぶメニューの位置（開いていなければnull）
+  let columnMenu = $state.raw<{ x: number; y: number } | null>(null);
+
+  function openColumnMenu(event: MouseEvent) {
+    event.preventDefault();
+    columnMenu = { x: event.clientX, y: event.clientY };
+  }
 
   const ROW_HEIGHT = 26;
 
@@ -35,12 +54,14 @@
   // 言語を切り替えると変わるよう、`$derived`で作る
   const titles = $derived<Record<BrowserColumn, string>>({
     genres: m.fields.genre,
+    composers: m.fields.composer,
     artists: m.fields.artist,
     albums: m.fields.album
   });
 
   const unknownNames = $derived<Record<BrowserColumn, string>>({
     genres: m.common.unknownGenre,
+    composers: m.common.unknownComposer,
     artists: m.common.unknownArtist,
     albums: m.common.unknownAlbum
   });
@@ -62,11 +83,16 @@
   }
 </script>
 
-<div class="column-browser">
-  {#each BROWSER_COLUMNS as column (column)}
+<div
+  class="column-browser"
+  style="grid-template-columns: repeat({columns.length}, minmax(0, 1fr));"
+>
+  {#each columns as column (column)}
     {const selected = $derived(result.selection[column])}
     <section class="browser-column" aria-label={titles[column]}>
-      <h3 class="column-title">{titles[column]}</h3>
+      <h3 class="column-title" title={m.library.browserColumnsHint} oncontextmenu={openColumnMenu}>
+        {titles[column]}
+      </h3>
       <div class="column-list">
         <VirtualList
           items={rowsOf(column)}
@@ -108,12 +134,27 @@
   {/each}
 </div>
 
+<!-- 列を選ぶメニュー（続けて切り替えられるよう、切り替えても閉じない） -->
+{#if columnMenu}
+  <BaseContextMenu x={columnMenu.x} y={columnMenu.y} onClose={() => (columnMenu = null)}>
+    <MenuHeading>{m.trackList.columns}</MenuHeading>
+    {#each BROWSER_COLUMNS as column (column)}
+      <MenuCheckboxItem
+        checked={columns.includes(column)}
+        onCheckedChange={() => onColumnsChange(toggleBrowserColumn(columns, column))}
+        disabled={columns.length === 1 && columns.includes(column)}
+      >
+        {titles[column]}
+      </MenuCheckboxItem>
+    {/each}
+  </BaseContextMenu>
+{/if}
+
 <style>
   @reference "../../../app.css";
 
   .column-browser {
     @apply grid gap-px bg-border border-b border-border shrink-0;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     height: 12rem;
   }
 

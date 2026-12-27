@@ -174,7 +174,7 @@ src-tauri/src/
 ├── metadata/tag_edit.rs   # タグの書き込みの前後の値（`TagEdit`）と、それを使って元に戻す処理（ADR-178）
 ├── mini_player.rs         # ミニプレーヤー（メインウィンドウの大きさの切り替えと、元の大きさの記録。ADR-046）
 ├── models.rs
-├── multi_value.rs         # 複数の値を持つ項目（アーティスト・ジャンル）を値に分ける・比べる（SQLの関数を含む。ADR-051）
+├── multi_value.rs         # 複数の値を持つ項目（アーティスト・ジャンル・作曲者）を値に分ける・比べる（SQLの関数を含む。ADR-051）
 ├── music_analysis.rs      # 曲の解析（Swiftの呼び出し・`track_analysis`のSQL・バックグラウンドでの実行と再開。ADR-104）
 ├── music_folder_copy.rs   # 取り込む曲の、音楽フォルダへのコピー（コピー先の計画・上書きしないコピー・歌詞ファイルとフォルダの画像。ADR-069）
 ├── ogg_flac.rs            # Oggの中のFLACの読み書き（loftyが対応していない。ヘッダーのページの作り直し。ADR-058）
@@ -243,7 +243,7 @@ src-tauri/src/
   - `QueryClient`（メインウィンドウ・設定ウィンドウ・曲の情報の編集画面のウィンドウの3つ）は、クエリ・ミューテーションの既定値に`#lib/queries/shared`の`LOCAL_NETWORK_MODE`（`networkMode: 'always'`）を入れる。呼ぶのはローカルのコマンドだけのため、ネットワークの状態によらず実行する（既定の`online`では、Wi-Fiが切れた時に取得も保存も止まったままになる）
   - メインウィンドウの`QueryClient`は`#lib/queries/shared`の`createMainQueryClient`で作る。表示した時に取り直すのは、無効化されたクエリだけ（`refetchOnMount: refetchInvalidatedOnMount`）。`invalidateQueries`がすぐに取り直すのは表示しているクエリだけのため、表示していない画面の一覧は、次に開いた時に取り直す。無効化していないキャッシュは、`staleTime`を過ぎても取り直さない（ADR-092）。クエリごとに`refetchOnMount`を指定しない
   - 同じ出来事を、複数のミューテーション・モジュールが扱う時の無効化は、`#lib/queries/invalidation`に「何が変わったか」の関数として置く（ミューテーションごとにキーを手で並べると、食い違う）。今あるのは`invalidateDeviceSelections`（デバイスが同期する対象（プレイリスト・オートプレイリスト）を消した時。DBは外部キーでデバイスの選択からも外すため、デバイスの一覧と見通しを取り直す）。ライブラリが変わった時（`invalidateLibraryQueries`）は、デバイスの一覧と再生履歴も取り直す（ライブラリを置き換えるとプレイリストが消え、曲が消えると履歴の行も消える）
-    - 2つ以上のキーを無効化するものは、ここに置く（`invalidateTrackListQueries`（曲の一覧・アルバム・アーティスト・ジャンル）・`invalidateAllTrackQueries`（それとプレイリスト）・`invalidateLibraryQueries`（`LibraryChanged`）・`invalidateTagQueries`・`invalidatePlaylistQueries`・`invalidatePlaylistFolderQueries`・`invalidateDeviceSelections`）。1つのキーだけを、その一覧を変えたミューテーションが無効化するもの（ライブラリフォルダの一覧・デバイスの一覧など）は、その場に書いてよい
+    - 2つ以上のキーを無効化するものは、ここに置く（`invalidateTrackListQueries`（曲の一覧・アルバム・アーティスト・ジャンル・作曲者）・`invalidateAllTrackQueries`（それとプレイリスト）・`invalidateLibraryQueries`（`LibraryChanged`）・`invalidateTagQueries`・`invalidatePlaylistQueries`・`invalidatePlaylistFolderQueries`・`invalidateDeviceSelections`）。1つのキーだけを、その一覧を変えたミューテーションが無効化するもの（ライブラリフォルダの一覧・デバイスの一覧など）は、その場に書いてよい
     - デバイスが同期する内容の見通し（`syncSelectionSummaries`）は、曲・プレイリスト・評価・お気に入り・オートプレイリストの条件のどれが変わっても変わる。無効化は`invalidateSyncSummaries`を呼び、キーを直に書かない（`invalidation.test.ts`が、`#lib/queries`・`#lib/stores`の中身を読んで確かめる）
   - 設定ウィンドウ・曲の情報の編集画面（どちらも別のWebViewで、自分の`QueryClient`を持つ）は、`createSubWindowQueryClient`で作る（失敗した時の繰り返しを、メインウィンドウと同じにする。指定しないと取得を3回繰り返し、失敗のトーストが試行ごとに出る。ADR-157）
   - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。曲の情報の編集画面は、イベントを受け取る権限を持たないため、`live={false}`にして、開いた時の設定だけを反映する
@@ -264,7 +264,8 @@ src-tauri/src/
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
   - 条件には、1段だけのまとまり（`kind: 'group'`。ADR-181）がある。条件の種類を見て回る時は、`rules.rules`を直に見ず、まとまりの中も1つずつ取り出す関数（Rustの`flat_rules`、フロントの`flatRules`・`flatDrafts`）を使う（まとまりの中の条件が抜けないように）
 - ライブラリのビュー（最近追加した曲・フォルダ別・年代別）の集計は、`#lib/utils/libraryViews`の純粋な関数で行う（ADR-041）。フォルダ別・年代別は、左に木の形の一覧（`TreeBrowser`）、右に曲の一覧を出す`TreeBrowsePage`を使う（木の項目は`TreeNode`。画面は、全曲の一覧から木と、選んだ項目の曲を計算して渡す）。サイドバーに項目を足す時は、Rustの`SidebarItem`・設定画面の`sidebarItems`・`m.sidebar`にも足す（設定で隠せるようにするため）
-- 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかだけをlocalStorageに保存する）
+- 曲の画面の絞り込みは、`#lib/utils/trackFilter`の純粋な関数（`applyTrackFilters`・`browseTracks`）で行う（ADR-040）。順番は、検索 → フィルタ → カラムブラウザ（ジャンル → 作曲者 → アーティスト → アルバム）で、カラムブラウザの各列には、その列より前の絞り込みに合う曲の値だけを出す。状態（カラムブラウザを出すか・出す列・選択・フィルタ）は`#lib/stores/libraryBrowser.svelte`に持つ（出すかどうかと出す列だけをlocalStorageに保存する）
+  - 列を足す時は、`BROWSER_COLUMNS`（絞り込む順）と`COLUMN_ENTRIES`（曲がどの項目に入るか）に足す。列の選択を変える時は`selectInColumn`（下の列の選択を解除する）、出す列を変える時は`toggleBrowserColumn`を使う（ADR-189）
 - 曲の画面のほかの、曲の一覧を出す画面は、見出しに`TrackNarrowingControls`（フィルタのボタンと検索欄）を置き、一覧の中を絞り込めるようにする（ADR-187）
   - 状態は、画面が`useTrackNarrowing`（`#lib/queries/trackNarrowing.svelte`）で1つ作り、`narrowing.apply(tracks)`で絞り込んだ曲を一覧へ渡す。同じ画面のまま別の一覧へ移る画面（プレイリスト・ジャンルの中の曲）は、一覧を見分ける値を渡す（変わると解除する）
   - `TrackList`には、`narrowing`も渡す（絞り込んでいる間の並べ替えの禁止・合う曲がない時の文・再生中の曲への移動での解除を、一覧が行う）
@@ -291,7 +292,7 @@ src-tauri/src/
 - ファイルの整理（`FileOrganizeDialog`。曲の右クリックのメニューから`fileOrganizeDialog.open(tracks)`で開く）は、整理後の場所をRust側（`file_organize.rs`）だけが決める。画面は、書式を変えるたびに`plan_file_organize`を呼び（入力が止まってから300ms。後から始めた取得の結果だけを使う）、返った計画を`#lib/utils/fileOrganize`の`summarizeOrganizePlan`で、動かす曲・動かさない曲・そのままの曲に分けて出す。書式の候補（`FILE_ORGANIZE_PRESETS`）と、前回の書式の記憶（localStorage）も同じモジュールにある。モックは、`src/lib/mocks/fileOrganize.ts`が同じ規則で場所を決める（書式を変えたら、両方を直す）
 - 見つからない曲の画面（`/library/missing`）は、全曲の一覧から`isMissing`の曲を選んで`TrackList`に渡す（`viewId="missing"`。既定の列に場所（`filePath`）を出す）。サイドバーの項目は、`LibraryFolderList.missingTrackCount`が1以上の時（か、その画面を開いている時）だけ出し、設定の「サイドバーに表示する項目」には入れない（ADR-117）。曲の右クリックのメニューは、見つからない曲では「ファイルの場所を開く」の代わりに「ファイルの場所を指定...」を出す
 - 重複した曲の画面（`/library/duplicates`）は、`#lib/utils/duplicates`の`findDuplicateGroups`で全曲の一覧からまとまりを作り、`TrackList`にまとまりの順で渡す（`defaultSort={null}`）。`TrackList`の`groupOf`に、曲からまとまりのキーを返す関数を渡すと、渡した順で並べている間、まとまりの間に線を引く。場所の列（`filePath`）は、どの一覧でも選べる
-- アーティスト・ジャンルを値ごとに扱う時（一覧の集計・絞り込み）は、`#lib/utils/multiValue`の`splitValues`・`hasValue`・`listedArtists`で値に分ける（`track.artist === ...`で比べない。`A; B`のように複数の値を持つ曲があるため。ADR-051）
+- アーティスト・ジャンル・作曲者を値ごとに扱う時（一覧の集計・絞り込み）は、`#lib/utils/multiValue`の`splitValues`・`hasValue`・`listedArtists`で値に分ける（`track.artist === ...`で比べない。`A; B`のように複数の値を持つ曲があるため。ADR-051）
 - 曲が音楽フォルダの外にあるかは、`#lib/utils/musicFolder`の`isOutsideMusicFolder`で曲の場所から求める（DBに持たない。ADR-084）。印は`OutsideMusicFolderMark`（曲の一覧のタイトルの前・カードの画像の隅）
 - 評価は、半分の星の単位（0〜10）の整数で持つ（ADR-082）。星の文字・選べる値・星の塗り方は`#lib/utils/rating`（`formatRatingStars`・`RATING_VALUES`・`starFill`）を使い、`'★'.repeat`などで各所に書かない。星を選ぶ部品は`RatingStars`（星の左半分で半分の星を選ぶ）
 - 名前の順に並べる時は、`#lib/utils/nameSort`の`compareNames`・`sortByName`を使う（`localeCompare`・`toLowerCase`での比較を各所に書かない）。アルバム・アーティストなどは、並び順に使う値（`sortName`）があればその値で並べる。曲の一覧の並び替え（`trackSort`）も、タイトル・アーティスト・アルバムは`track.sortTags`の値を優先する
@@ -392,7 +393,7 @@ src-tauri/src/
   - 表示する列・列の順番・並び順は、画面ごとに`#lib/stores/trackListView.svelte`の`trackListView(viewId, defaults)`が覚える（localStorageの`muspice:trackListView:<viewId>`）。一覧を置く画面は、`TrackList`に`viewId`と、その画面の既定（`defaultColumns`・`defaultSort`）を渡す。列の幅は、どの画面でも共通で`ui.columnWidths`に持つ
   - プレイリストの画面も`TrackList`で表示する（ADR-039）。`onReorder`を渡すと、渡した順のまま並べている間（並び順がnullの間）だけ、行のドラッグで並べ替えられる（並べ替えの計算は`#lib/utils/reorder`の`moveItems`）。`onRemove`を渡すと、右クリックのメニューとDeleteキーで、選択した曲を一覧から外せる。列はどのプレイリストでも共通（`viewId="playlist"`）、並び順はプレイリストごと（`sortViewId`に`playlistSortViewId(id)`）に覚える
   - 再生中の曲へのジャンプは、`ui.revealTrackId`に曲のIDを入れる。その曲を含む`TrackList`が、行までスクロールして選び、nullに戻す。開いている画面の一覧にない場合は、プレーヤーが全曲の一覧（`isRevealFallback`を付けた`TrackList`）へ移動する
-  - 曲からアルバム・アーティストの画面への移動（ADR-110）は、`#lib/utils/libraryReveal`の`goToAlbum`・`goToArtist`で行う。検索を外し、Now Playingの画面を閉じ、`ui.revealGroup`に移る先（アルバムは名前とまとめたアーティスト、アーティストは名前）を置いてから、画面を開く。グリッド表示は`LibraryGrid`がカードを選んで（中身の領域を開いて）見える位置へ出し、リスト表示は`LibraryBrowsePage`が左の一覧の項目を選び（`revealKind`・`revealListKey`）、右のペインへ移る先を渡す（アルバムの画面では、`ArtistAlbumsView`がそのアルバムの見出しまでスクロールする）。受け取った方がnullに戻す
+  - 曲からアルバム・アーティストの画面への移動（ADR-110）は、`#lib/utils/libraryReveal`の`goToAlbum`・`goToArtist`で行う。検索を外し、Now Playingの画面を閉じ、`ui.revealGroup`に移る先（アルバムは名前とまとめたアーティスト、アーティストは名前）を置いてから、画面を開く（作曲者は、`goToComposer`でその作曲者の曲の画面を直接開く）。グリッド表示は`LibraryGrid`がカードを選んで（中身の領域を開いて）見える位置へ出し、リスト表示は`LibraryBrowsePage`が左の一覧の項目を選び（`revealKind`・`revealListKey`）、右のペインへ移る先を渡す（アルバムの画面では、`ArtistAlbumsView`がそのアルバムの見出しまでスクロールする）。受け取った方がnullに戻す
   - 移る先のアーティストは、アーティストの画面のまとめ方と同じ（`artistsOf`。アルバムアーティスト、なければコンピレーションは`Various Artists`、ほかは曲のアーティストのそれぞれの値）。右クリックのメニューでは、複数ある曲はサブメニューで選び、名前のクリック・「曲」メニューでは最初のアーティストへ移る
   - 名前を押して移るボタンは、`app.css`の`text-link`（文字のまま見せ、ポインタを置くと下線）で作る
 - 曲の一覧（`TrackList`（プレイリストの画面を含む）、アーティスト・アルバムアーティストの詳細（`ArtistAlbumsView`）、再生履歴（`PlayHistoryList`）、右サイドバーのアルバム情報パネル）は、一覧ごとに`#lib/utils/trackSelection.svelte`の`TrackSelection`を作り、行のクリックを`click()`へ、一覧の`onkeydown`を`handleTrackListKeydown`へ渡す
@@ -403,8 +404,8 @@ src-tauri/src/
   - 仮想スクロールの一覧では、移動先の行の要素がないことがあるため、`handleTrackListKeydown`の`scrollTo`に`VirtualList`の`scrollToIndex`を渡す（渡さない場合は、`data-track-id`の付いた行の要素を探してスクロールする）
   - 見た目の並びが表示順と違う一覧（2列に分けた`ArtistAlbumsView`）は、`handleTrackListKeydown`の`sideTarget`で←→の移動先のトラックIDを返し、`TrackSelection.moveTo`で移す（移動先の位置は`#lib/utils/listNavigation`の`twoColumnSideTarget`。nullを返すと、←→は`columns`に従う）
 - 1つだけ選択する一覧（2ペイン表示の左の`ArtistList`。アーティストとアルバムアーティスト）は、`listSelectionTarget`で移動先を求めて選択し、その項目へフォーカスも移す（Tabでは選択中の項目だけに止まる）
-- グリッド表示とリスト表示の切り替え（曲・アルバム・アーティスト・ジャンルの画面）は、画面ごとに`ui.displayModes`（localStorageの`muspice:displayModes`。画面は`DisplayModePage`）に覚え、最後に表示した方で開く。まだ切り替えていない画面は既定（ジャンルはグリッド表示、ほかはリスト表示）。`LibraryBrowsePage`には`displayModePage`で画面を渡す（ADR-133）
-- グリッド表示（`LibraryGrid`: アルバム・アーティスト・ジャンル）は、現在位置の項目を枠で示し、Enterで`onOpen`を行う（ジャンルはクリックと同じく画面を開き、アルバム・アーティストはダブルクリックと同じく再生する。カードのクリックは選ぶだけ。ADR-078）
+- グリッド表示とリスト表示の切り替え（曲・アルバム・アーティスト・ジャンル・作曲者の画面）は、画面ごとに`ui.displayModes`（localStorageの`muspice:displayModes`。画面は`DisplayModePage`）に覚え、最後に表示した方で開く。まだ切り替えていない画面は既定（ジャンルはグリッド表示、ほかはリスト表示）。`LibraryBrowsePage`には`displayModePage`で画面を渡す（ADR-133）
+- グリッド表示（`LibraryGrid`: アルバム・アーティスト・ジャンル・作曲者）は、現在位置の項目を枠で示し、Enterで`onOpen`を行う（ジャンル・作曲者はクリックと同じく画面を開き、アルバム・アーティストはダブルクリックと同じく再生する。カードのクリックは選ぶだけ。ADR-078）
 - `LibraryGrid`に`detail`（項目と、閉じる関数を受け取るSnippet）を渡すと、グリッド表示の現在位置の項目の中身を、グリッドの下に出す（`GridDetailSplit`。現在位置がない時は出さない。閉じると現在位置を外す。開いた時は、2フレーム待ってから、選んだ項目を`scrollToIndex`で見える位置へ出す）。項目は、検索で絞り込む前の一覧から引く。最近追加した曲の画面は、同じ部品をアルバムの項目だけに使う。領域の高さは`ui.gridDetailHeight`（localStorageの`muspice:gridDetailHeight`。最小`MIN_GRID_DETAIL_HEIGHT`）で、`GridDetailSplit`が、グリッドに120pxを残して収める（ADR-097）
   - 中身の`ArtistAlbumsView`（`compact`）は、領域（`artist-albums`のコンテナ）の幅が48rem以上の時、ディスクごとの入れ物（`.disc-tracks`）をCSS Gridにして、曲を2列に分ける（`grid-auto-flow: column`。段の数は`--track-rows`に曲数の半分の切り上げを渡す）。お気に入りと評価を、ポインタを置いた時だけ出すかは、行（`track-row`のコンテナ）の幅が38rem以下かで決める。2列の時は、←→で隣の列の同じ段の曲へ移る（`sideTarget`。2列かどうかは、現在位置の曲の`.disc-tracks`の`display`で見分ける。ADR-105）
   - `ArtistAlbumsView`の見出しの「その他」は、表示している曲すべて（`displayTracks`。すべて再生と同じ曲）のメニュー（キューへの追加・プレイリストへの追加）を開く。曲は取得済みのため、`GroupContextMenu`を使わず、`BaseContextMenu`に`QueueMenuItems`・`PlaylistSubmenu`を並べる（アーティスト・アルバムアーティストの詳細で同じ。ADR-136）
@@ -431,7 +432,7 @@ src-tauri/src/
 
 - 曲の一覧からサイドバーのプレイリストへの追加は、HTML5のドラッグ&ドロップで行う。`#lib/utils/trackDrag`の`startTrackDrag`（`dragstart`）でトラックIDを専用の種類（`TRACK_DRAG_TYPE`）のデータとして運び、`isTrackDrag`（`dragover`）・`readDraggedTracks`（`drop`）で受け取る
 - 運ぶ曲は`TrackSelection.beginDrag(trackId)`で決める。選択中の曲の上で始めた場合は選択中の曲すべて（一覧の並び順）、そうでなければその曲だけ
-- アルバム・アーティスト・ジャンルのまとまりもドラッグできる（ADR-134）。曲を持たない一覧（`LibraryGrid`のカードと行・リスト表示の左の`ArtistList`・最近追加した曲のアルバムのカード）は、`startTrackGroupDrag`でまとまり（`TrackDragGroup`。種類と名前、アルバムはまとめたアーティストも）を別の種類（`TRACK_GROUP_DRAG_TYPE`）のデータとして運び、落とした時に`resolveDraggedTrackIds`が曲を表示順で取得する（`fetchGroupTracks`・`fetchAlbumArtistTracks`。キャッシュがあれば使う）。曲を取得済みのまとまり（`ArtistAlbumsView`のアルバムの見出しと一覧の見出しの名前・右サイドバーのアルバム情報パネルの見出し）は、その曲のIDを`startTrackDrag`で運ぶ
+- アルバム・アーティスト・ジャンル・作曲者のまとまりもドラッグできる（ADR-134）。曲を持たない一覧（`LibraryGrid`のカードと行・リスト表示の左の`ArtistList`・最近追加した曲のアルバムのカード）は、`startTrackGroupDrag`でまとまり（`TrackDragGroup`。種類と名前、アルバムはまとめたアーティストも）を別の種類（`TRACK_GROUP_DRAG_TYPE`）のデータとして運び、落とした時に`resolveDraggedTrackIds`が曲を表示順で取得する（`fetchGroupTracks`・`fetchAlbumArtistTracks`。キャッシュがあれば使う）。曲を取得済みのまとまり（`ArtistAlbumsView`のアルバムの見出しと一覧の見出しの名前・右サイドバーのアルバム情報パネルの見出し）は、その曲のIDを`startTrackDrag`で運ぶ
 - ドラッグ中の画像は、曲数（曲）か、名前と曲数（まとまり）を出す。カード・行の中のアルバムアート（`AlbumArt`の`img`）は`draggable="false"`にし、画像そのもののドラッグにしない
 - Tauriのファイルドロップ（`tauri.conf.json`の`dragDropEnabled`）は無効にする。有効だとWebViewに`dragover`・`drop`が届かない（ADR-018）
 
@@ -618,7 +619,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `VirtualList`がスクロールする領域になる（親で高さを決める）。列の見出しは`header`に渡すと上に固定される。`role`・`tabindex`・`onkeydown`などは、項目を並べる要素に渡される
   - 一覧のまわりの余白は、`scrollerClass`でスクロールする領域の中に付ける（外側に付けると、カードの影や選択の枠が端で切れる）。項目を並べる要素（フォーカスを受ける）は、見出しと上の余白の分だけ下から始まるため、`VirtualList`がその分の`scroll-margin`を付ける（付けないと、メニューを閉じた後などにフォーカスが戻った時、ブラウザーがその分だけスクロールする）
 - 行の高さはすべて同じとして扱う。高さは決め打ちにせず、描画した行を実測する（`estimatedRowHeight`は最初の描画だけに使う）。`minColumnWidth`を渡すとグリッドになり、幅に入るだけ列を並べる
-  - 高さがそろわない項目（名前の長さで高さが変わるジャンルのカード）は位置を正しく求められないため、すべて描画する（`LibraryGrid`の`virtualized={false}`）
+  - 高さがそろわない項目（名前の長さで高さが変わるジャンルのカード）は位置を正しく求められないため、すべて描画する（`LibraryGrid`の`virtualized={false}`）。数の多い作曲者のカードは、名前を2行までにして高さをそろえ、見えている分だけを描画する
 - `row`は、項目ごとに要素を1つだけ描画する（描画した行の数を、要素の数から数えるため）
 - ジャケット画像のカード（アルバム・アーティスト・最近追加した曲・曲のグリッド表示）は、幅を`ui.gridCardWidth`（スライダーの値`ui.gridCardSize`に、枠の内側の余白を足した幅）に決めて、列の中央に置く（`justify-items-center`。`LibraryGrid`では`centerCards`）。幅を決めないと、長い名前の幅までカードが広がり、隣の列に重なる。ジャケット画像はカードの幅いっぱいに出す。間隔は`GRID_CARD_GAP`、見た目は`app.css`の`grid-card`・`grid-card-art`・`grid-card-title`・`grid-card-subtitle`でそろえる。ポインタを置くと出る再生ボタン（`play-overlay`・`play-button-circle`）は、覆いをコンテナにして、画像の40%（20〜48px。`cqmin`）にする（ADR-097）
   - スライダーの値（ジャケット画像の1辺）は50〜150px、既定値は100px（`MIN_CARD_SIZE`・`MAX_CARD_SIZE`・`DEFAULT_CARD_SIZE`。保存しない）。既定のウィンドウ（幅1280px。左のサイドバーを開き、右のパネルを閉じた時）では、アルバムのグリッドが既定値で7列、最大で5列になる。最大を200pxにしていた時は、大きい方が使われず、既定値（120px）でも列が少なかったため、既定値と最大を下げた

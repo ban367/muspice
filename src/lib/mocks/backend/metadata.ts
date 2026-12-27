@@ -86,7 +86,7 @@ function validateMetadataInput(metadata: Metadata): void {
 }
 
 /**
- * アーティスト・ジャンルの入力を、複数の値の形にそろえる（`A ;B` → `A; B`。Rustの
+ * アーティスト・ジャンル・作曲者などの入力を、複数の値の形にそろえる（`A ;B` → `A; B`。Rustの
  * `normalize_multi_values`と同じ）。複数の値でない入力は、そのまま
  */
 function normalizeMultiValue<T extends string | null | undefined>(value: T): T | string {
@@ -143,7 +143,7 @@ function replaceMetadata(s: MockState, track: Track, metadata: Metadata): void {
   // 作曲者・グループ・コメント・BPMは、一覧の列にも出す（Rustの`update_track_metadata`。ADR-115）
   track.details = {
     ...track.details,
-    composer: metadata.composer || null,
+    composer: normalizeMultiValue(metadata.composer) || null,
     grouping: metadata.grouping || null,
     comment: metadata.comment?.trim() ? metadata.comment : null,
     bpm: metadata.bpm ?? null
@@ -372,7 +372,7 @@ function applyPartialMetadata(
   // 作曲者・グループ・コメント・BPMは、値のある項目だけを変える（空の値は、項目を空にする。ADR-115）
   track.details = {
     ...track.details,
-    composer: text(metadata.composer, track.details.composer),
+    composer: text(normalizeMultiValue(metadata.composer), track.details.composer),
     grouping: text(metadata.grouping, track.details.grouping),
     comment:
       metadata.comment == null
@@ -397,7 +397,7 @@ function pickFileOnlyTags(metadata: Metadata): Metadata {
   const { releaseDate, originalDate, lyricist, conductor, remixer, label } = metadata;
   const { copyright, work, movement } = metadata;
   return {
-    composer,
+    composer: normalizeMultiValue(composer),
     trackTotal,
     discTotal,
     grouping,

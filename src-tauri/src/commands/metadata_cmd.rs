@@ -33,11 +33,15 @@ const MAX_LYRICS_LENGTH: usize = 50_000;
 
 /// 入力を、ファイルから読み直した時と同じ値にそろえる（データベースに、同じ値を記録するため）
 ///
-/// - アーティスト・ジャンル: 複数の値の形にする（`A ;B` → `A; B`。`multi_value::display`）。
+/// - アーティスト・ジャンル・作曲者: 複数の値の形にする（`A ;B` → `A; B`。`multi_value::display`）。
 ///   複数の値でない入力は、そのまま
 /// - 年: 発売日があれば、その年にする（同じタグの項目のため。ADR-185）
 fn normalize_metadata(mut metadata: Metadata) -> Metadata {
-    for value in [&mut metadata.artist, &mut metadata.genre] {
+    for value in [
+        &mut metadata.artist,
+        &mut metadata.genre,
+        &mut metadata.composer,
+    ] {
         if let Some(text) = value
             && text.contains(multi_value::SEPARATOR)
         {
@@ -715,17 +719,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_normalize_metadata_joins_artists_and_genres() {
+    fn test_normalize_metadata_joins_multiple_values() {
         let input = Metadata {
             title: Some("A ;B".to_string()),
             artist: Some("A ;B;; A".to_string()),
             genre: Some(" Rock".to_string()),
+            composer: Some("C;D".to_string()),
             album: Some("X;Y".to_string()),
             ..Default::default()
         };
         let normalized = normalize_metadata(input);
-        // アーティスト・ジャンルだけ、複数の値の形にそろえる（複数の値でない入力は、そのまま）
+        // 複数の値を持てる項目だけ、その形にそろえる（複数の値でない入力は、そのまま）
         assert_eq!(normalized.artist.as_deref(), Some("A; B"));
+        assert_eq!(normalized.composer.as_deref(), Some("C; D"));
         assert_eq!(normalized.genre.as_deref(), Some(" Rock"));
         assert_eq!(normalized.title.as_deref(), Some("A ;B"));
         assert_eq!(normalized.album.as_deref(), Some("X;Y"));

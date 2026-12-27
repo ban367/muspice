@@ -286,7 +286,7 @@ describe('タグ・解析・ファイルの状態・プレイリストの条件'
       ...details({ composer: 'Bach', bpm: 128, analyzedBpm: 124.5, analyzedKey: 21 }),
       sampleRate: 96_000
     }),
-    track('b', { ...details({ composer: 'Bachmann', analyzedKey: 0 }), isMissing: true }),
+    track('b', { ...details({ composer: 'Bachmann; Schubert', analyzedKey: 0 }), isMissing: true }),
     track('c'),
     track('d')
   ];
@@ -302,6 +302,8 @@ describe('タグ・解析・ファイルの状態・プレイリストの条件'
 
   it('作曲者で比べる', () => {
     expect(find([{ kind: 'text', field: 'composer', op: 'is', value: 'bach' }])).toEqual(['a']);
+    // 作曲者が複数ある曲は、そのどれかが合えばよい
+    expect(find([{ kind: 'text', field: 'composer', op: 'is', value: 'schubert' }])).toEqual(['b']);
     expect(find([{ kind: 'text', field: 'composer', op: 'contains', value: 'bach' }])).toEqual([
       'a',
       'b'

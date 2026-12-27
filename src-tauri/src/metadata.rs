@@ -486,13 +486,14 @@ fn extract_disc_number(tag: &Tag) -> Option<i32> {
         .filter(|number| *number >= 0)
 }
 
-/// タグから、複数の値を持てる項目（アーティスト・ジャンル・作詞者など）を取得する
+/// タグから、複数の値を持てる項目（アーティスト・ジャンル・作曲者・作詞者など）を取得する
 ///
 /// 同じ項目が複数ある場合と、1つの値に`;`で区切って書かれている場合は、値を`; `でつないだ
-/// 文字列にする（`multi_value`）。複数の値でない項目は、そのままの文字列。
+/// 文字列にする（`multi_value`）。複数の値でない項目は、そのままの文字列（空白だけの値は、タグが
+/// ないものとして扱う）。
 fn extract_multi_value(tag: &Tag, key: ItemKey) -> Option<String> {
     let items: Vec<&str> = tag.get_strings(key).collect();
-    multi_value::display(&items)
+    multi_value::display(&items).filter(|value| !value.trim().is_empty())
 }
 
 /// タグから、ライブラリ（データベース）に登録する項目を取り出す
@@ -511,7 +512,7 @@ fn library_metadata(tag: &Tag) -> Metadata {
         track_number: tag.track().and_then(|t| i32::try_from(t).ok()),
         disc_number: extract_disc_number(tag),
         album_artist: extract_album_artist(tag),
-        composer: extract_text(tag, ItemKey::Composer),
+        composer: extract_multi_value(tag, ItemKey::Composer),
         title_sort: extract_sort_text(tag, ItemKey::TrackTitleSortOrder),
         artist_sort: extract_sort_text(tag, ItemKey::TrackArtistSortOrder),
         album_sort: extract_sort_text(tag, ItemKey::AlbumTitleSortOrder),
@@ -1230,7 +1231,7 @@ fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>, clear_missing
     }
 }
 
-/// タグの、複数の値を持てる項目（アーティスト・ジャンル・作詞者など）を書き換える
+/// タグの、複数の値を持てる項目（アーティスト・ジャンル・作曲者・作詞者など）を書き換える
 ///
 /// 値は、`;`で区切った文字列で受け取る。タグの今の値と同じなら、タグを変えない（書かれていた
 /// 形のまま残す）。違う場合は、タグが「1つの値に`;`で区切って書く」形ならその形で、そうでなければ
@@ -1312,7 +1313,7 @@ fn apply_original_date(tag: &mut Tag, value: &Option<String>, clear_missing: boo
 /// 値がある項目はその値にする。`clear_missing`がtrueなら、値がない項目をタグから取り除く
 /// （1曲の編集で、欄を空にして保存した場合。編集画面は、すべての項目の値を渡す）。
 /// falseなら、値がない項目は変えない（一括編集・データベースの内容の書き出し）。
-/// アーティストとジャンルは、`;`で区切ると複数の値になる（`apply_multi_value`）。
+/// アーティスト・ジャンル・作曲者などは、`;`で区切ると複数の値になる（`apply_multi_value`）。
 /// 文字列の項目（コメント・歌詞を除く）は、空の値を「取り除く」指定として扱う
 /// （タグの一括ツールで、置換の結果が空になった場合。`text_change`を参照）。
 fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
@@ -1381,7 +1382,7 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
         &metadata.album_artist,
         clear_missing,
     );
-    apply_text(tag, ItemKey::Composer, &metadata.composer, clear_missing);
+    apply_multi_value(tag, ItemKey::Composer, &metadata.composer, clear_missing);
     apply_text(
         tag,
         ItemKey::ContentGroup,

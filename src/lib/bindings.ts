@@ -406,9 +406,13 @@ export const commands = {
 	 */
 	getAlbumArtistAlbums: (artist: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AlbumGroup_Serialize[]>("get_album_artist_albums", { artist }, options),
 	/** ジャンルの一覧を取得（曲は含めない） */
-	getGenres: (options?: InvokeOptions) => __TAURI_INVOKE<GenreSummary[]>("get_genres", undefined, options),
+	getGenres: (options?: InvokeOptions) => __TAURI_INVOKE<TagValueSummary[]>("get_genres", undefined, options),
 	/** ジャンルの曲を取得 */
 	getGenreTracks: (genre: string, options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_genre_tracks", { genre }, options),
+	/** 作曲者の一覧を取得（曲は含めない） */
+	getComposers: (options?: InvokeOptions) => __TAURI_INVOKE<TagValueSummary[]>("get_composers", undefined, options),
+	/** 作曲者の曲を取得 */
+	getComposerTracks: (composer: string, options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_composer_tracks", { composer }, options),
 	/**
 	 * トラックのタグ（編集画面で扱うすべての項目）を、ファイルから読む
 	 * 
@@ -1581,14 +1585,6 @@ foundCount: number } |
 
 /**  画面から受け取るログの重さ */
 export type FrontendLogLevel = "error" | "warn";
-
-/**  ジャンルの一覧の1件（曲は含めない。曲は`get_genre_tracks`で取得する） */
-export type GenreSummary = {
-	name: string,
-	trackCount: number,
-	totalDuration: number,
-	representativeTrackId: string,
-};
 
 /**  グローバルホットキーで行う操作 */
 export type GlobalShortcutAction = 
@@ -3354,7 +3350,7 @@ export type Settings_Serialize = {
 export type ShowAboutDialog = null;
 
 /**  サイドバーの項目（表示するかどうかを選べるもの） */
-export type SidebarItem = "songs" | "albums" | "artists" | "genres" | "folders" | "years" | "favorites" | "recentlyAdded" | "playHistory" | "mostPlayed" | 
+export type SidebarItem = "songs" | "albums" | "artists" | "genres" | "composers" | "folders" | "years" | "favorites" | "recentlyAdded" | "playHistory" | "mostPlayed" | 
 /**  重複した曲 */
 "duplicates";
 
@@ -3709,6 +3705,18 @@ export type TagUndoResult_Serialize = {
 	failures: TagUndoFailure_Serialize[],
 	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
 	organized: KeepOrganizedResult | null,
+};
+
+/**
+ *  ジャンル・作曲者の一覧の1件（値ごとに曲をまとめたもの）
+ * 
+ *  曲は含めない。曲は`get_genre_tracks`・`get_composer_tracks`で取得する。
+ */
+export type TagValueSummary = {
+	name: string,
+	trackCount: number,
+	totalDuration: number,
+	representativeTrackId: string,
 };
 
 /**  タグを書き込んだ操作 */

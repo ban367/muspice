@@ -423,10 +423,12 @@ pub struct ArtistSummary {
     pub representative_track_id: String,
 }
 
-/// ジャンルの一覧の1件（曲は含めない。曲は`get_genre_tracks`で取得する）
+/// ジャンル・作曲者の一覧の1件（値ごとに曲をまとめたもの）
+///
+/// 曲は含めない。曲は`get_genre_tracks`・`get_composer_tracks`で取得する。
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct GenreSummary {
+pub struct TagValueSummary {
     pub name: String,
     pub track_count: i32,
     pub total_duration: i32,

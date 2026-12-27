@@ -54,6 +54,12 @@ const SCREENS = {
     icon: ICONS.book,
     label: () => m.sidebar.genres
   },
+  composers: {
+    route: 'library/composers',
+    section: 'browse',
+    icon: ICONS.feather,
+    label: () => m.sidebar.composers
+  },
   folders: {
     route: 'library/folders',
     section: 'browse',
