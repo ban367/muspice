@@ -2966,7 +2966,8 @@ ADR-063・ADR-066で、グリッドで選んだ項目と、曲の一覧で選ん
 
 ### 採用
 
-- **対応するOSは、macOSだけにする**（利用者が選んだ。#387）。`overview.md`・`README.md`・`non-functional.md`に書く。最小のmacOSの版と、対応するCPUは、リリースの準備（#303）で決める
+- **対応するOSは、macOSだけにする**（利用者が選んだ。#387）。`overview.md`・`README.md`・`non-functional.md`に書く。対応するCPUは、リリースの準備（#303）で決める
+- **最小の版は、macOS 13.3にする**（`tauri.conf.json`の`macOS.minimumSystemVersion`。2026-12-28に追加。#303）。画面のコードは、Vite（既定の対象の`baseline-widely-available`）もTailwind CSS 4も、Safari 16.4以降を前提に出力する。WebView（WKWebView）の版はOSに付いてくるため、Safari 16.4が入るmacOS 13.3より前では、画面が崩れたり動かなかったりする。Tauriの既定（10.13）のままだと、そのようなMacでも起動できてしまう
 - **配布の対象を、macOSの形式（`app`・`dmg`）に絞る**（`tauri.conf.json`の`bundle.targets`）
 - **Linuxは、CIでチェックと配布物のビルドを通すが、動作は保証しない**。fmt・clippy・テストの主なジョブがLinuxで動いており、Linuxでビルドできる状態を保つと、OSに頼らないコードの不具合を見つけやすい。CIのビルドテスト（必須チェックの`Build Test (ubuntu-latest)`）を続けるため、`tauri.linux.conf.json`で、Linuxの配布物を`.deb`だけにする
 - **Windowsには対応しない**。CIにWindowsのジョブを足さない。多重起動の防止（`tauri-plugin-single-instance`）と、パスの区切りの直しは行わない
@@ -2984,6 +2985,7 @@ ADR-063・ADR-066で、グリッドで選んだ項目と、曲の一覧で選ん
 
 - 利点: 確かめられるOSだけを、対応すると言える。配布物の設定・署名・公証・最小の版を、macOSだけで決められる。多重起動の防止など、macOSで要らない仕組みを持たない
 - 欠点: Windows・Linuxの利用者には配らない。Linuxでビルドして使う人は、多重起動で同じDBを2つのプロセスが開くことがある。対応しないOSのためのコードが残り、確かめられないまま古くなることがある。CIのビルドテストは、対応するOSの配布物ではない
+- 欠点（最小の版）: macOS 13.3〜26の実機では確かめていない。動かないと分かったら、最小の版を上げる
 - 確認: 手元（macOS）の`tauri build --debug`で、`.app`と`.dmg`だけができること（`.dmg`の最後のFinderでの並べ方は、手元の自動の実行ではAppleScriptを使えず失敗するため、CIと同じく`CI=true`で省いて確かめた）。CIのビルドテスト（Linux）が、`.deb`だけを作って通ること
 
 ## ADR-091: 依存ライブラリのライセンスの一覧を、ビルドの時にリポジトリのスクリプトで作り、アプリの中で表示する
