@@ -24,6 +24,7 @@ use crate::file_organize::{DirCache, Template};
 use crate::library::{modified_at_of, to_count};
 use crate::library_folder::{find_all_folders, folders_overlap, normalize_folder_path};
 use crate::metadata::MAX_ALBUM_ART_BYTES;
+use crate::quit_guard::{self, Work};
 use crate::repository::TransferTrack;
 use crate::settings::Language;
 use crate::smart_playlist::EvalContext;
@@ -549,9 +550,7 @@ fn source_extras(dir_cache: &mut DirCache, track_path: &Path) -> Vec<SourceExtra
 fn summarize_plan(plan: &SyncPlan, free_bytes: i64) -> AppResult<DeviceSyncPlan> {
     let copy_bytes = plan.copy_bytes();
     let extra_copy_bytes = plan.extra_copy_bytes();
-    // 削除を先に行うため、削除で空く容量を差し引く
-    let required_bytes =
-        (copy_bytes + extra_copy_bytes - plan.delete_bytes - plan.extra_delete_bytes).max(0);
+    let required_bytes = plan.required_bytes();
     Ok(DeviceSyncPlan {
         copy_count: to_count(plan.to_copy.len())?,
         copy_bytes,
@@ -748,6 +747,7 @@ pub async fn run_device_sync(
         let _running = sync_state
             .begin()
             .ok_or_else(|| AppError::Busy(crate::error::reason::OTHER_SYNC_RUNNING.to_string()))?;
+        let _work = quit_guard::begin(&app_handle, Work::DeviceSync);
         let state = app_handle.state::<AppState>();
 
         sync_device(

@@ -2,6 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- 対応する言語。宣言しないと、macOSはアプリを英語だけとみなし、確認のダイアログの「キャンセル」に
+	     Escキーを割り当てない（ファイルを選ぶダイアログなど、OSの部品も英語になる）（ADR-109） -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ja</string>
+		<string>en</string>
+	</array>
 	<!-- AppleScriptからの操作を受け付ける（辞書は`scripting/Muspice.sdef`。ADR-186） -->
 	<key>NSAppleScriptEnabled</key>
 	<true/>

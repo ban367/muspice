@@ -22,14 +22,12 @@ permissions:
   contents: read
 
 jobs:
+  # PR: 確かめた結果を表示するだけ（トークンは読み取りだけ）
   check:
     name: Node.js version
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      # Issueを立てる・書き換えるため（PRの実行では使わない）
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,8 +40,31 @@ jobs:
           node-version-file: '.node-version'
 
       - name: Check Node.js version
+        run: node scripts/check-node-version.mjs
+
+  # 定期実行・手動の実行: 遅れていればIssueで知らせる
+  report:
+    name: Node.js version (report)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Issueを立てる・書き換えるため
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: '.node-version'
+
+      - name: Check Node.js version
         env:
           GH_TOKEN: ${{ github.token }}
           # Issueはリポジトリの持ち主（ban367）にアサインする
           ISSUE_ASSIGNEE: ${{ github.repository_owner }}
-        run: node scripts/check-node-version.mjs ${{ github.event_name != 'pull_request' && '--issue' || '' }}
+        run: node scripts/check-node-version.mjs --issue

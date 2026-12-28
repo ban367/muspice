@@ -1,11 +1,14 @@
 mod ai_shuffle;
 mod album_art;
 mod ape_tag;
+#[cfg(target_os = "macos")]
+mod app_delegate;
 mod atomic_file;
 mod backup;
 mod backup_folder;
 mod cancel_scope;
 mod commands;
+mod copy_temp;
 mod cue;
 mod datetime;
 mod db;
@@ -48,6 +51,7 @@ mod playback;
 mod playback_state;
 mod playlist;
 mod playlist_export;
+mod quit_guard;
 mod rating_tag;
 mod removed_tracks;
 mod repository;
@@ -108,9 +112,10 @@ use commands::{
     restore_playlist_tracks, restore_removed_tracks, run_device_sync, save_playback_state,
     save_resume_position, save_settings, search_tracks, set_album_art, set_favorite,
     set_mini_player, set_music_folder, set_now_playing, set_playlist_description, set_rating,
-    show_in_folder, start_loudness_scan, take_opened_files, take_pending_playback_controls,
-    take_startup_notices, undo_tag_write, update_multiple_tracks_metadata, update_smart_playlist,
-    update_sync_device, update_track_metadata,
+    set_window_close_guard, show_in_folder, start_loudness_scan, take_opened_files,
+    take_pending_playback_controls, take_startup_notices, undo_tag_write,
+    update_multiple_tracks_metadata, update_smart_playlist, update_sync_device,
+    update_track_metadata,
 };
 use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
 use commands::{clear_play_history, delete_play_history, reset_play_counts, restore_plays};
@@ -146,6 +151,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             cancel_import,
             take_opened_files,
             take_startup_notices,
+            set_window_close_guard,
             log_frontend_message,
             get_library_folders,
             remove_library_folder,
@@ -321,6 +327,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             events::TracksEdited,
             events::TagsWritten,
             events::TrackEditorChanged,
+            events::WindowCloseBlocked,
             events::ShowAboutDialog,
             events::OpenImportDialog,
             events::ImportFilesRequested,
@@ -630,6 +637,9 @@ pub fn run() {
             // Dockのアイコンのメニュー（再生中の曲と再生の操作。常駐の設定によらず出す）
             #[cfg(target_os = "macos")]
             dock_menu::install(app.handle());
+            // 処理の途中・保存していない変更がある時に、終了してよいかを確かめる
+            #[cfg(target_os = "macos")]
+            quit_guard::install(app.handle());
             // 曲のファイルを、ウィンドウの外（Finderなど）へドラッグできるようにする
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
@@ -810,12 +820,15 @@ pub fn run() {
                 }
             }
         })
+        // 起動の途中で失敗した時も、ウィンドウを閉じる処理が使うため、`setup`より前に置く
+        .manage(quit_guard::QuitGuard::default())
         .on_window_event(|window, event| {
-            // 曲の情報の編集画面を閉じたら、メインウィンドウを操作できるように戻す
-            if let tauri::WindowEvent::Destroyed = event
-                && window.label() == commands::TRACK_EDITOR_WINDOW
-            {
-                commands::on_track_editor_closed(window.app_handle());
+            if let tauri::WindowEvent::Destroyed = event {
+                quit_guard::forget_window(window.app_handle(), window.label());
+                // 曲の情報の編集画面を閉じたら、メインウィンドウを操作できるように戻す
+                if window.label() == commands::TRACK_EDITOR_WINDOW {
+                    commands::on_track_editor_closed(window.app_handle());
+                }
             }
             // 編集画面を開いている間に、メインウィンドウを押した・アプリを前面に出した時は、
             // 編集画面へ戻す（編集画面を閉じるまで、メインウィンドウを操作させない）
@@ -824,14 +837,23 @@ pub fn run() {
             {
                 commands::focus_track_editor(window.app_handle());
             }
-            // メニューバーに常駐している間は、メインウィンドウを閉じても終了せず、隠すだけにする
-            // （再生を続ける。アイコンのメニューから、もう一度表示できる）
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == tray::MAIN_WINDOW
-                && tray::stays_in_menu_bar(window.app_handle())
-            {
-                api.prevent_close();
-                let _ = window.hide();
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if window.label() != tray::MAIN_WINDOW {
+                    // 編集画面・設定は、保存していない変更があれば、画面が確かめてから閉じる
+                    if quit_guard::blocks_window_close(app, window.label()) {
+                        api.prevent_close();
+                    }
+                } else if tray::stays_in_menu_bar(app) {
+                    // メニューバーに常駐している間は、メインウィンドウを閉じても終了せず、隠すだけにする
+                    // （再生を続ける。アイコンのメニューから、もう一度表示できる）
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if quit_guard::needs_confirmation(app) {
+                    // 閉じるとアプリが終わるため、終了と同じく確かめる
+                    api.prevent_close();
+                    quit_guard::quit(app);
+                }
             }
         })
         .build(tauri::generate_context!())

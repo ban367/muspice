@@ -30,6 +30,7 @@ use crate::models::Track;
 use crate::music_folder_copy::{
     COPY_BUFFER_SIZE, CopySource, PlannedCopy, copy_files, copy_folder_images, remove_copy,
 };
+use crate::quit_guard::{self, Work};
 use crate::settings::{Language, SettingsState};
 use crate::state::AppState;
 use crate::track_relink::MissingTrackIndex;
@@ -426,6 +427,7 @@ pub(crate) fn import_and_notify(
     copy: Option<&CopyDestination>,
 ) -> AppResult<ImportRun> {
     let state = app_handle.state::<AppState>();
+    let _work = quit_guard::begin(app_handle, Work::Import);
     let run = import_scanned(
         &state,
         files,
@@ -929,6 +931,11 @@ fn import_with_copy(
     // 4. コピーして登録する（3の途中で中止した場合は、コピーしない）
     let mut buffer = vec![0u8; COPY_BUFFER_SIZE];
     let copies: &[PlannedCopy] = if result.cancelled { &[] } else { &plan.copies };
+    // 前のコピーが異常終了して残ったファイルを消す
+    crate::copy_temp::remove_leftovers(
+        copies.iter().map(|planned| planned.target.as_path()),
+        crate::copy_temp::STALE_AGE,
+    );
     let (copied, failure) =
         copy_and_register(copies, &copy.folder, state, on_progress, &mut result)?;
     for planned in &copied {
