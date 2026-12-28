@@ -130,7 +130,7 @@ sequenceDiagram
 - ウィンドウへドロップする（`import_dropped_files`。macOS）: `FileDropZone`がドロップを受け取り、名前だけをRust側へ伝える。パスは、Rust側（`dropped_files.rs`）がOSのドラッグ用のペーストボードから読む（Tauriのファイルドロップは使えない。ADR-018）
 - Finderの「このアプリで開く」・Dockのアイコンへのドロップ（ファイルの関連付け。`opened_files.rs`）: Rust側がインポートしてから`TracksOpened`で知らせ、フロントエンドが`take_opened_files`で曲を受け取って再生する
 
-選ぶ・ドロップで始めた時は、進み具合と結果をインポートダイアログに表示する（実行と状態は`importer`ストアが持つ）。「このアプリで開く」などで開いた時は、ダイアログを出さず、取り込めなかったファイルだけをトーストで知らせる（`openedFiles.ts`）。
+選ぶ・ドロップで始めた時は、進み具合と結果をインポートダイアログに表示する（実行と状態は`importer`ストアが持つ）。「このアプリで開く」などで開いた時は、進み具合は出さず、取り込めなかったファイルだけを知らせる（`openedFiles.ts`。1件はトースト、2件以上は`OperationFailuresDialog`に理由の一覧。ADR-143）。
 
 #### 音楽フォルダへのコピー
 

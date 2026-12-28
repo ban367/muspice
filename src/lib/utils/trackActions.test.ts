@@ -33,7 +33,7 @@ import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { notifications } from '#lib/stores/error.svelte.js';
 import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
 import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
-import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
+import { operationFailuresDialog } from '#lib/stores/operationFailures.svelte.js';
 import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import {
   canResetPlayCounts,
@@ -63,7 +63,7 @@ beforeEach(() => {
   for (const dialog of [tagToolsDialog, fileOrganizeDialog, convertDialog, loudnessScanDialog]) {
     dialog.close();
   }
-  while (ratingFailuresDialog.current) ratingFailuresDialog.close();
+  while (operationFailuresDialog.current) operationFailuresDialog.close();
 });
 
 describe('曲のコピー', () => {
@@ -227,7 +227,7 @@ describe('評価', () => {
       queryKeys.syncSelectionSummaries
     ]);
     expect(messages()).toEqual(['2曲の評価を変更しました']);
-    expect(ratingFailuresDialog.current).toBeNull();
+    expect(operationFailuresDialog.current).toBeNull();
   });
 
   it('1曲の時は、星を押した時と同じく、知らせない', async () => {
@@ -254,7 +254,8 @@ describe('評価', () => {
     await rateTracks(queryClient, tracks, 10);
 
     expect(ratings()).toEqual([10, 2]);
-    expect(ratingFailuresDialog.current).toEqual({
+    expect(operationFailuresDialog.current).toEqual({
+      title: '評価の結果',
       summary: '1曲の評価を変更しました（1曲は変更に失敗）',
       errors: ['/music/b.flac: ファイルが見つかりません']
     });
@@ -295,14 +296,15 @@ describe('評価', () => {
     await rateTracks(queryClient, [rated('a')], 2);
     await rateTracks(queryClient, [rated('b')], 2);
 
-    expect(ratingFailuresDialog.current).toEqual({
+    expect(operationFailuresDialog.current).toEqual({
+      title: '評価の結果',
       summary: '評価の変更に失敗しました',
       errors: ['/music/a.flac: x']
     });
-    ratingFailuresDialog.close();
-    expect(ratingFailuresDialog.current?.errors).toEqual(['/music/b.flac: x']);
-    ratingFailuresDialog.close();
-    expect(ratingFailuresDialog.current).toBeNull();
+    operationFailuresDialog.close();
+    expect(operationFailuresDialog.current?.errors).toEqual(['/music/b.flac: x']);
+    operationFailuresDialog.close();
+    expect(operationFailuresDialog.current).toBeNull();
     // 1曲も変わらなければ、何も取り直さない
     expect(invalidate).not.toHaveBeenCalled();
   });

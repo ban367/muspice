@@ -8,6 +8,7 @@
  */
 import { commands, events } from '#lib/bindings.js';
 import { handleError, showWarning } from './error.svelte.js';
+import { operationFailuresDialog } from './operationFailures.svelte.js';
 import { playNow } from './player.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { stopListening } from '#lib/utils/listen.js';
@@ -15,8 +16,18 @@ import { stopListening } from '#lib/utils/listen.js';
 /** 開かれた曲を受け取り、再生する */
 async function playOpenedFiles(): Promise<void> {
   const opened = await commands.takeOpenedFiles();
-  if (opened.errors.length > 0) {
-    showWarning(m.openedFiles.failed(opened.errors[0], opened.errors.length - 1));
+  if (opened.errors.length === 1) {
+    // 1件なら、理由がすべて通知に収まる
+    showWarning(m.openedFiles.failed(opened.errors[0]));
+  } else if (opened.errors.length > 1) {
+    operationFailuresDialog.show({
+      title: m.openedFiles.resultTitle,
+      summary:
+        opened.tracks.length === 0
+          ? m.openedFiles.allFailed
+          : m.openedFiles.partiallyOpened(opened.tracks.length, opened.errors.length),
+      errors: opened.errors
+    });
   }
   playNow(opened.tracks);
 }
