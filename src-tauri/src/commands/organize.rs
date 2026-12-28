@@ -544,6 +544,8 @@ fn execute_plan(
 
     let moved: Vec<PlannedMove> = moved.into_iter().cloned().collect();
     file_organize::tidy_folders(&moved, execution.discard);
+    // フォルダの画像も移した後で、移した曲の印を付け直す
+    crate::sidecar::refresh_unchecked(state);
     result.moved_count = to_count(moved.len())?;
 
     log::info!(

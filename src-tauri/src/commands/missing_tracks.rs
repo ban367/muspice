@@ -101,7 +101,9 @@ pub async fn locate_track_file(track_id: String, app: AppHandle) -> AppResult<Op
         let relinked = {
             // 再スキャンの途中（見つからない曲にしてから、移動の先に結び付けるまでの間）と重ねない
             let _scan = state.lock_library_scan();
-            relink_to_file(&state, &track_id, &path)?
+            let relinked = relink_to_file(&state, &track_id, &path)?;
+            crate::sidecar::refresh_unchecked(&state);
+            relinked
         };
         // 曲のIDは同じまま、ファイルが変わる。画像を読み直させる
         state.invalidate_album_art(std::slice::from_ref(&track_id));
@@ -126,7 +128,9 @@ pub async fn find_missing_tracks_in_folder(
         let state = app.state::<AppState>();
         let result = {
             let _scan = state.lock_library_scan();
-            search_folder(&state, &folder)?
+            let result = search_folder(&state, &folder)?;
+            crate::sidecar::refresh_unchecked(&state);
+            result
         };
         log::info!(
             "Searched a folder for missing tracks: relinked={}, remaining={}",

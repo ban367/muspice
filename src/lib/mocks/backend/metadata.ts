@@ -12,7 +12,8 @@ import type {
   TagUndoResult,
   TagWriteKind,
   TagWriteSummary,
-  Track
+  Track,
+  TrackLyrics
 } from '#lib/types/models.js';
 import { parseDate } from '#lib/utils/metadataForm.js';
 import { splitValues, VALUE_SEPARATOR } from '#lib/utils/multiValue.js';
@@ -453,6 +454,20 @@ function tagsOf(s: MockState, track: Track): Metadata {
   );
 }
 
+/**
+ * 曲の歌詞（なければnull）
+ *
+ * 実装と同じく、曲と同じ名前の.lrcファイルを優先し、なければ埋め込みの歌詞（タグ）を返す。
+ */
+export function trackLyrics(s: MockState, trackId: string): TrackLyrics | null {
+  const lrc = FIXTURE_LRC_FILES.get(trackId);
+  if (lrc !== undefined) return { text: lrc, source: 'lrcFile' };
+  // 編集画面で入れた歌詞（空にした場合は、歌詞なし）を、最初からある歌詞より優先する
+  const tags = s.fileOnlyTags.get(trackId);
+  const embedded = tags && 'lyrics' in tags ? tags.lyrics : FIXTURE_EMBEDDED_LYRICS.get(trackId);
+  return embedded ? { text: embedded, source: 'embedded' } : null;
+}
+
 /** `commands/metadata_cmd.rs`のコマンド */
 export function metadataHandlers(
   s: MockState
@@ -469,17 +484,10 @@ export function metadataHandlers(
 > {
   return {
     getTrackTags: (trackId) => getTrackTags(s, trackId),
-    // 実装と同じく、曲と同じ名前の.lrcファイルを優先し、なければ埋め込みの歌詞（タグ）を返す
     getTrackLyrics: (trackId) => {
       validateTrackId(trackId);
       findTrack(s, trackId);
-      const lrc = FIXTURE_LRC_FILES.get(trackId);
-      if (lrc !== undefined) return { text: lrc, source: 'lrcFile' };
-      // 編集画面で入れた歌詞（空にした場合は、歌詞なし）を、最初からある歌詞より優先する
-      const tags = s.fileOnlyTags.get(trackId);
-      const embedded =
-        tags && 'lyrics' in tags ? tags.lyrics : FIXTURE_EMBEDDED_LYRICS.get(trackId);
-      return embedded ? { text: embedded, source: 'embedded' } : null;
+      return trackLyrics(s, trackId);
     },
     updateTrackMetadata: (trackId, metadata) => updateTrackMetadata(s, trackId, metadata),
     updateMultipleTracksMetadata: (trackIds, metadata) => {

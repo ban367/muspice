@@ -271,10 +271,9 @@ pub fn copy_files(planned: &PlannedCopy, buffer: &mut [u8]) -> AppResult<CopiedF
     // しないように（`own_writes`）
     crate::own_writes::record(&planned.target);
 
-    let lyrics = planned
-        .lyrics
-        .as_ref()
-        .map(|(from, to)| copy_no_replace(from, to, buffer));
+    let lyrics = planned.lyrics.as_ref().map(|(from, to)| {
+        copy_no_replace(from, to, buffer).inspect(|_| crate::own_writes::record(to))
+    });
     Ok(CopiedFiles {
         size,
         lyrics_copied: matches!(lyrics, Some(Ok(_))),
@@ -353,8 +352,10 @@ pub fn copy_folder_images(copied: &[&PlannedCopy], buffer: &mut [u8]) {
             let Some(name) = image.file_name() else {
                 continue;
             };
-            if let Err(e) = copy_no_replace(image, &to_dir.join(name), buffer) {
-                log::info!("Did not copy folder image: {}: {}", image.display(), e);
+            let to = to_dir.join(name);
+            match copy_no_replace(image, &to, buffer) {
+                Ok(_) => crate::own_writes::record(&to),
+                Err(e) => log::info!("Did not copy folder image: {}: {}", image.display(), e),
             }
         }
     }

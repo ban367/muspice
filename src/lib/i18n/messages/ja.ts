@@ -1542,6 +1542,14 @@ export const ja = {
         is: 'である',
         isNot: 'でない'
       },
+      albumArt: {
+        is: 'がある',
+        isNot: 'がない'
+      },
+      lyrics: {
+        is: 'がある',
+        isNot: 'がない'
+      },
       inMusicFolder: {
         is: 'の中にある',
         isNot: 'の外にある'
@@ -1599,6 +1607,8 @@ export const ja = {
       favorite: (value: boolean): string => (value ? 'お気に入り' : 'お気に入りではない'),
       compilation: (value: boolean): string =>
         value ? 'コンピレーション' : 'コンピレーションではない',
+      albumArt: (value: boolean): string => `アルバムアートが${value ? 'ある' : 'ない'}`,
+      lyrics: (value: boolean): string => `歌詞が${value ? 'ある' : 'ない'}`,
       /** 条件のまとまり（1つの条件として出すため、つなぐ言葉で組み合わせ方を示す） */
       group: (rules: string[], matchMode: 'all' | 'any') =>
         rules.join(matchMode === 'all' ? ' かつ ' : ' または '),

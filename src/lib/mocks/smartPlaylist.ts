@@ -32,6 +32,10 @@ export interface SmartPlaylistContext {
    * 空。ADR-127）
    */
   smartPlaylistMembers?: (smartPlaylistId: string) => ReadonlySet<string>;
+  /** 曲にアルバムアートがあるか（「アルバムアートがある」の条件に使う。ADR-192） */
+  hasAlbumArt?: (track: Track) => boolean;
+  /** 曲に歌詞があるか（「歌詞がある」の条件に使う。ADR-192） */
+  hasLyrics?: (track: Track) => boolean;
 }
 
 /** 条件の誤りを説明する文（誤りがなければnull。Rustの`validate_rules`に対応） */
@@ -108,6 +112,8 @@ function ruleError(rule: SmartRule): string | null {
       return '条件のまとまりの中に、まとまりは入れられません';
     case 'favorite':
     case 'compilation':
+    case 'albumArt':
+    case 'lyrics':
     case 'inMusicFolder':
     case 'missing':
       return null;
@@ -257,6 +263,11 @@ function matchesSmartRule(track: Track, rule: SmartRule, context: SmartPlaylistC
       return track.isFavorite === rule.value;
     case 'compilation':
       return track.compilation === rule.value;
+    // 曲のデータには含まれないため、状況から求める（実装は、DBに記録した印を見る）
+    case 'albumArt':
+      return (context.hasAlbumArt?.(track) ?? false) === rule.value;
+    case 'lyrics':
+      return (context.hasLyrics?.(track) ?? false) === rule.value;
     case 'inMusicFolder':
       // 音楽フォルダが未設定なら、どの曲も中にない（Rust側と同じ）
       return (

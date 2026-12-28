@@ -777,7 +777,10 @@ fn import_scanned(
     // 自動の再スキャンと同じファイルを同時に登録しないよう、終わるまで待ってから始める
     let _scan = state.lock_library_scan();
     if let Some(copy) = copy {
-        let mut run = import_with_copy(state, files, folders, duplicate_action, copy, on_progress)?;
+        let run = import_with_copy(state, files, folders, duplicate_action, copy, on_progress);
+        // 途中で失敗した場合も、それまでに登録した曲はライブラリに残る
+        crate::sidecar::refresh_unchecked(state);
+        let mut run = run?;
         if let ImportRun::Imported(report) = &mut run {
             let skipped: usize = folders.iter().map(|folder| folder.removed_skipped).sum();
             report.result.removed_skipped_count = to_count(skipped)?;
@@ -815,6 +818,7 @@ fn import_scanned(
         )?;
         result.merge(folder_result);
     }
+    crate::sidecar::refresh_unchecked(state);
     Ok(ImportRun::Imported(ImportReport {
         result,
         placed: HashMap::new(),
@@ -1421,6 +1425,7 @@ pub(super) fn create_track_from_file(file_path: &Path) -> AppResult<Track> {
         is_missing: false,
         compilation: file_info.metadata.compilation == Some(true),
         details: file_info.details,
+        embedded: file_info.embedded,
     })
 }
 

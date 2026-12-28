@@ -41,6 +41,8 @@ export type RuleField =
   | DateField
   | 'favorite'
   | 'compilation'
+  | 'albumArt'
+  | 'lyrics'
   | 'inMusicFolder'
   | 'analyzedKey'
   | 'playlist'
@@ -51,7 +53,7 @@ export type RuleField =
 export type RuleKind = SingleRule['kind'];
 
 /**
- * お気に入り・コンピレーション・音楽フォルダの中にあるか・見つからないか・プレイリスト
+ * お気に入り・コンピレーション・アルバムアートや歌詞があるか・音楽フォルダの中にあるか・見つからないか・プレイリスト
  * （オートプレイリスト）に入っているかの比べ方（保存する条件では、プレイリスト以外は`value`の真偽にする）
  */
 export type FavoriteOp = 'is' | 'isNot';
@@ -81,6 +83,8 @@ export const RULE_FIELDS: Record<RuleField, RuleFieldDefinition> = {
   genre: { kind: 'text' },
   comment: { kind: 'text' },
   compilation: { kind: 'compilation' },
+  albumArt: { kind: 'albumArt' },
+  lyrics: { kind: 'lyrics' },
   year: { kind: 'number', input: 'integer' },
   rating: { kind: 'number', input: 'rating' },
   favorite: { kind: 'favorite' },
@@ -193,6 +197,8 @@ export function opsFor(field: RuleField): readonly RuleOp[] {
       return withoutEmpty(DATE_OPS);
     case 'favorite':
     case 'compilation':
+    case 'albumArt':
+    case 'lyrics':
     case 'inMusicFolder':
     case 'missing':
     case 'playlist':
@@ -269,6 +275,8 @@ export function needsValue(draft: Pick<RuleDraft, 'field' | 'op'>): boolean {
   switch (RULE_FIELDS[draft.field].kind) {
     case 'favorite':
     case 'compilation':
+    case 'albumArt':
+    case 'lyrics':
     case 'inMusicFolder':
     case 'missing':
       return false;
@@ -404,6 +412,8 @@ function toRuleDraft(rule: SingleRule, key: number): RuleDraft {
       };
     case 'favorite':
     case 'compilation':
+    case 'albumArt':
+    case 'lyrics':
     case 'inMusicFolder':
     case 'missing':
       return {
@@ -515,6 +525,8 @@ function toRule(draft: RuleDraft): SingleRule | SmartRuleError {
     }
     case 'favorite':
     case 'compilation':
+    case 'albumArt':
+    case 'lyrics':
     case 'inMusicFolder':
     case 'missing':
       return { kind: definition.kind, value: draft.op === 'is' };
@@ -641,6 +653,8 @@ export function ruleFieldLabel(field: RuleField): string {
       return m.smartPlaylist.smartPlaylistField;
     case 'missing':
       return m.smartPlaylist.missingField;
+    case 'albumArt':
+      return m.common.albumArt;
     default:
       return m.fields[field];
   }
@@ -726,6 +740,10 @@ export function describeRule(rule: SmartRule, names: RulePlaylistNames = NO_NAME
       return describe.favorite(rule.value);
     case 'compilation':
       return describe.compilation(rule.value);
+    case 'albumArt':
+      return describe.albumArt(rule.value);
+    case 'lyrics':
+      return describe.lyrics(rule.value);
     case 'inMusicFolder':
       return describe.inMusicFolder(rule.value);
     case 'missing':

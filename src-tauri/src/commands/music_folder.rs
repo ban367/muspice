@@ -668,6 +668,7 @@ fn change_music_folder(
 
     let created = create_if_missing && create_default_folder(folder)?;
     let applied = apply_change(state, &path, replace, on_progress);
+    crate::sidecar::refresh_unchecked(state);
     if created && applied.is_err() {
         let _ = std::fs::remove_dir(folder);
     }

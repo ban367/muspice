@@ -533,6 +533,47 @@ fn test_copying_files_places_them_in_the_music_folder() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 取り込んだ曲には、フォルダの画像・歌詞ファイルがあるかを記録する（コピーした場合は、コピー先で見る。ADR-192）
+#[test]
+fn test_importing_records_folder_images_and_lyrics_files() {
+    for copies in [false, true] {
+        let dir = crate::test_support::TempDir::new();
+        let album = dir.path().join("album");
+        std::fs::create_dir_all(&album).unwrap();
+        crate::metadata::test_images::write_wav(&album.join("1.wav"));
+        crate::metadata::test_images::write_wav(&album.join("2.wav"));
+        std::fs::write(album.join("1.lrc"), "[00:01.00]歌詞").unwrap();
+        let cover = crate::metadata::test_images::jpeg(8, 8);
+        std::fs::write(album.join("cover.jpg"), cover).unwrap();
+        let state = test_state();
+
+        if copies {
+            let copy = music_folder(&state, dir.path());
+            import_copying(&state, &[], &[album], &copy);
+        } else {
+            let folders = [ScannedImportFolder::scan(&state, &album).unwrap()];
+            import_scanned(&state, &[], &folders, DuplicateAction::Skip, None, &|_| {}).unwrap();
+        }
+
+        let mut found: Vec<_> = state
+            .with_db(|db| crate::repository::find_sidecar_states(db))
+            .unwrap()
+            .into_iter()
+            .map(|track| {
+                let recorded = track.recorded.unwrap();
+                let name = Path::new(&track.file_path).file_name().unwrap().to_owned();
+                (name, recorded.folder_art, recorded.lyrics_file)
+            })
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [("1.wav".into(), true, true), ("2.wav".into(), true, false)],
+            "copies: {copies}"
+        );
+    }
+}
+
 /// 途中のバッチを登録できなかった場合も、それまでに登録した曲のフォルダの画像はコピーする
 #[test]
 fn test_folder_images_are_copied_for_tracks_registered_before_a_failure() {

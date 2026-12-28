@@ -18,6 +18,8 @@ import {
   type SmartPlaylistContext,
   smartRulesError
 } from '../smartPlaylist.js';
+import { albumArtOf } from './albumArt.js';
+import { trackLyrics } from './metadata.js';
 import { newPlaylist, nextPosition, validatePlaylistName } from './playlists.js';
 import { fail, now, UUID_PATTERN } from './shared.js';
 import type { MockState } from './state.js';
@@ -46,7 +48,9 @@ const smartContext = (
     new Set(
       s.playlists.find((p) => p.id === playlistId)?.tracks.map((entry) => entry.trackId) ?? []
     ),
-  smartPlaylistMembers: smartPlaylistMembers(s, visiting)
+  smartPlaylistMembers: smartPlaylistMembers(s, visiting),
+  hasAlbumArt: (track) => albumArtOf(s, track).info !== null,
+  hasLyrics: (track) => trackLyrics(s, track.id) !== null
 });
 
 /**

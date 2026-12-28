@@ -61,6 +61,7 @@ mod resume_positions;
 mod scripting;
 mod search_text;
 mod settings;
+mod sidecar;
 mod smart_playlist;
 mod startup;
 mod state;

@@ -1218,6 +1218,33 @@ fn test_file_metadata_and_rating_round_trip() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 埋め込みのアルバムアート・歌詞があるか（オートプレイリストの条件に使う。ADR-192）
+#[test]
+fn test_embedded_content_follows_the_file() {
+    let dir = crate::test_support::TempDir::new();
+    let file = dir.path().join("a.wav");
+    write_test_wav(&file);
+    let embedded_flags = || {
+        let embedded = extract_all_file_info(&file).unwrap().embedded;
+        (embedded.art, embedded.lyrics)
+    };
+    assert_eq!(embedded_flags(), (false, false));
+
+    set_file_album_art(&file, &embedded(jpeg(8, 8), "image/jpeg")).unwrap();
+    assert_eq!(embedded_flags(), (true, false));
+
+    let lyrics = |text: &str| Metadata {
+        lyrics: Some(text.to_string()),
+        ..Metadata::default()
+    };
+    update_file_metadata(&file, &lyrics("一行目\n二行目"), false).unwrap();
+    assert_eq!(embedded_flags(), (true, true));
+
+    assert!(remove_file_album_art(&file).unwrap());
+    update_file_metadata(&file, &lyrics(""), false).unwrap();
+    assert_eq!(embedded_flags(), (false, false));
+}
+
 #[test]
 fn test_validate_rating() {
     assert!(validate_rating(0).is_ok());

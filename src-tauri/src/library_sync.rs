@@ -24,6 +24,7 @@ use crate::library_folder::{
 };
 use crate::repository::{count_tracks_under, find_all_track_file_states};
 use crate::settings::{Settings, SettingsState};
+use crate::sidecar::is_sidecar_name;
 use crate::state::AppState;
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
@@ -346,10 +347,12 @@ fn app_directories(app: &AppHandle) -> Vec<PathBuf> {
 /// ライブラリに影響しうる変更か
 ///
 /// - 音楽ファイル（追加・変更・削除）
+/// - フォルダの画像（`cover.jpg`など）・歌詞ファイル（`.lrc`）（あるかどうかを、オートプレイリストの
+///   条件に使う。ADR-192）
 /// - 今あるフォルダ（移動・コピーされてきたフォルダ）
 /// - なくなったパスのうち、ライブラリの曲を含むもの（フォルダごと消された・移された場合）
 ///
-/// なくなった一時ファイル・画像などで再スキャン（フォルダ全体の走査）をしないよう、
+/// なくなった一時ファイル・ほかの画像などで再スキャン（フォルダ全体の走査）をしないよう、
 /// なくなったパスは曲を含む場合だけにする。
 fn is_relevant_change(
     path: &Path,
@@ -359,7 +362,7 @@ fn is_relevant_change(
     if ignored.iter().any(|dir| path.starts_with(dir)) {
         return false;
     }
-    if is_track_file(path) {
+    if is_track_file(path) || is_sidecar_name(path) {
         return true;
     }
     if path.exists() {
@@ -483,9 +486,11 @@ fn rescan_changed_folders(app: &AppHandle, paths: &[PathBuf], ignored: &[PathBuf
     }
 }
 
-/// ライブラリフォルダの外の、音楽ファイルの変更か（アプリのデータのフォルダの中は除く）
+/// ライブラリフォルダの外の、音楽ファイル（と、フォルダの画像・歌詞ファイル）の変更か
+///
+/// アプリのデータのフォルダの中は除く。
 fn is_outside_change(folders: &[FolderRecord], ignored: &[PathBuf], path: &Path) -> bool {
-    is_supported_audio_file(path)
+    (is_supported_audio_file(path) || is_sidecar_name(path))
         && !ignored.iter().any(|dir| path.starts_with(dir))
         && !folders
             .iter()
@@ -631,6 +636,7 @@ mod tests {
         let outside = |path: &str| is_outside_change(&folders, &ignored, Path::new(path));
 
         assert!(outside("/Users/me/Downloads/new.mp3"));
+        assert!(outside("/Users/me/Downloads/cover.jpg"));
         assert!(!outside("/Users/me/Downloads/notes.txt"));
         assert!(!outside("/music/Artist/01.mp3"));
         assert!(!outside("/app/data/backup.flac"));
@@ -710,8 +716,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("muspice-sync-test-{}", std::process::id()));
         let app_data = dir.join("app-data");
         fs::create_dir_all(&app_data).unwrap();
-        let cover = dir.join("cover.jpg");
-        fs::write(&cover, b"").unwrap();
+        let photo = dir.join("photo.jpg");
+        fs::write(&photo, b"").unwrap();
         let song = dir.join("01.flac");
         fs::write(&song, b"").unwrap();
         let ignored = [app_data.clone()];
@@ -730,8 +736,11 @@ mod tests {
         assert!(relevant(&removed_album));
         assert!(!relevant(&dir.join("download.part")));
         assert!(!relevant(&dir.join("removed-empty-folder")));
-        // 音楽ファイル以外の、今あるファイルは含めない
-        assert!(!relevant(&cover));
+        // フォルダの画像・歌詞ファイル（なくなったものも。ADR-192）
+        assert!(relevant(&dir.join("cover.jpg")));
+        assert!(relevant(&dir.join("01.lrc")));
+        // ほかの、今あるファイルは含めない
+        assert!(!relevant(&photo));
         // アプリのデータの中の変更は含めない（DBの書き込みで再スキャンを繰り返さない）
         assert!(!relevant(&app_data.join("muspice.db-journal")));
         assert!(!relevant(&app_data));

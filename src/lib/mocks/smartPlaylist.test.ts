@@ -219,6 +219,20 @@ describe('findSmartPlaylistTracks', () => {
     expect(find(false)).toEqual(['b']);
   });
 
+  it('アルバムアート・歌詞があるかで比べる（状況から求める）', () => {
+    const find = (rule: SmartRule) =>
+      findSmartPlaylistTracks(LIBRARY, rules({ rules: [rule] }), {
+        now: NOW,
+        shuffleSeed: 1,
+        hasAlbumArt: (track) => track.id !== 'd',
+        hasLyrics: (track) => track.id === 'a'
+      }).map((track) => track.id);
+    expect(find({ kind: 'albumArt', value: true })).toEqual(['a', 'b', 'c']);
+    expect(find({ kind: 'albumArt', value: false })).toEqual(['d']);
+    expect(find({ kind: 'lyrics', value: true })).toEqual(['a']);
+    expect(find({ kind: 'lyrics', value: false })).toEqual(['b', 'c', 'd']);
+  });
+
   it('音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない）', () => {
     const library = [
       ...LIBRARY.slice(0, 2),
