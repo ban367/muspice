@@ -131,7 +131,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 # NSPasteboardは、ウィンドウへドロップされたファイルのパスの読み取り（dropped_files.rs）と、曲の
 # ファイルのコピー・外へのドラッグ（track_copy.rs・track_drag/。NSDraggingは、ドラッグだけが使う）。
-# NSApplication・NSResponder・NSMenu・NSMenuItemは、Dockのアイコンのメニュー（dock_menu.rs）
+# NSApplication・NSResponder・NSMenu・NSMenuItemは、Dockのアイコンのメニュー（dock_menu.rs）、
+# NSWindowは、OSのダイアログを出しているかの確認（menu.rs）
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "NSApplication",
@@ -142,6 +143,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSPasteboard",
     "NSPasteboardItem",
     "NSResponder",
+    "NSWindow",
 ] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = [
     "std",
