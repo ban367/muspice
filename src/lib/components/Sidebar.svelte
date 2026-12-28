@@ -8,6 +8,7 @@
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { useRegisterSyncDeviceMutation, useSyncDevicesQuery } from '#lib/queries/devices.js';
   import { queryKeys } from '#lib/queries/keys.js';
+  import { deviceSync } from '#lib/stores/deviceSync.svelte.js';
   import { showSuccess } from '#lib/stores/error.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
   import { useGenresQuery } from '#lib/queries/tracks.js';
@@ -81,6 +82,9 @@
     for (const device of devices) {
       if (device.connected && previous[device.id] === false) {
         showSuccess(m.devices.connectedNotice(device.name));
+      } else if (!device.connected && previous[device.id]) {
+        // 外している間に、デバイスの中身が変わることがある（つなぎ直したら、差分を調べ直させる）
+        deviceSync.markOutdated(device.id);
       }
     }
   });
@@ -262,6 +266,16 @@
             >
               <Icon name="device" class="nav-icon" />
               <MarqueeText text={device.name} class="flex-1" />
+              {#if deviceSync.isSyncingDevice(device.id)}
+                <span
+                  class="nav-count"
+                  title={m.devices.syncing}
+                  role="img"
+                  aria-label={m.devices.syncingPercent(deviceSync.percent)}
+                >
+                  {deviceSync.percent}%
+                </span>
+              {/if}
               <span
                 class={['device-status', { connected: device.connected }]}
                 title={device.connected ? m.devices.connected : m.devices.disconnected}
@@ -291,7 +305,7 @@
 <style>
   @reference "../../app.css";
 
-  /* 項目の右端に出す数（見つからない曲の数） */
+  /* 項目の右端に出す数（見つからない曲の数・同期の進み具合） */
   .nav-count {
     @apply ml-auto pl-2 text-xs text-text-muted tabular-nums;
   }

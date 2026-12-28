@@ -53,6 +53,7 @@
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
   import { operationFailuresDialog } from '#lib/stores/operationFailures.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
+  import { deviceSync } from '#lib/stores/deviceSync.svelte.js';
   import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
   import { invalidateLibraryQueries } from '#lib/queries/invalidation.js';
   import { applyTracksEdited } from '#lib/queries/trackEditor.js';
@@ -145,6 +146,8 @@
     const stopWatchingLoudnessScan = loudnessScan.watch();
     // 形式の変換の進捗
     const stopWatchingConversion = conversion.watch();
+    // デバイスへの同期の進捗（デバイスのページを離れても続く。ADR-196）
+    const stopWatchingDeviceSync = deviceSync.watch();
 
     // インポート・再スキャン・ファイルの整理・設定ウィンドウでのライブラリフォルダの変更などで、
     // ライブラリが変わった
@@ -189,6 +192,7 @@
       stopProvidingRating();
       stopWatchingLoudnessScan();
       stopWatchingConversion();
+      stopWatchingDeviceSync();
     };
   });
 

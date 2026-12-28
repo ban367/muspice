@@ -3,7 +3,7 @@
  *
  * ソースを文字列として読み、`m.common.cancel`の形の参照を集める（型は見ない）。
  *
- * - グループを別名で受けた所（`const messages = m.libraryFolders;`・`$derived(m.devices.syncDialog)`）は、
+ * - グループを別名で受けた所（`const messages = m.libraryFolders;`・`$derived(m.devices.syncView)`）は、
  *   その別名からの参照（`messages.added`）を追う。別名からキーを式で選ぶ所（`messages[key]`）は、
  *   下と同じく、グループの下のキーをすべて使っているとみなす
  * - グループをそのまま使った所（`m.fields[field]`のように、キーを式で選ぶ所）は、どのキーを

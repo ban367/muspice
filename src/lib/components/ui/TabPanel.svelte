@@ -14,12 +14,14 @@
      * trueにする（スクリーンリーダーで読めるようにするため）
      */
     focusable?: boolean;
+    /** 内容の並べ方など（高さいっぱいに広げる時。Tailwindのクラス） */
+    class?: string;
     children: Snippet;
   }
 
-  let { value, focusable = false, children }: Props = $props();
+  let { value, focusable = false, class: className, children }: Props = $props();
 </script>
 
-<Tabs.Content {value} tabindex={focusable ? 0 : -1}>
+<Tabs.Content {value} class={className} tabindex={focusable ? 0 : -1}>
   {@render children()}
 </Tabs.Content>

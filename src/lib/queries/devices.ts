@@ -6,9 +6,21 @@
  * （`Sidebar`）と、デバイスのページを開いている間は一定の間隔で読み直す。
  */
 
-import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+import {
+  createMutation,
+  createQuery,
+  useQueryClient,
+  type QueryClient
+} from '@tanstack/svelte-query';
 import { commands } from '#lib/bindings.js';
-import type { SyncDevice, SyncDeviceConfig } from '#lib/types/models.js';
+import type {
+  DeviceSyncPlan,
+  DeviceSyncResult,
+  DeviceTagImportResult,
+  DeviceTagScan,
+  SyncDevice,
+  SyncDeviceConfig
+} from '#lib/types/models.js';
 import { queryKeys } from './keys.js';
 import { invalidateTagQueries, invalidateTrackListQueries } from './invalidation.js';
 import { withErrorToast } from './shared.js';
@@ -163,68 +175,53 @@ export function useRemoveSyncDeviceMutation() {
 }
 
 /**
- * 同期で行う処理の件数と必要な容量を調べるミューテーション
+ * 同期で行う処理の件数と必要な容量を調べる
  *
- * 結果は同期の直前の確認にだけ使うため、キャッシュしない。エラーは呼び出し側
- * （`DeviceSyncDialog`）がダイアログの中に表示する。
+ * 結果は同期の前の確認にだけ使うため、キャッシュしない。ここから下の関数は、画面を離れても続く
+ * 同期の状態（`#lib/stores/deviceSync.svelte`）が使い、エラーもそこで画面と通知に出す。
  */
-export function usePlanDeviceSyncMutation() {
-  return createMutation(() => ({
-    mutationFn: (deviceId: string) => commands.planDeviceSync(deviceId)
-  }));
+export function planDeviceSync(deviceId: string): Promise<DeviceSyncPlan> {
+  return commands.planDeviceSync(deviceId);
 }
 
-/**
- * デバイスへ同期するミューテーション
- *
- * エラーは呼び出し側（`DeviceSyncDialog`）がダイアログの中に表示する。
- */
-export function useRunDeviceSyncMutation() {
-  const queryClient = useQueryClient();
-
-  return createMutation(() => ({
-    mutationFn: (deviceId: string) => commands.runDeviceSync(deviceId),
+/** デバイスへ同期する */
+export async function runDeviceSync(
+  queryClient: QueryClient,
+  deviceId: string
+): Promise<DeviceSyncResult> {
+  try {
+    return await commands.runDeviceSync(deviceId);
+  } finally {
     // 失敗・中止した場合も途中までは反映されているため、空き容量などを読み直す
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.syncDevices })
-  }));
+    void queryClient.invalidateQueries({ queryKey: queryKeys.syncDevices });
+  }
+}
+
+/** デバイスの側で変えられたタグを調べる（ADR-195） */
+export function scanDeviceTags(deviceId: string): Promise<DeviceTagScan> {
+  return commands.scanDeviceTags(deviceId);
 }
 
 /**
- * デバイスの側で変えられたタグを調べるミューテーション（ADR-195）
+ * 選んだ曲のデバイス側のタグを、ライブラリの曲へ反映する（ADR-195）
  *
- * 結果は同期の直前の確認にだけ使うため、キャッシュしない。エラーは呼び出し側
- * （`DeviceSyncDialog`）がダイアログの中に表示する。
+ * 反映できなかった曲は結果の`failedCount`・`errors`で返る（残りは反映される）。
  */
-export function useScanDeviceTagsMutation() {
-  return createMutation(() => ({
-    mutationFn: (deviceId: string) => commands.scanDeviceTags(deviceId)
-  }));
+export async function importDeviceTags(
+  queryClient: QueryClient,
+  deviceId: string,
+  trackIds: string[]
+): Promise<DeviceTagImportResult> {
+  const result = await commands.importDeviceTags(deviceId, trackIds);
+  if (result.importedCount > 0) {
+    invalidateTrackListQueries(queryClient);
+    invalidateTagQueries(queryClient);
+    notifyNotOrganized(result.organized);
+  }
+  return result;
 }
 
-/**
- * 選んだ曲のデバイス側のタグを、ライブラリの曲へ反映するミューテーション（ADR-195）
- *
- * 反映できなかった曲は結果の`failedCount`・`errors`で返る（残りは反映される）。エラーは呼び出し側
- * （`DeviceSyncDialog`）がダイアログの中に表示する。
- */
-export function useImportDeviceTagsMutation() {
-  const queryClient = useQueryClient();
-
-  return createMutation(() => ({
-    mutationFn: ({ deviceId, trackIds }: { deviceId: string; trackIds: string[] }) =>
-      commands.importDeviceTags(deviceId, trackIds),
-    onSuccess: (result) => {
-      if (result.importedCount === 0) return;
-      invalidateTrackListQueries(queryClient);
-      invalidateTagQueries(queryClient);
-      notifyNotOrganized(result.organized);
-    }
-  }));
-}
-
-/**
- * 実行中の同期（デバイス側のタグの確認・反映も含む）を中止する
- */
+/** 実行中の同期（デバイス側のタグの確認・反映も含む）を中止する */
 export function cancelDeviceSync(): Promise<null> {
-  return withErrorToast(m.operations.cancelDeviceSync, () => commands.cancelDeviceSync());
+  return commands.cancelDeviceSync();
 }
