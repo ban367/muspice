@@ -1067,7 +1067,7 @@ export const ja = {
     restoreErrors: (count: number) => `${count}曲はファイルを読み込めませんでした。`
   },
 
-  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除・評価） */
+  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除・評価・「このアプリで開く」） */
   operationFailures: {
     listLabel: (count: number) => `できなかった曲と理由（${count}件）`
   },
@@ -1163,10 +1163,12 @@ export const ja = {
 
   openedFiles: {
     context: '開いたファイルの再生',
-    failed: (error: string, more: number) =>
-      more > 0
-        ? `開けないファイルがありました: ${error}（ほか${more}件）`
-        : `ファイルを開けませんでした: ${error}`
+    failed: (error: string) => `ファイルを開けませんでした: ${error}`,
+    /** 開けないファイルが2件以上あった結果の画面 */
+    resultTitle: '開いたファイルの結果',
+    allFailed: '開いたファイルを、どれも再生できませんでした',
+    partiallyOpened: (opened: number, failed: number) =>
+      `${opened}曲を開きました（${failed}件は開けませんでした）`
   },
 
   /** 起動の途中で起きた問題の知らせ（ADR-088） */

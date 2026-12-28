@@ -51,7 +51,7 @@
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
-  import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
+  import { operationFailuresDialog } from '#lib/stores/operationFailures.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
   import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
   import { invalidateLibraryQueries } from '#lib/queries/invalidation.js';
@@ -340,14 +340,14 @@
     {/key}
   {/if}
 
-  <!-- 評価を付けられなかった曲（曲のメニュー・メニューバーの「評価」の結果。ADR-176） -->
-  {#if ratingFailuresDialog.current}
-    {#key ratingFailuresDialog.current}
+  <!-- 評価を付けられなかった曲（ADR-176）と、「このアプリで開く」で開けなかったファイル（ADR-143） -->
+  {#if operationFailuresDialog.current}
+    {#key operationFailuresDialog.current}
       <OperationFailuresDialog
-        title={m.contextMenu.ratingResultTitle}
-        summary={ratingFailuresDialog.current.summary}
-        errors={ratingFailuresDialog.current.errors}
-        onClose={() => ratingFailuresDialog.close()}
+        title={operationFailuresDialog.current.title}
+        summary={operationFailuresDialog.current.summary}
+        errors={operationFailuresDialog.current.errors}
+        onClose={() => operationFailuresDialog.close()}
       />
     {/key}
   {/if}

@@ -1151,10 +1151,11 @@ export const en: Messages = {
 
   openedFiles: {
     context: 'Playing the opened files',
-    failed: (error, more) =>
-      more > 0
-        ? `Some files could not be opened: ${error} (and ${more} more)`
-        : `The file could not be opened: ${error}`
+    failed: (error) => `The file could not be opened: ${error}`,
+    resultTitle: 'Opened Files',
+    allFailed: 'None of the opened files could be played',
+    partiallyOpened: (opened, failed) =>
+      `Opened ${plural(opened, 'track', 'tracks')} (${failed} could not be opened)`
   },
 
   startup: {

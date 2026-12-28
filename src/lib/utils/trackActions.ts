@@ -15,7 +15,7 @@ import { convertDialog } from '#lib/stores/convert.svelte.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
 import { loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
-import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
+import { operationFailuresDialog } from '#lib/stores/operationFailures.svelte.js';
 import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { notifyCueTracksSkipped, rewritableTracks } from './cueTracks.js';
@@ -180,7 +180,8 @@ export async function rateTracks(
   const updatedCount = result.updatedTrackIds.length;
   if (result.failedTracks.length > 0) {
     const paths = new Map(selected.map((track) => [track.id, track.filePath]));
-    ratingFailuresDialog.show({
+    operationFailuresDialog.show({
+      title: m.contextMenu.ratingResultTitle,
       summary:
         updatedCount === 0
           ? m.notices.allTracksRatingFailed

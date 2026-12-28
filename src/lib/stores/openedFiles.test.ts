@@ -25,6 +25,7 @@ vi.mock('#lib/bindings.js', () => ({
 import { commands, events } from '#lib/bindings.js';
 import { notifications } from './error.svelte.js';
 import { watchOpenedFiles } from './openedFiles.js';
+import { operationFailuresDialog } from './operationFailures.svelte.js';
 import { player, resetPlayer } from './player.svelte.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -42,6 +43,7 @@ beforeEach(() => {
   listeners.clear();
   resetPlayer();
   notifications.clear();
+  while (operationFailuresDialog.current) operationFailuresDialog.close();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   // 受け取った分は残らない（指定した1回の後は、空を返す）
   vi.mocked(commands.takeOpenedFiles).mockResolvedValue(opened());
@@ -104,12 +106,9 @@ describe('watchOpenedFiles', () => {
     expect(listeners.size).toBe(0);
   });
 
-  it('開けなかったファイルを知らせる（開けた曲は再生する）', async () => {
+  it('開けなかったファイルが1件なら、通知で知らせる（開けた曲は再生する）', async () => {
     vi.mocked(commands.takeOpenedFiles).mockResolvedValueOnce(
-      opened({
-        tracks: [makeTrack('a')],
-        errors: ['x.flac: 読めません', 'y.flac: 読めません']
-      })
+      opened({ tracks: [makeTrack('a')], errors: ['x.flac: 読めません'] })
     );
 
     const stop = watchOpenedFiles();
@@ -118,7 +117,41 @@ describe('watchOpenedFiles', () => {
     expect(player.currentTrack?.id).toBe('a');
     expect(notifications.items).toHaveLength(1);
     expect(notifications.items[0].message).toContain('x.flac: 読めません');
-    expect(notifications.items[0].message).toContain('1');
+    expect(operationFailuresDialog.current).toBeNull();
+    stop();
+  });
+
+  it('開けなかったファイルが2件以上なら、一覧を結果のダイアログに出す（開けた曲は再生する）', async () => {
+    const errors = ['x.flac: 読めません', 'y.flac: 読めません'];
+    vi.mocked(commands.takeOpenedFiles).mockResolvedValueOnce(
+      opened({ tracks: [makeTrack('a')], errors })
+    );
+
+    const stop = watchOpenedFiles();
+    await flush();
+
+    expect(player.currentTrack?.id).toBe('a');
+    expect(operationFailuresDialog.current).toEqual({
+      title: '開いたファイルの結果',
+      summary: '1曲を開きました（2件は開けませんでした）',
+      errors
+    });
+    expect(notifications.items).toHaveLength(0);
+    stop();
+  });
+
+  it('1曲も開けなかった時は、その要約を出す', async () => {
+    vi.mocked(commands.takeOpenedFiles).mockResolvedValueOnce(
+      opened({ errors: ['x.flac: 読めません', 'y.flac: 読めません'] })
+    );
+
+    const stop = watchOpenedFiles();
+    await flush();
+
+    expect(player.currentTrack).toBeNull();
+    expect(operationFailuresDialog.current?.summary).toBe(
+      '開いたファイルを、どれも再生できませんでした'
+    );
     stop();
   });
 
