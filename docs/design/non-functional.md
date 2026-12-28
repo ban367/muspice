@@ -61,6 +61,7 @@
     - 音声・動画（`media-src`）・プラグイン（`object-src`）: 書かないと `default-src 'self'` を引き継ぐ
     - `<base>`（`base-uri`）・フォームの送信先（`form-action`）: `default-src` を引き継がず、書かないとどこでも許す。アプリのフォームは、送信を `preventDefault` で止めてコマンドを呼ぶ（送信先へ移動しない）
   - 画像は`img-src`で`data:`と`albumart`プロトコルのみ許可する。`albumart`はDBに登録済みのトラックのアート（埋め込みの画像と、同じフォルダの決まった名前の画像）だけを配信し、任意のファイルは読めない
+  - カスタムプロトコル（`albumart:`・IPCの`ipc:`）は、macOS（とCIのLinux）の形だけを許可する。Windows・Androidの形（`http://albumart.localhost`・`http://ipc.localhost`）は、対応しないOSのもの（ADR-090）のため入れない
   - 本番は `script-src 'self'`（SvelteKitの起動用インラインscriptはTauriがビルド時にハッシュを付与）
   - `style-src`は`'unsafe-inline'`を許す。Bits UIの浮く部品（メニュー・パネル）は、表示する位置を`style`の属性で渡し、Svelteはそれを`setAttribute('style', …)`で設定するため（`'unsafe-inline'`がないと、位置が付かずに出る）。値は表示するたびに変わるため、`'unsafe-hashes'`では許可できない。アプリの`.svelte`には静的な`style="…"`はなく、動的な`style="width: {…}%"`はSvelteが`style.cssText`で設定するため、CSPに掛からない
   - Vite開発サーバー（HMR）向けの許可は `devCsp` に分離
