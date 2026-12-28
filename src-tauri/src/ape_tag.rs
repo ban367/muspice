@@ -7,7 +7,9 @@
 //! - 保存すると、対応する項目がないもの（上の3つと、ほかのアプリが書いた独自の項目）が
 //!   ファイルから消える（汎用タグの内容で、タグ全体を置き換えるため）
 //!
-//! ここでは、形式ごとのタグ（`ApeTag`）を直接読み書きする。読む時は、上の3つを汎用タグへ
+//! また、作品名は、loftyは`WORKTITLE`だけを読み書きするが、Picardなどは`Work`に書く。
+//!
+//! ここでは、形式ごとのタグ（`ApeTag`）を直接読み書きする。読む時は、これらを汎用タグへ
 //! 足して返す（`metadata`の読み取りを、ほかの形式と同じに保つ）。保存する時は、ファイルの
 //! タグを読み直し、アプリが扱う項目だけを差し替える（ほかの項目は残す。ADR-047）。
 
@@ -28,6 +30,9 @@ const BPM_KEY: &str = "BPM";
 /// 評価の項目のキー（値は数値だけ。`metadata`の`plain_rating`を参照）
 const RATING_KEY: &str = "RATING";
 
+/// 作品名の項目のキー（Picardと同じ。loftyの`WORKTITLE`も読み、書く時にこのキーへそろえる）
+const WORK_KEY: &str = "Work";
+
 /// APEv2タグを既定のタグとする形式か
 pub fn uses_ape_tag(file_type: FileType) -> bool {
     matches!(file_type, FileType::WavPack | FileType::Ape)
@@ -37,6 +42,7 @@ pub fn uses_ape_tag(file_type: FileType) -> bool {
 struct Extras {
     bpm: Option<String>,
     rating: Option<String>,
+    works: Vec<String>,
     pictures: Vec<Picture>,
 }
 
@@ -56,14 +62,19 @@ fn read_parts<R: Read + Seek>(
     }
 }
 
+/// 文字列の項目の値（複数の値は、区切りの0で分ける）を取り出し、タグから取り除く
+fn take_texts(ape: &mut ApeTag, key: &str) -> Vec<String> {
+    let Some(ItemValue::Text(text)) = ape.get(key).map(|item| item.value()) else {
+        return Vec::new();
+    };
+    let values = text.split('\0').map(str::to_string).collect();
+    ape.remove(key);
+    values
+}
+
 /// 文字列の項目の値を取り出し、タグから取り除く（複数の値がある場合は最初の値）
 fn take_text(ape: &mut ApeTag, key: &str) -> Option<String> {
-    let ItemValue::Text(text) = ape.get(key)?.value() else {
-        return None;
-    };
-    let value = text.split('\0').next().unwrap_or_default().to_string();
-    ape.remove(key);
-    Some(value)
+    take_texts(ape, key).into_iter().next()
 }
 
 /// 画像の項目のキー（`Cover Art (Front)`など）を、大文字・小文字を区別せずに探す
@@ -110,6 +121,7 @@ fn take_extras(ape: &mut ApeTag) -> Extras {
     Extras {
         bpm: take_text(ape, BPM_KEY),
         rating: take_text(ape, RATING_KEY),
+        works: take_texts(ape, WORK_KEY),
         pictures: take_pictures(ape),
     }
 }
@@ -117,7 +129,7 @@ fn take_extras(ape: &mut ApeTag) -> Extras {
 /// APEv2タグを持つ形式のファイルを読む
 ///
 /// 返す`TaggedFile`のAPEv2タグ（汎用タグ）には、BPM（`ItemKey::Bpm`）・評価
-/// （`ItemKey::Popularimeter`。ファイルに書かれていた値のまま）・画像を足してある。
+/// （`ItemKey::Popularimeter`。ファイルに書かれていた値のまま）・作品名・画像を足してある。
 pub fn read_file<R: Read + Seek>(
     reader: &mut R,
     file_type: FileType,
@@ -139,6 +151,9 @@ pub fn read_file<R: Read + Seek>(
             ItemKey::Popularimeter,
             ItemValue::Text(rating),
         ));
+    }
+    for work in extras.works {
+        tag.push(TagItem::new(ItemKey::Work, ItemValue::Text(work)));
     }
     for picture in extras.pictures {
         tag.push_picture(picture);
@@ -189,8 +204,8 @@ fn picture_item(picture: &Picture) -> Option<ApeItem> {
 
 /// 汎用タグの内容を、ファイルのAPEv2タグへ書き込む
 ///
-/// ファイルのタグを読み直し、汎用タグが持つ項目（loftyに対応がある項目）と、BPM・評価・画像を
-/// 差し替える。それ以外の項目（ほかのアプリが書いた独自の項目・読めなかった画像）は残す。
+/// ファイルのタグを読み直し、汎用タグが持つ項目（loftyに対応がある項目）と、BPM・評価・
+/// 作品名・画像を差し替える。それ以外の項目（ほかのアプリが書いた独自の項目・読めなかった画像）は残す。
 pub fn save_tag(file_path: &Path, file_type: FileType, tag: &Tag) -> Result<(), FileEncodingError> {
     let mut reader = BufReader::new(File::open(file_path)?);
     let options = ParseOptions::new().read_properties(false);
@@ -206,6 +221,7 @@ pub fn save_tag(file_path: &Path, file_type: FileType, tag: &Tag) -> Result<(), 
     let bpm =
         take_tag_text(&mut tag, ItemKey::IntegerBpm).or(take_tag_text(&mut tag, ItemKey::Bpm));
     let rating = take_tag_text(&mut tag, ItemKey::Popularimeter);
+    let works: Vec<String> = tag.take_strings(ItemKey::Work).collect();
     let mut pictures = Vec::new();
     while !tag.pictures().is_empty() {
         pictures.push(tag.remove_picture(0));
@@ -214,6 +230,8 @@ pub fn save_tag(file_path: &Path, file_type: FileType, tag: &Tag) -> Result<(), 
     let mut merged = remainder.merge_tag(tag);
     set_text(&mut merged, BPM_KEY, bpm);
     set_text(&mut merged, RATING_KEY, rating);
+    let work = (!works.is_empty()).then(|| works.join("\0"));
+    set_text(&mut merged, WORK_KEY, work);
     for picture in &pictures {
         if let Some(item) = picture_item(picture) {
             merged.insert(item);
@@ -415,6 +433,39 @@ mod tests {
                 Some(-3.5),
                 "{name}"
             );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 作品名は、`Work`（Picardなど）と`WORKTITLE`（lofty）のどちらも読み、`Work`へ書く
+    #[test]
+    fn test_work_is_read_from_both_keys_and_written_to_work() {
+        let dir = temp_dir();
+        for (file, file_type) in test_files(&dir) {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            for key in ["WORK", "WORKTITLE"] {
+                let mut ape = ApeTag::default();
+                ape.insert(text_item(key, "Work 1\0Work 2"));
+                ape.save_to_path(&file, WriteOptions::default()).unwrap();
+                assert_eq!(
+                    read_file_tags(&file).unwrap().work.as_deref(),
+                    Some("Work 1"),
+                    "{name}: {key}"
+                );
+
+                // ほかの項目の書き換えでは、値を変えない（2つ目の値も残す）
+                update_file_rating(&file, 8).unwrap();
+                let ape = read_ape_tag(&file, file_type);
+                assert_eq!(
+                    item_text(&ape, WORK_KEY).as_deref(),
+                    Some("Work 1\0Work 2"),
+                    "{name}: {key}"
+                );
+                assert!(ape.get("WORKTITLE").is_none(), "{name}: {key}");
+            }
+
+            update_file_metadata(&file, &Metadata::default(), true).unwrap();
+            assert!(read_ape_tag(&file, file_type).get(WORK_KEY).is_none());
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -3,6 +3,7 @@ mod album_art;
 mod ape_tag;
 mod atomic_file;
 mod backup;
+mod backup_folder;
 mod cancel_scope;
 mod commands;
 mod cue;
@@ -13,6 +14,8 @@ mod device_manifest;
 mod device_sync;
 mod device_transfer;
 mod diagnostics;
+#[cfg(target_os = "macos")]
+mod dock_menu;
 mod dropped_files;
 mod error;
 mod events;
@@ -48,13 +51,20 @@ mod playlist_export;
 mod rating_tag;
 mod removed_tracks;
 mod repository;
+mod resume_positions;
+// 使うのはスクリプトを受け取れるOS（macOS）だけで、ほかのOSでは状態を持つだけになる
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod scripting;
 mod search_text;
 mod settings;
 mod smart_playlist;
 mod startup;
 mod state;
+mod tag_history;
 #[cfg(test)]
 mod test_support;
+mod track_copy;
+mod track_drag;
 mod track_notification;
 mod track_relink;
 mod transcode;
@@ -65,20 +75,21 @@ mod vorbis_tag;
 
 use commands::{
     add_library_folder_exclusion, add_tracks_to_playlist, apply_metadata_changes,
-    can_move_to_trash, cancel_conversion, cancel_device_sync, cancel_file_organize, cancel_import,
-    cancel_library_folder_relocation, cancel_library_rescan, cancel_library_restore,
-    cancel_loudness_scan, cancel_music_folder_change, cancel_pending_import,
-    confirm_music_folder_change, convert_tracks, count_smart_playlist_tracks, create_playlist,
-    create_playlist_folder, create_playlist_with_tracks, create_smart_playlist, delete_playlist,
-    delete_playlist_folder, delete_tracks_command, delete_tracks_with_files_command,
-    eject_sync_device, export_all_playlists_m3u, export_library, export_library_backup,
-    export_playlist_m3u, find_missing_tracks_in_folder, get_album_art_info,
-    get_album_artist_albums, get_album_tracks, get_albums, get_all_tracks, get_artist_albums,
-    get_artists, get_convert_formats, get_favorite_tracks, get_genre_tracks, get_genres,
-    get_global_shortcuts, get_library_folders, get_loudness_scan_status, get_most_played_tracks,
-    get_music_folder, get_output_devices, get_play_history, get_playback_state,
-    get_playlist_folders, get_playlist_tracks, get_playlists, get_removed_tracks, get_settings,
-    get_sync_devices, get_sync_selection_summary, get_track_editor_position,
+    attach_files_to_drag, can_move_to_trash, cancel_conversion, cancel_device_sync,
+    cancel_file_organize, cancel_import, cancel_library_folder_relocation, cancel_library_rescan,
+    cancel_library_restore, cancel_loudness_scan, cancel_music_folder_change,
+    cancel_pending_import, clear_resume_position, confirm_music_folder_change, convert_tracks,
+    copy_tracks, count_smart_playlist_tracks, create_playlist, create_playlist_folder,
+    create_playlist_with_tracks, create_smart_playlist, delete_playlist, delete_playlist_folder,
+    delete_tracks_command, delete_tracks_with_files_command, eject_sync_device,
+    export_all_playlists_m3u, export_library, export_library_backup, export_playlist_m3u,
+    find_missing_tracks_in_folder, get_album_art_info, get_album_artist_albums, get_album_tracks,
+    get_albums, get_all_tracks, get_artist_albums, get_artists, get_composer_tracks, get_composers,
+    get_convert_formats, get_favorite_tracks, get_genre_tracks, get_genres, get_global_shortcuts,
+    get_library_folders, get_loudness_scan_status, get_most_played_tracks, get_music_folder,
+    get_output_devices, get_play_history, get_playback_state, get_playlist_folders,
+    get_playlist_tracks, get_playlists, get_removed_tracks, get_resume_positions, get_settings,
+    get_sync_devices, get_sync_selection_summary, get_tag_write_history, get_track_editor_position,
     get_track_editor_tracks, get_track_lyrics, get_track_tags, get_unique_albums,
     get_unique_artists, get_unique_genres, import_dropped_files, import_files, import_folder,
     import_library_xml, import_m3u_playlists, import_pending_folders, increment_play_count,
@@ -95,11 +106,14 @@ use commands::{
     reorder_playlist_folders, reorder_playlist_tracks, reorder_playlists, rescan_library_folder,
     rescan_outside_tracks, reshuffle_smart_playlists, restore_library_backup,
     restore_playlist_tracks, restore_removed_tracks, run_device_sync, save_playback_state,
-    save_settings, search_tracks, set_album_art, set_favorite, set_mini_player, set_music_folder,
-    set_now_playing, set_playlist_description, set_rating, show_in_folder, start_loudness_scan,
-    take_opened_files, take_startup_notices, update_multiple_tracks_metadata,
-    update_smart_playlist, update_sync_device, update_track_metadata,
+    save_resume_position, save_settings, search_tracks, set_album_art, set_favorite,
+    set_mini_player, set_music_folder, set_now_playing, set_playlist_description, set_rating,
+    show_in_folder, start_loudness_scan, take_opened_files, take_pending_playback_controls,
+    take_startup_notices, undo_tag_write, update_multiple_tracks_metadata, update_smart_playlist,
+    update_sync_device, update_track_metadata,
 };
+use commands::{choose_backup_folder, clear_backup_folder, get_backup_folder, show_backup_folder};
+use commands::{clear_play_history, delete_play_history, reset_play_counts, restore_plays};
 use commands::{
     delete_music_analysis, get_music_analysis_status, pick_ai_shuffle_track, start_music_analysis,
     stop_music_analysis,
@@ -173,6 +187,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plan_library_restore,
             restore_library_backup,
             cancel_library_restore,
+            get_backup_folder,
+            choose_backup_folder,
+            clear_backup_folder,
+            show_backup_folder,
             get_all_tracks,
             search_tracks,
             get_unique_artists,
@@ -185,11 +203,15 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_album_artist_albums,
             get_genres,
             get_genre_tracks,
+            get_composers,
+            get_composer_tracks,
             get_track_tags,
             get_track_lyrics,
             update_track_metadata,
             update_multiple_tracks_metadata,
             apply_metadata_changes,
+            get_tag_write_history,
+            undo_tag_write,
             plan_file_organize,
             organize_files,
             cancel_file_organize,
@@ -249,12 +271,16 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             export_library,
             save_playback_state,
             get_playback_state,
+            get_resume_positions,
+            save_resume_position,
+            clear_resume_position,
             playback_play,
             playback_set_next,
             playback_pause,
             playback_resume,
             playback_seek,
             playback_set_volume,
+            take_pending_playback_controls,
             playback_set_speed,
             playback_set_equalizer,
             playback_set_shuffle,
@@ -262,6 +288,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_output_devices,
             set_now_playing,
             show_in_folder,
+            copy_tracks,
+            attach_files_to_drag,
             open_project_page,
             set_favorite,
             set_rating,
@@ -270,6 +298,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_favorite_tracks,
             get_most_played_tracks,
             get_play_history,
+            reset_play_counts,
+            delete_play_history,
+            restore_plays,
+            clear_play_history,
             delete_tracks_command,
             delete_tracks_with_files_command,
             can_move_to_trash,
@@ -287,6 +319,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             events::LibraryChanged,
             events::ClearPlayQueue,
             events::TracksEdited,
+            events::TagsWritten,
             events::TrackEditorChanged,
             events::ShowAboutDialog,
             events::OpenImportDialog,
@@ -327,6 +360,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .constant("DEVICE_MUSIC_DIR", device_sync::MUSIC_DIR)
         .constant("DEVICE_PLAYLISTS_DIR", device_sync::PLAYLISTS_DIR)
         .constant("AUTO_BACKUP_KEEP", backup::AUTO_BACKUP_KEEP)
+        // メニューバーの項目のキー（キーボードショートカットの一覧に使う。ADR-184）
+        .constant("MENU_SHORTCUTS", menu::menu_shortcuts())
         // AIシャッフルで避ける曲（キューの今の位置の前後の件数。フロントが渡す）
         .constant("AI_SHUFFLE_EXCLUSION_WINDOW", ai_shuffle::EXCLUSION_WINDOW)
 }
@@ -380,10 +415,10 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// ウィンドウの状態（サイズ・位置・最大化・フルスクリーン）を記憶するプラグインを構築する
 ///
-/// 終了時にアプリの設定フォルダの`.window-state.json`へ保存し、次回の起動時に復元する
-/// （保存した位置のモニターが見つからない場合、位置はOSに任せる）。記憶がない初回は
-/// `tauri.conf.json`の大きさで開く。対象はメインウィンドウだけで、設定ウィンドウは毎回
-/// 同じ大きさで開く。
+/// 終了時にアプリの設定フォルダの`.window-state.json`へ保存し、次にウィンドウを開く時に復元する
+/// （保存した位置のモニターが見つからない場合、位置はOSに任せる）。記憶がない初回は、ウィンドウを
+/// 作る時の大きさ（メインウィンドウは`tauri.conf.json`）で開く。対象はメインウィンドウと、曲の情報の
+/// 編集画面で、設定ウィンドウは毎回同じ大きさで開く。
 /// プラグインのJS API（`window-state:default`）はcapabilityに追加せず、WebViewには公開しない（ADR-005）
 fn window_state_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_window_state::StateFlags;
@@ -474,6 +509,10 @@ fn received_shape_aliases(bindings: &str) -> String {
 pub fn run() {
     // panicの内容を、ログファイルにも残す（ログのプラグインを登録した後のpanicが対象。ADR-089）
     diagnostics::install_panic_hook();
+
+    // スクリプトの命令を受け取るクラスは、OSが辞書を読む前に登録する（ADR-186）
+    #[cfg(target_os = "macos")]
+    scripting::register();
 
     let builder = specta_builder();
 
@@ -588,6 +627,14 @@ pub fn run() {
                 initial_settings.stay_in_menu_bar,
                 initial_settings.language,
             );
+            // Dockのアイコンのメニュー（再生中の曲と再生の操作。常駐の設定によらず出す）
+            #[cfg(target_os = "macos")]
+            dock_menu::install(app.handle());
+            // 曲のファイルを、ウィンドウの外（Finderなど）へドラッグできるようにする
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
+                track_drag::install(app.handle(), &window);
+            }
             global_shortcuts::apply(
                 app.handle(),
                 initial_settings.global_shortcuts,
@@ -609,7 +656,19 @@ pub fn run() {
             if restored_from_backup && let Err(e) = playback_state.clear_queue() {
                 log::warn!("Failed to clear the play queue after restoring: {}", e);
             }
+            // AppleScriptからの操作（再生中の曲・音量を持っておく。受け付け始めるのは、準備が済んだ後）
+            app.manage(scripting::Scripting::new(playback_state.volume()));
             app.manage(playback_state);
+
+            // 長い曲の、続きから再生する位置（ADR-188）
+            app.manage(resume_positions::ResumePositionStore::load(
+                app_data_dir.join("resume-positions.json"),
+            ));
+
+            // タグの書き込みの記録（後から元に戻すため。使う時に読む。ADR-178）
+            app.manage(tag_history::TagHistory::new(
+                app_data_dir.join("tag-history"),
+            ));
 
             // 再生エンジン（スレッドを始めるだけで、出力は最初に再生するときに開く）
             let playback_events = app.handle().clone();
@@ -650,6 +709,9 @@ pub fn run() {
             app.manage(commands::PickedMusicFolder::default());
             // 復元するバックアップ（選んでから、復元するかを決めるまで預かる）と、自動のバックアップ
             app.manage(commands::PendingRestore::default());
+            app.manage(backup_folder::BackupFolderState::load(
+                app_data_dir.join(backup_folder::RECORD_FILE_NAME),
+            ));
             backup::start(app.handle());
 
             // ウィンドウへのドロップ・「このアプリで開く」で渡されたファイルの受け取り。
@@ -666,6 +728,10 @@ pub fn run() {
             app.set_menu(menu)?;
 
             log::info!("Menu bar initialized");
+
+            // 必要な状態がそろってから、スクリプトの命令を受け付け始める
+            #[cfg(target_os = "macos")]
+            scripting::install(app.handle());
 
             Ok(())
         })

@@ -532,10 +532,14 @@ mod tests {
         let fixture = Fixture::new();
         let rules = SmartRules {
             match_mode: MatchMode::All,
-            rules: vec![SmartRule::Text {
-                field: TextField::Path,
-                op: TextOp::Contains,
-                value: "Blue Horizon".to_string(),
+            // まとまりの中の条件でも同じ（ADR-181）
+            rules: vec![SmartRule::Group {
+                match_mode: MatchMode::Any,
+                rules: vec![SmartRule::Text {
+                    field: TextField::Path,
+                    op: TextOp::Contains,
+                    value: "Blue Horizon".to_string(),
+                }],
             }],
             order: SmartOrder {
                 field: SmartOrderField::Title,

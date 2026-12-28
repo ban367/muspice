@@ -1,11 +1,11 @@
 <!--
   @component LibraryBrowsePage
-  ライブラリブラウズページ（アルバム/アーティスト/ジャンル）の共通レイアウト。
+  ライブラリブラウズページ（アルバム/アーティスト/ジャンル/作曲者）の共通レイアウト。
   検索デバウンス・表示モード切替・2ペインレイアウト・選択管理を一元化し、
   各ページ固有の表示はSnippetで注入する。
 
   - listView / detailView を渡すと、リストモードで2ペインレイアウトになる
-  - 渡さない場合は常に gridView が表示モードに応じて描画される（ジャンルページ等）
+  - 渡さない場合は常に gridView が表示モードに応じて描画される（ジャンル・作曲者のページ）
 -->
 <script lang="ts" generics="T">
   import type { Snippet } from 'svelte';
@@ -48,6 +48,8 @@
     enableCardSizeSlider?: boolean;
     /** リストペインの幅 */
     listPaneWidth?: string;
+    /** ヘッダーの検索欄の左に出す、画面ごとのボタン（並び順など） */
+    actions?: Snippet;
     /** 詳細未選択時に表示するアイコン */
     emptyIcon?: Snippet;
     /** グリッド表示（現在の表示モードを受け取る） */
@@ -79,6 +81,7 @@
     emptyPrompt = '',
     enableCardSizeSlider = true,
     listPaneWidth = '18rem',
+    actions,
     emptyIcon,
     gridView,
     listView,
@@ -185,6 +188,7 @@
     showGridMode={true}
     showListMode={true}
     showCardSizeSlider={enableCardSizeSlider && displayMode === 'grid'}
+    {actions}
   />
 
   {#if !hasTwoPaneList || displayMode === 'grid'}

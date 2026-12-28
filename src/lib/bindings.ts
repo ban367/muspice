@@ -353,6 +353,25 @@ export const commands = {
 	restoreLibraryBackup: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library_backup", undefined, options),
 	/** 預かっている復元するファイルを手放す（預かっていなければ、何もしない） */
 	cancelLibraryRestore: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_library_restore", undefined, options),
+	/** 自動のバックアップの、追加の保存先の状態（フォルダには触れず、記録から返す） */
+	getBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize>("get_backup_folder", undefined, options),
+	/**
+	 * 自動のバックアップの追加の保存先を、フォルダを選ぶダイアログ（Rust側。呼び出したウィンドウの上に出す）で
+	 * 選ぶ
+	 * 
+	 * 選んだら、すぐにそのフォルダへ作り始める（終わるのは待たない。設定`autoBackup`がオフなら作らない）。
+	 * アプリのデータのフォルダの中は`VALIDATION`。
+	 * @returns 選んだ後の状態（選ばずに閉じた場合はnull）
+	 */
+	chooseBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize | null>("choose_backup_folder", undefined, options),
+	/** 自動のバックアップの追加の保存先を解除する（フォルダにあるバックアップは消さない） */
+	clearBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupFolderStatus_Serialize>("clear_backup_folder", undefined, options),
+	/**
+	 * 自動のバックアップの追加の保存先を、システムのファイルマネージャーで開く
+	 * 
+	 * 選んでいない・フォルダが見つからない場合は`NOT_FOUND`。
+	 */
+	showBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_backup_folder", undefined, options),
 	/** すべてのトラックを取得 */
 	getAllTracks: (options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_all_tracks", undefined, options),
 	/**
@@ -387,9 +406,13 @@ export const commands = {
 	 */
 	getAlbumArtistAlbums: (artist: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AlbumGroup_Serialize[]>("get_album_artist_albums", { artist }, options),
 	/** ジャンルの一覧を取得（曲は含めない） */
-	getGenres: (options?: InvokeOptions) => __TAURI_INVOKE<GenreSummary[]>("get_genres", undefined, options),
+	getGenres: (options?: InvokeOptions) => __TAURI_INVOKE<TagValueSummary[]>("get_genres", undefined, options),
 	/** ジャンルの曲を取得 */
 	getGenreTracks: (genre: string, options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_genre_tracks", { genre }, options),
+	/** 作曲者の一覧を取得（曲は含めない） */
+	getComposers: (options?: InvokeOptions) => __TAURI_INVOKE<TagValueSummary[]>("get_composers", undefined, options),
+	/** 作曲者の曲を取得 */
+	getComposerTracks: (composer: string, options?: InvokeOptions) => __TAURI_INVOKE<Track_Serialize[]>("get_composer_tracks", { composer }, options),
 	/**
 	 * トラックのタグ（編集画面で扱うすべての項目）を、ファイルから読む
 	 * 
@@ -431,6 +454,16 @@ export const commands = {
 	 * `update_multiple_tracks_metadata`と同じ。
 	 */
 	applyMetadataChanges: (changes: TrackMetadataChange_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<BulkUpdateResult_Serialize>("apply_metadata_changes", { changes }, options),
+	/** タグの書き込みの記録の一覧（新しい順。直近の10回分。ADR-178） */
+	getTagWriteHistory: (options?: InvokeOptions) => __TAURI_INVOKE<TagWriteSummary[]>("get_tag_write_history", undefined, options),
+	/**
+	 * 記録したタグの書き込みを、元に戻す（ADR-178）
+	 * 
+	 * 今の値が、書き込んだ値と同じ項目だけを戻す。書き込みの後に変わった項目・戻せなかった曲は、
+	 * 結果の`failures`で返し、記録に残す（後から、もう一度戻せる）。元に戻した書き込みも記録する。
+	 * 一覧の更新は、呼び出したメインウィンドウが行う。
+	 */
+	undoTagWrite: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TagUndoResult_Serialize>("undo_tag_write", { id }, options),
 	/**
 	 * 選んだ曲のファイルを、書式に従って整理する計画（今の場所 → 整理後の場所）を取得する
 	 * 
@@ -708,7 +741,7 @@ export const commands = {
 	 * 再生状態（音量・シャッフル・リピート・再生キュー・再生していた曲）を保存する
 	 * 
 	 * `queue`は、キューが変わった時だけ渡す（nullなら、保存してあるキューから変えない）。
-	 * 再生位置は保存しない。
+	 * 再生位置は含めない（長い曲の位置は`save_resume_position`）。
 	 */
 	savePlaybackState: (cursor: PlaybackCursor_Deserialize, queue: PlaybackQueue_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_playback_state", { cursor, queue }, options),
 	/**
@@ -717,12 +750,24 @@ export const commands = {
 	 * ライブラリからなくなった曲・ファイルが見つからない曲は、キューから除いて返す。
 	 */
 	getPlaybackState: (options?: InvokeOptions) => __TAURI_INVOKE<RestoredPlaybackState_Serialize>("get_playback_state", undefined, options),
+	/** 続きから再生する位置を、覚えている曲すべてについて取得する（起動時に1回。ADR-188） */
+	getResumePositions: (options?: InvokeOptions) => __TAURI_INVOKE<ResumePosition[]>("get_resume_positions", undefined, options),
 	/**
-	 * トラックを頭から再生する（再生中の曲は止める）
+	 * 曲を次に再生する時に、続きから始める位置を保存する
 	 * 
+	 * どの曲の位置を覚えるか・いつ保存するかは、フロントエンドが決める（`resumePositions.ts`）。
+	 */
+	saveResumePosition: (position: ResumePosition, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_resume_position", { position }, options),
+	/** 続きから再生する位置を消す（次は頭から再生する。最後まで聴いた曲・頭へ戻した曲） */
+	clearResumePosition: (trackId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_resume_position", { trackId }, options),
+	/**
+	 * トラックを再生する（再生中の曲は止める）
+	 * 
+	 * `position`は、再生を始める位置（秒。0で頭から。長い曲の続きから再生する時に使う）。曲の長さを超える
+	 * 位置・移動できない位置では、頭から再生する（実際に始めた位置を返す）。
 	 * `token`は、フロントエンドが再生ごとに振る番号。この曲についての`PlaybackEvent`に付いて返る。
 	 */
-	playbackPlay: (trackId: string, token: number, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackTrackInfo_Serialize>("playback_play", { trackId, token }, options),
+	playbackPlay: (trackId: string, token: number, position: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackTrackInfo_Serialize>("playback_play", { trackId, token, position }, options),
 	/**
 	 * 再生中の曲に続けて再生するトラックを用意する（nullで取り消す）
 	 * 
@@ -738,6 +783,14 @@ export const commands = {
 	playbackSeek: (position: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("playback_seek", { position }, options),
 	/** 音量（0.0〜1.0）を設定する */
 	playbackSetVolume: (volume: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("playback_set_volume", { volume }, options),
+	/**
+	 * フロントエンドが再生の操作（`PlaybackControl`）を受け取れるようになったことを伝え、それまでに
+	 * スクリプトから届いて預かっている操作を受け取る（届いた順。受け取った分は手放す）
+	 * 
+	 * スクリプトは、アプリが起動していなくても、OSがアプリを起動して命令を渡してくる（ADR-186）。
+	 * フロントエンドは、通知を聞き始めて、前回の再生状態を復元した後に、1回呼ぶ。
+	 */
+	takePendingPlaybackControls: (options?: InvokeOptions) => __TAURI_INVOKE<PlaybackControl[]>("take_pending_playback_controls", undefined, options),
 	/**
 	 * 再生速度（倍。0.5〜2.0）を設定する（音程は変えない。再生中の音にすぐに効く）
 	 * 
@@ -778,6 +831,20 @@ export const commands = {
 	 */
 	showInFolder: (trackId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("show_in_folder", { trackId }, options),
 	/**
+	 * 曲のファイルと曲名を、OSのペーストボードへコピーする（macOS。ADR-190）
+	 * 
+	 * `track_ids`は、コピーする順。見つからない曲は曲名だけをコピーし、その数を結果で返す。
+	 * ライブラリにない曲は飛ばす（1曲もなければ、ペーストボードを変えずに`NOT_FOUND`）。
+	 */
+	copyTracks: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<CopiedTracks>("copy_tracks", { trackIds }, options),
+	/**
+	 * 始めたばかりの曲のドラッグに、曲のファイルと曲名を入れる（macOS。ADR-191）
+	 * 
+	 * 入れたものは、ウィンドウの外（Finderなど）へ落とした時に使われる。ドラッグがもう終わっていれば、
+	 * 何もしない。
+	 */
+	attachFilesToDrag: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("attach_files_to_drag", { trackIds }, options),
+	/**
 	 * プロジェクトのページを既定のブラウザで開く
 	 * 
 	 * WebViewから任意のURLを開けないよう、開く先は固定のURLに限る。
@@ -791,12 +858,13 @@ export const commands = {
 	 */
 	setFavorite: (trackIds: string[], favorite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_favorite", { trackIds, favorite }, options),
 	/**
-	 * 評価を設定（ファイルのタグへ書き込み、同じ値をデータベースに記録する）
+	 * 評価を設定（ファイルのタグへ書き込み、同じ値をデータベースに記録する。複数のトラックをまとめて指定できる）
 	 * 
 	 * `rating`は半分の星の単位（0〜10。0は評価を外す。7は星3.5。ADR-082）。
-	 * ファイルへ書き込めない場合はエラーにし、データベースも変えない。
+	 * ファイルへ書き込めなかったトラックは、データベースも変えずに結果の`failedTracks`へ理由を入れ、
+	 * 残りのトラックを続ける。IDと評価の値が不正な場合は、1曲も変えずにエラーにする。
 	 */
-	setRating: (trackId: string, rating: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_rating", { trackId, rating }, options),
+	setRating: (trackIds: string[], rating: number, options?: InvokeOptions) => __TAURI_INVOKE<SetRatingResult_Serialize>("set_rating", { trackIds, rating }, options),
 	/**
 	 * 再生回数をインクリメントし、再生履歴に追加する（新しい再生回数と、最後に再生した日時を返す）
 	 * 
@@ -819,6 +887,28 @@ export const commands = {
 	 * 曲の情報は含めない（フロントエンドが、全曲の一覧からトラックIDで引く）。
 	 */
 	getPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<PlayHistoryEntry[]>("get_play_history", undefined, options),
+	/**
+	 * 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す（複数のトラックを
+	 * まとめて指定できる。ADR-183）
+	 * 
+	 * 再生履歴は消さない。戻り値を`restore_plays`へ渡すと、元に戻せる。
+	 * 見つからないトラックがある場合は`NOT_FOUND`で、1曲も変えない。
+	 */
+	resetPlayCounts: (trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("reset_play_counts", { trackIds }, options),
+	/**
+	 * 選んだ再生履歴を消し、その分の再生回数を減らす（その再生を、なかったことにする。ADR-183）
+	 * 
+	 * 戻り値を`restore_plays`へ渡すと、元に戻せる。すでにない履歴は飛ばす。
+	 */
+	deletePlayHistory: (entryIds: PlayHistoryId[], options?: InvokeOptions) => __TAURI_INVOKE<RemovedPlays_Serialize>("delete_play_history", { entryIds }, options),
+	/**
+	 * 取り消した再生（再生回数のリセット・再生履歴の削除）を、元に戻す（ADR-183）
+	 * 
+	 * 取り消した後に再生した分は、残して足し合わせる。戻した曲の、変える前と後の値を返す。
+	 */
+	restorePlays: (removed: RemovedPlays_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlayStatsChange_Serialize[]>("restore_plays", { removed }, options),
+	/** 再生履歴をすべて消し、消した件数を返す（再生回数と、最後に再生した日時は変えない。ADR-183） */
+	clearPlayHistory: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_play_history", undefined, options),
 	/**
 	 * トラックをライブラリから削除（データベースのみ）
 	 * 
@@ -866,6 +956,7 @@ export const events = {
 	playbackEvent: makeEvent<PlaybackEvent_Serialize, PlaybackEvent_Deserialize>("playback-event"),
 	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
 	showAboutDialog: makeEvent<ShowAboutDialog, ShowAboutDialog>("show-about-dialog"),
+	tagsWritten: makeEvent<TagsWritten, TagsWritten>("tags-written"),
 	toggleMiniPlayer: makeEvent<ToggleMiniPlayer, ToggleMiniPlayer>("toggle-mini-player"),
 	toggleSidebar: makeEvent<ToggleSidebar, ToggleSidebar>("toggle-sidebar"),
 	trackEditorChanged: makeEvent<TrackEditorChanged, TrackEditorChanged>("track-editor-changed"),
@@ -936,9 +1027,11 @@ export const MAX_CROSSFADE_SECONDS = 12 as const;
 
 export const MAX_NORMALIZATION_PREAMP_DB = 12 as const;
 
+export const MENU_SHORTCUTS = {"edit_track_info":"CmdOrCtrl+I","find":"CmdOrCtrl+F","import_files":"Shift+CmdOrCtrl+O","import_folder":"CmdOrCtrl+O","new_playlist":"CmdOrCtrl+N","new_smart_playlist":"Alt+CmdOrCtrl+N","rate_0":"Alt+CmdOrCtrl+0","rate_1":"Alt+CmdOrCtrl+1","rate_2":"Alt+CmdOrCtrl+2","rate_3":"Alt+CmdOrCtrl+3","rate_4":"Alt+CmdOrCtrl+4","rate_5":"Alt+CmdOrCtrl+5","settings":"CmdOrCtrl+,","show_in_finder":"Shift+CmdOrCtrl+R","show_shortcuts":"CmdOrCtrl+/","toggle_fullscreen":"Ctrl+CmdOrCtrl+F","toggle_mini_player":"Shift+CmdOrCtrl+M","toggle_sidebar":"CmdOrCtrl+\\"} as const;
+
 export const MIN_CROSSFADE_SECONDS = 1 as const;
 
-export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
+export const TRANSLATABLE_ERRORS = {"analysisRunning":"曲の解析を実行中です。中止してから削除してください","backupFolderInAppData":"アプリのデータのフォルダの中は、追加の保存先にできません","backupFolderMissing":"追加の保存先のフォルダが見つかりません（ドライブの接続を確かめてください）","bpmOutOfRange":"BPMは1から999の範囲で指定してください","conversionRunning":"形式の変換を実行中です","cueTrackNotLocatable":"CUEシートの曲は、ファイルの場所を指定できません。「フォルダから探す」か、CUEシートのあるフォルダの再スキャンで結び付け直してください","cueTrackReadOnly":"CUEシートの曲は、ファイルを書き換える操作（タグ・アルバムアートの編集、ファイルの整理、形式の変換、音量の解析）に対応していません","dateInvalid":"日付は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください","descriptionTooLong":"説明は1000文字以内で入力してください","deviceAlreadyEjected":"デバイスが見つかりません（すでに取り出されている可能性があります）","deviceFolderInUse":"このフォルダは別のデバイスの転送先として使われています","deviceFolderOverlapsLibrary":"ライブラリフォルダと重なるフォルダは、転送先にできません","deviceLostDuringSync":"デバイスが見つからなくなったため、同期を中止しました","deviceManifestNewer":"デバイスの管理ファイルが新しいバージョンのMuspiceで作られているため、同期できません","deviceNameEmpty":"デバイス名を入力してください","deviceNotRegisteredHere":"デバイスが見つかりません（取り外されたか、同じ名前の別のドライブが接続されています）","deviceStorageFull":"デバイスの空き容量が足りません","deviceTemplateUnreadable":"デバイスの配置の書式を読めません。デバイスのページで、書式を直してください","ejectDuringSync":"同期の実行中は、デバイスを取り出せません","ejectFailed":"デバイスを取り出せませんでした（ほかのアプリがデバイスのファイルを開いている可能性があります）","exclusionAlreadyExcluded":"すでに読み込まないフォルダです（または、その中のフォルダです）","exclusionIsLibraryFolder":"ライブラリフォルダそのものは、読み込まないフォルダにできません","exclusionOutsideLibrary":"ライブラリフォルダの中のフォルダを選んでください","folderNameEmpty":"フォルダ名を入力してください","folderNameTooLong":"フォルダ名は100文字以内で入力してください","imageNotJpegOrPng":"JPEGまたはPNGの画像を選んでください","imageTooLarge":"画像が大きすぎます","importChoicePending":"取り込み方（参照かコピーか）を選んでいるフォルダがあります。先に選ぶか、やめてから取り込んでください","importNoMusicFiles":"インポートできる音楽ファイルがありません","libraryXmlNoTracks":"このファイルには、取り込める曲がありません（iTunes形式のライブラリのXMLを選んでください）","locateFileAlreadyFound":"この曲のファイルは見つかっています","locateFileInLibrary":"選んだファイルは、ほかの曲としてライブラリにあります","locateFileUnsupported":"選んだファイルは、対応している音楽ファイルではありません","loudnessScanRunning":"音量の解析を実行中です","musicFolderDriveFull":"音楽フォルダのドライブの空き容量が足りません","musicFolderNotRemovable":"音楽フォルダは削除できません。ほかのフォルダにするには、音楽フォルダを変更してください","musicFolderNotSet":"音楽フォルダが設定されていません","organizeRunning":"ファイルの整理を実行中です","otherSyncRunning":"他のデバイスへの同期が実行中です","playlistNameEmpty":"プレイリスト名を入力してください","playlistNameInvalidChars":"プレイリスト名に使用できない文字が含まれています","playlistNameTooLong":"プレイリスト名は100文字以内で入力してください","ratingInvalid":"評価は、星0から5までを0.5刻みで指定してください","ruleCircular":"条件にしたオートプレイリストが、このオートプレイリストを条件にしています（互いを条件にはできません）","ruleDaysOutOfRange":"日数は1から36500の範囲で指定してください","ruleLimitOutOfRange":"曲数の上限は1から100000の範囲で指定してください","ruleNumberOutOfRange":"条件の数値が範囲の外です","rulePlaylistMissing":"条件にしたプレイリストが見つかりません","ruleRangeOrder":"範囲の条件は、小さい値と大きい値の順に指定してください","ruleRefersToItself":"オートプレイリストの条件に、そのオートプレイリスト自身は使えません","ruleSmartPlaylistMissing":"条件にしたオートプレイリストが見つかりません","ruleValueEmpty":"条件の値を入力してください","ruleValueTooLong":"条件の値が長すぎます（255文字まで）","rulesTooMany":"条件が多すぎます（50個まで）","syncNothingSelected":"同期する対象（全曲またはプレイリスト）を選択してください","templateEmpty":"書式を入力してください","templateNestedBracket":"「[」の中に「[」は書けません","templateNoField":"ファイル名（最後の「/」より後ろ）に、項目（%title%など）を入れてください","templateNoFileName":"最後の「/」の後ろに、ファイル名の書式を入れてください","templateTooLong":"書式が長すぎます","templateUnclosedBracket":"「[」が閉じられていません","templateUnclosedPercent":"「%」が閉じられていません","templateUnknownField":"使えない項目です","templateUnmatchedBracket":"「]」に対応する「[」がありません","yearOutOfRange":"年は1000から9999の範囲で指定してください"} as const;
 
 /* Types */
 /**  AIシャッフルの選び方 */
@@ -1039,6 +1132,14 @@ export type AlbumSummary_Deserialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName?: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year?: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
@@ -1061,6 +1162,14 @@ export type AlbumSummary_Serialize = {
 	 *  アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
 	 */
 	artistSortName: string | null,
+	/**
+	 *  アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+	 * 
+	 *  アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+	 */
+	year: number | null,
+	/**  アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ） */
+	addedAt: string,
 	trackCount: number,
 	totalDuration: number,
 	representativeTrackId: string,
@@ -1138,6 +1247,53 @@ export type ArtistSummary_Serialize = {
 	representativeTrackId: string,
 };
 
+/**  続けて作れていないこと */
+export type BackupFolderFailure = {
+	problem: BackupFolderProblem,
+	/**  いつから作れていないか（続けて失敗した、最初の日時。RFC 3339） */
+	since: string,
+};
+
+/**  追加の保存先に、作れなかった理由 */
+export type BackupFolderProblem = 
+/**  フォルダが見つからない（ドライブが外れている・ネットワークにつながっていない） */
+"notFound" | 
+/**  フォルダに書き込めない（アクセス権がない・読み取り専用） */
+"notWritable" | 
+/**  空き容量が足りない */
+"noSpace" | 
+/**  フォルダが応答しない（書き込みが終わらない） */
+"notResponding" | 
+/**  そのほか（内容はログに残す） */
+"other";
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus = BackupFolderStatus_Serialize;
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus_Deserialize = {
+	/**  選んであるフォルダ（なければnull） */
+	folder?: string | null,
+	/**  このフォルダに最後に作れた日時（RFC 3339。まだ作れていなければnull） */
+	lastBackupAt?: string | null,
+	/**  今、作っているか */
+	isRunning: boolean,
+	/**  作れていない場合、その理由（最後に作れていればnull） */
+	failure?: BackupFolderFailure | null,
+};
+
+/**  追加の保存先の状態（設定の画面に出す） */
+export type BackupFolderStatus_Serialize = {
+	/**  選んであるフォルダ（なければnull） */
+	folder: string | null,
+	/**  このフォルダに最後に作れた日時（RFC 3339。まだ作れていなければnull） */
+	lastBackupAt: string | null,
+	/**  今、作っているか */
+	isRunning: boolean,
+	/**  作れていない場合、その理由（最後に作れていればnull） */
+	failure: BackupFolderFailure | null,
+};
+
 /**  バックアップを保存した結果 */
 export type BackupSaved = {
 	/**  保存したファイル */
@@ -1159,6 +1315,8 @@ export type BulkUpdateResult_Deserialize = {
 	errors: string[],
 	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
 	organized?: KeepOrganizedResult | null,
+	/**  この書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録できなかった時はnull。ADR-178） */
+	undoId?: string | null,
 };
 
 /**  一括編集の結果 */
@@ -1171,6 +1329,8 @@ export type BulkUpdateResult_Serialize = {
 	errors: string[],
 	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
 	organized: KeepOrganizedResult | null,
+	/**  この書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録できなかった時はnull。ADR-178） */
+	undoId: string | null,
 };
 
 /**
@@ -1281,6 +1441,14 @@ export type ConvertStatus =
 /**  選んだ曲の中に、同じ出力先になる曲がある */
 "sameTarget";
 
+/**  コピーした曲の数 */
+export type CopiedTracks = {
+	/**  ファイルと曲名をコピーした曲の数 */
+	copiedCount: number,
+	/**  ファイルが見つからず、曲名だけをコピーした曲の数 */
+	missingCount: number,
+};
+
 /**  クロスフィードの強さ（左右の音を混ぜる量。強いほど多く混ぜる） */
 export type CrossfeedLevel = "weak" | "medium" | "strong";
 
@@ -1297,6 +1465,8 @@ export type DateOp =
 "inLast" | 
 /**  過去`days`日より前（日付のない曲を含む。「長く聴いていない曲」には、未再生の曲も入る） */
 "notInLast" | 
+/**  `from`の日から`to`の日まで（どちらの日も含む。片方がなければ、その側は限らない。ADR-181） */
+"between" | 
 /**  日付がない（未再生） */
 "isEmpty" | "isNotEmpty";
 
@@ -1437,14 +1607,6 @@ foundCount: number } |
 
 /**  画面から受け取るログの重さ */
 export type FrontendLogLevel = "error" | "warn";
-
-/**  ジャンルの一覧の1件（曲は含めない。曲は`get_genre_tracks`で取得する） */
-export type GenreSummary = {
-	name: string,
-	trackCount: number,
-	totalDuration: number,
-	representativeTrackId: string,
-};
 
 /**  グローバルホットキーで行う操作 */
 export type GlobalShortcutAction = 
@@ -1869,8 +2031,12 @@ export type MenuCommand =
  *  最初のアーティスト）
  */
 { type: "goToArtist" } | 
+/**  「評価」: 一覧で選んでいる曲すべてに、評価を付ける（半分の星の単位。0は評価を外す。ADR-176） */
+{ type: "setRating"; rating: number } | 
 /**  「ライブラリの再読み込み...」: 確かめてから、すべての曲の情報をファイルから読み込み直す（ADR-128） */
-{ type: "reloadLibrary" };
+{ type: "reloadLibrary" } | 
+/**  「キーボードショートカット」: 使えるキーの一覧を開く（ADR-184） */
+{ type: "showShortcuts" };
 
 /**
  *  曲のタグ（編集画面で扱う項目）
@@ -1902,6 +2068,13 @@ export type Metadata_Deserialize = {
 	album?: string | null,
 	genre?: string | null,
 	year?: number | null,
+	/**
+	 *  発売日（`1999`・`1999-05`・`1999-05-03`。`year`と同じタグの項目の、月日まで含む値。ADR-185）
+	 * 
+	 *  書き込みでは、値があれば`year`より優先する。値がなく`year`だけがある時は、タグの月日を
+	 *  残して年だけを変える。
+	 */
+	releaseDate?: string | null,
 	trackNumber?: number | null,
 	discNumber?: number | null,
 	albumArtist?: string | null,
@@ -1923,6 +2096,19 @@ export type Metadata_Deserialize = {
 	artistSort?: string | null,
 	albumSort?: string | null,
 	albumArtistSort?: string | null,
+	/**  作詞者（`;`で区切ると複数の値。指揮者・リミキサー・レーベルも同じ） */
+	lyricist?: string | null,
+	conductor?: string | null,
+	remixer?: string | null,
+	label?: string | null,
+	/**  最初に発売された日（再発・リマスターの元の発売日。形は`release_date`と同じ） */
+	originalDate?: string | null,
+	/**  著作権の表示 */
+	copyright?: string | null,
+	/**  作品名（クラシックの曲の、楽章をまとめた作品） */
+	work?: string | null,
+	/**  楽章名 */
+	movement?: string | null,
 };
 
 /**
@@ -1942,6 +2128,13 @@ export type Metadata_Serialize = {
 	album?: string | null,
 	genre?: string | null,
 	year?: number | null,
+	/**
+	 *  発売日（`1999`・`1999-05`・`1999-05-03`。`year`と同じタグの項目の、月日まで含む値。ADR-185）
+	 * 
+	 *  書き込みでは、値があれば`year`より優先する。値がなく`year`だけがある時は、タグの月日を
+	 *  残して年だけを変える。
+	 */
+	releaseDate?: string | null,
 	trackNumber?: number | null,
 	discNumber?: number | null,
 	albumArtist?: string | null,
@@ -1963,6 +2156,19 @@ export type Metadata_Serialize = {
 	artistSort?: string | null,
 	albumSort?: string | null,
 	albumArtistSort?: string | null,
+	/**  作詞者（`;`で区切ると複数の値。指揮者・リミキサー・レーベルも同じ） */
+	lyricist?: string | null,
+	conductor?: string | null,
+	remixer?: string | null,
+	label?: string | null,
+	/**  最初に発売された日（再発・リマスターの元の発売日。形は`release_date`と同じ） */
+	originalDate?: string | null,
+	/**  著作権の表示 */
+	copyright?: string | null,
+	/**  作品名（クラシックの曲の、楽章をまとめた作品） */
+	work?: string | null,
+	/**  楽章名 */
+	movement?: string | null,
 };
 
 /**  フォルダから見つからない曲を探した結果 */
@@ -2151,7 +2357,9 @@ export type NumberField =
 /**  数値の比べ方 */
 export type NumberOp = "is" | "isNot" | "atLeast" | "atMost" | 
 /**  `value`以上・`valueTo`以下 */
-"between";
+"between" | 
+/**  値がない（タグにない・読めなかった。0も、値がないものとして扱う。ADR-181） */
+"isEmpty" | "isNotEmpty";
 
 /**  メニュー「フォルダをインポート...」: インポートダイアログを開く */
 export type OpenImportDialog = null;
@@ -2392,8 +2600,48 @@ export type PlayHistoryEntry = {
 	playedAt: string,
 };
 
+/**  再生履歴のID（`PlayHistoryEntry::id`。コマンドの引数に使う） */
+export type PlayHistoryId = number;
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats = PlayStats_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange = PlayStatsChange_Serialize;
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Deserialize = {
+	trackId: string,
+	before: PlayStats_Deserialize,
+	after: PlayStats_Deserialize,
+};
+
+/**  曲の再生の記録を変えた結果（変える前と後の値） */
+export type PlayStatsChange_Serialize = {
+	trackId: string,
+	before: PlayStats_Serialize,
+	after: PlayStats_Serialize,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Deserialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt?: string | null,
+};
+
+/**  曲の再生の記録（再生回数・スキップ回数・最後に再生した日時） */
+export type PlayStats_Serialize = {
+	playCount: number,
+	skipCount: number,
+	/**  最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`） */
+	lastPlayedAt: string | null,
+};
+
 /**
- *  再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+ *  再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+ *  メディアキー・コントロールセンター・AppleScriptなどから）
  * 
  *  再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
  *  行う。ウィンドウの中のキー操作と同じ動きになる。
@@ -2415,12 +2663,24 @@ export type PlaybackControl =
 position: number | null } | 
 /**  音量を1段階上げる・下げる */
 { type: "volumeUp" } | { type: "volumeDown" } | 
+/**  音量を、指定した値にする */
+{ type: "setVolume"; 
+/**  音量（0〜100） */
+percent: number } | 
 /**  ミュートを切り替える */
 { type: "toggleMute" } | 
 /**  シャッフルを切り替える */
 { type: "toggleShuffle" } | 
 /**  リピートを切り替える（オフ → 全曲 → 1曲） */
-{ type: "toggleRepeat" };
+{ type: "toggleRepeat" } | 
+/**  曲をお気に入りにする・お気に入りから外す */
+{ type: "setFavorite"; 
+/**  操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える） */
+trackId: string; favorite: boolean } | 
+/**  プレイリストを再生する（画面の「すべて再生」と同じく、再生中の曲の次に入れて再生する） */
+{ type: "playPlaylist"; playlistId: string } | 
+/**  オートプレイリストを再生する（同上） */
+{ type: "playSmartPlaylist"; smartPlaylistId: string };
 
 /**  保存する再生状態のうち、キュー以外の値 */
 export type PlaybackCursor = PlaybackCursor_Serialize;
@@ -2476,6 +2736,13 @@ duration?: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 
@@ -2496,6 +2763,13 @@ duration: number | null } |
 position: number | null } | 
 /**  曲が最後まで鳴り終わり、続けて再生する曲がなかった */
 { type: "ended"; token: number } | 
+/**
+ *  使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+ * 
+ *  止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+ *  止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+ */
+{ type: "deviceLost"; token: number } | 
 /**  再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている */
 { type: "failed"; token: number; error: AppError };
 
@@ -2525,12 +2799,16 @@ export type PlaybackTrackInfo = PlaybackTrackInfo_Serialize;
 export type PlaybackTrackInfo_Deserialize = {
 	/**  曲の長さ（秒。ファイルから分からない場合はnull） */
 	duration?: number | null,
+	/**  再生を始めた位置（秒。頭からなら0） */
+	position: number | null,
 };
 
 /**  再生を始めた曲の情報 */
 export type PlaybackTrackInfo_Serialize = {
 	/**  曲の長さ（秒。ファイルから分からない場合はnull） */
 	duration: number | null,
+	/**  再生を始めた位置（秒。頭からなら0） */
+	position: number | null,
 };
 
 /**  プレイリストのデータモデル */
@@ -2609,6 +2887,35 @@ export type PlaylistsExportResult = {
 	playlistCount: number,
 };
 
+/**  評価を付けられなかったトラック */
+export type RatingFailure = RatingFailure_Serialize;
+
+/**  評価を付けられなかったトラック */
+export type RatingFailure_Deserialize = {
+	trackId: string,
+	error: AppError,
+	/**
+	 *  付け直す前の処理が書いた、今の評価（画面の評価を、これに合わせる）
+	 * 
+	 *  同じ曲に先に付けていた処理が終わる前に付け直し、それが失敗した時だけ入る。先の処理の結果には
+	 *  この曲が入らないため、書いた評価を、こちらで返す。
+	 */
+	currentRating?: number | null,
+};
+
+/**  評価を付けられなかったトラック */
+export type RatingFailure_Serialize = {
+	trackId: string,
+	error: AppError,
+	/**
+	 *  付け直す前の処理が書いた、今の評価（画面の評価を、これに合わせる）
+	 * 
+	 *  同じ曲に先に付けていた処理が終わる前に付け直し、それが失敗した時だけ入る。先の処理の結果には
+	 *  この曲が入らないため、書いた評価を、こちらで返す。
+	 */
+	currentRating: number | null,
+};
+
 /**  メタデータ更新の結果 */
 export type RefreshMetadataResult = {
 	updatedCount: number,
@@ -2638,6 +2945,40 @@ export type RelocationResult_Serialize = {
 	relocatedCount: number,
 	/**  付け替えた後の再スキャンの結果（新しい場所が見つからず、再スキャンしなかった場合はnull） */
 	rescan: RescanResult | null,
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays = RemovedPlays_Serialize;
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Deserialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Deserialize[],
+};
+
+/**
+ *  取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+ * 
+ *  フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+ *  `restore_plays`へ渡す。
+ */
+export type RemovedPlays_Serialize = {
+	/**  消した再生履歴（再生回数のリセットでは空） */
+	entries: PlayHistoryEntry[],
+	/**  値が変わった曲 */
+	changes: PlayStatsChange_Serialize[],
 };
 
 /**  ライブラリから削除した曲（画面に出す） */
@@ -2817,6 +3158,42 @@ export type RestoredPlaybackState_Serialize = {
 	currentIndex: number | null,
 };
 
+/**  1曲の、続きから再生する位置 */
+export type ResumePosition = {
+	trackId: string,
+	/**  続きから再生する位置（秒） */
+	position: number | null,
+	/**  この位置までに聴いた時間の合計（秒。再生回数に数えるかを、続きから数える） */
+	listened: number | null,
+};
+
+/**  評価を設定した結果（ADR-176） */
+export type SetRatingResult = SetRatingResult_Serialize;
+
+/**  評価を設定した結果（ADR-176） */
+export type SetRatingResult_Deserialize = {
+	/**
+	 *  評価を付けられたトラックのID（画面は、この曲の評価だけを書き換える）
+	 * 
+	 *  処理の途中で、同じ曲に別の評価を付け直した場合、その曲は入らない（後から付けた方の結果に入る）。
+	 */
+	updatedTrackIds: string[],
+	/**  評価を付けられなかったトラックと、その理由 */
+	failedTracks: RatingFailure_Deserialize[],
+};
+
+/**  評価を設定した結果（ADR-176） */
+export type SetRatingResult_Serialize = {
+	/**
+	 *  評価を付けられたトラックのID（画面は、この曲の評価だけを書き換える）
+	 * 
+	 *  処理の途中で、同じ曲に別の評価を付け直した場合、その曲は入らない（後から付けた方の結果に入る）。
+	 */
+	updatedTrackIds: string[],
+	/**  評価を付けられなかったトラックと、その理由 */
+	failedTracks: RatingFailure_Serialize[],
+};
+
 /**  アプリケーション設定 */
 export type Settings = Settings_Serialize;
 
@@ -2851,6 +3228,8 @@ export type Settings_Deserialize = {
 	normalizationPreventClipping: boolean,
 	/**  ギャップレス再生（次の曲を先読みし、曲間に無音を入れずに続ける） */
 	gaplessPlayback: boolean,
+	/**  長い曲（20分以上の曲と、オーディオブックの`.m4b`）を、前に止めた位置から再生する（ADR-188） */
+	resumeLongTracks: boolean,
 	/**  クロスフェードする（曲の終わりと次の曲の頭を重ねる） */
 	crossfadeEnabled: boolean,
 	/**  クロスフェードの秒数（1〜12。オフの間も覚えておく） */
@@ -2930,6 +3309,8 @@ export type Settings_Serialize = {
 	normalizationPreventClipping: boolean,
 	/**  ギャップレス再生（次の曲を先読みし、曲間に無音を入れずに続ける） */
 	gaplessPlayback: boolean,
+	/**  長い曲（20分以上の曲と、オーディオブックの`.m4b`）を、前に止めた位置から再生する（ADR-188） */
+	resumeLongTracks: boolean,
 	/**  クロスフェードする（曲の終わりと次の曲の頭を重ねる） */
 	crossfadeEnabled: boolean,
 	/**  クロスフェードの秒数（1〜12。オフの間も覚えておく） */
@@ -2991,7 +3372,7 @@ export type Settings_Serialize = {
 export type ShowAboutDialog = null;
 
 /**  サイドバーの項目（表示するかどうかを選べるもの） */
-export type SidebarItem = "songs" | "albums" | "artists" | "genres" | "folders" | "years" | "favorites" | "recentlyAdded" | "playHistory" | "mostPlayed" | 
+export type SidebarItem = "songs" | "albums" | "artists" | "genres" | "composers" | "folders" | "years" | "favorites" | "recentlyAdded" | "playHistory" | "mostPlayed" | 
 /**  重複した曲 */
 "duplicates";
 
@@ -3058,12 +3439,17 @@ export type SmartRule = SmartRule_Serialize;
 export type SmartRule_Deserialize = 
 /**  文字列の項目の条件（`IsEmpty`・`IsNotEmpty`では、`value`を使わない） */
 { kind: "text"; field: TextField; op: TextOp; value: string } | 
-/**  数値の項目の条件（`value_to`は、`Between`の上端） */
+/**  数値の項目の条件（`value_to`は、`Between`の上端。`IsEmpty`・`IsNotEmpty`では、値を使わない） */
 { kind: "number"; field: NumberField; op: NumberOp; value: number; valueTo?: number | null } | 
-/**  日付の項目の条件（`IsEmpty`・`IsNotEmpty`では、`days`を使わない） */
-{ kind: "date"; field: DateField; op: DateOp; days: number } | 
+/**
+ *  日付の項目の条件（`days`は、`InLast`・`NotInLast`だけで使う。`from`・`to`は、`Between`の最初の日と
+ *  最後の日（`YYYY-MM-DD`）で、日の境目は手元の時間帯で決める）
+ */
+{ kind: "date"; field: DateField; op: DateOp; days: number; from?: string | null; to?: string | null } | 
 /**  お気に入りかどうか */
 { kind: "favorite"; value: boolean } | 
+/**  コンピレーションの印があるか（ADR-093） */
+{ kind: "compilation"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**
@@ -3076,18 +3462,25 @@ export type SmartRule_Deserialize =
 /**  ほかのオートプレイリストの曲か（その条件に合う曲。ADR-116・ADR-127） */
 { kind: "smartPlaylist"; op: PlaylistOp; playlistId: string } | 
 /**  ファイルが見つからない曲か（ADR-023） */
-{ kind: "missing"; value: boolean };
+{ kind: "missing"; value: boolean } | 
+/**  条件のまとまり（中の条件を`matchMode`で組み合わせる。中に、まとまりは入れられない。ADR-181） */
+{ kind: "group"; matchMode: MatchMode; rules: SmartRule_Deserialize[] };
 
 /**  1つの条件 */
 export type SmartRule_Serialize = 
 /**  文字列の項目の条件（`IsEmpty`・`IsNotEmpty`では、`value`を使わない） */
 { kind: "text"; field: TextField; op: TextOp; value: string } | 
-/**  数値の項目の条件（`value_to`は、`Between`の上端） */
+/**  数値の項目の条件（`value_to`は、`Between`の上端。`IsEmpty`・`IsNotEmpty`では、値を使わない） */
 { kind: "number"; field: NumberField; op: NumberOp; value: number; valueTo: number | null } | 
-/**  日付の項目の条件（`IsEmpty`・`IsNotEmpty`では、`days`を使わない） */
-{ kind: "date"; field: DateField; op: DateOp; days: number } | 
+/**
+ *  日付の項目の条件（`days`は、`InLast`・`NotInLast`だけで使う。`from`・`to`は、`Between`の最初の日と
+ *  最後の日（`YYYY-MM-DD`）で、日の境目は手元の時間帯で決める）
+ */
+{ kind: "date"; field: DateField; op: DateOp; days: number; from: string | null; to: string | null } | 
 /**  お気に入りかどうか */
 { kind: "favorite"; value: boolean } | 
+/**  コンピレーションの印があるか（ADR-093） */
+{ kind: "compilation"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**
@@ -3100,7 +3493,9 @@ export type SmartRule_Serialize =
 /**  ほかのオートプレイリストの曲か（その条件に合う曲。ADR-116・ADR-127） */
 { kind: "smartPlaylist"; op: PlaylistOp; playlistId: string } | 
 /**  ファイルが見つからない曲か（ADR-023） */
-{ kind: "missing"; value: boolean };
+{ kind: "missing"; value: boolean } | 
+/**  条件のまとまり（中の条件を`matchMode`で組み合わせる。中に、まとまりは入れられない。ADR-181） */
+{ kind: "group"; matchMode: MatchMode; rules: SmartRule_Serialize[] };
 
 /**  オートプレイリストの条件 */
 export type SmartRules = SmartRules_Serialize;
@@ -3276,6 +3671,112 @@ export type SyncRename = {
 export type SyncSelectionSummary = {
 	trackCount: number,
 	totalBytes: number,
+};
+
+/**  タグの編集で書き換える項目（`Metadata`の項目と同じ名前。評価・アルバムアートは含まない） */
+export type TagField = "title" | "artist" | "album" | "albumArtist" | "genre" | "year" | "trackNumber" | "trackTotal" | "discNumber" | "discTotal" | "composer" | "grouping" | "bpm" | "compilation" | "comment" | "lyrics" | "titleSort" | "artistSort" | "albumSort" | "albumArtistSort" | "lyricist" | "conductor" | "remixer" | "label" | "originalDate" | "copyright" | "work" | "movement";
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure = TagUndoFailure_Serialize;
+
+/**  タグを元に戻せなかった理由 */
+export type TagUndoFailureReason = 
+/**  書き込みの後に、値が変わっていた（`fields`の項目。ほかの項目は戻した） */
+"changed" | 
+/**  曲がライブラリにない */
+"notInLibrary" | 
+/**  ファイルが見つからない */
+"fileMissing" | 
+/**  ファイルを読めない・書き込めない（`detail`に理由） */
+"writeFailed";
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure_Deserialize = {
+	filePath: string,
+	reason: TagUndoFailureReason,
+	fields: TagField[],
+	detail?: string | null,
+};
+
+/**  元に戻せなかった曲（または、その一部の項目） */
+export type TagUndoFailure_Serialize = {
+	filePath: string,
+	reason: TagUndoFailureReason,
+	fields: TagField[],
+	detail: string | null,
+};
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult = TagUndoResult_Serialize;
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult_Deserialize = {
+	/**  1つ以上の項目を元に戻せた曲の数 */
+	restoredCount: number,
+	/**  戻せなかった曲・項目 */
+	failures: TagUndoFailure_Deserialize[],
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized?: KeepOrganizedResult | null,
+};
+
+/**  タグの書き込みを元に戻した結果 */
+export type TagUndoResult_Serialize = {
+	/**  1つ以上の項目を元に戻せた曲の数 */
+	restoredCount: number,
+	/**  戻せなかった曲・項目 */
+	failures: TagUndoFailure_Serialize[],
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized: KeepOrganizedResult | null,
+};
+
+/**
+ *  ジャンル・作曲者の一覧の1件（値ごとに曲をまとめたもの）
+ * 
+ *  曲は含めない。曲は`get_genre_tracks`・`get_composer_tracks`で取得する。
+ */
+export type TagValueSummary = {
+	name: string,
+	trackCount: number,
+	totalDuration: number,
+	representativeTrackId: string,
+};
+
+/**  タグを書き込んだ操作 */
+export type TagWriteKind = 
+/**  1曲の編集 */
+"single" | 
+/**  複数の曲の編集 */
+"bulk" | 
+/**  タグの一括ツール */
+"tools" | 
+/**  前の書き込みを元に戻した */
+"undo";
+
+/**  1回の書き込みの要約（画面の一覧に出す） */
+export type TagWriteSummary = {
+	id: string,
+	/**  書き込んだ日時（RFC 3339） */
+	createdAt: string,
+	kind: TagWriteKind,
+	/**  元に戻せる曲の数 */
+	trackCount: number,
+	/**  書き換えた項目 */
+	fields: TagField[],
+	/**  最初の曲のファイル名（どの書き込みかを見分けるため） */
+	firstFileName: string,
+};
+
+/**
+ *  曲の情報の編集画面（別のウィンドウ）で、タグを書き込んだ（ADR-178）
+ * 
+ *  編集画面は保存すると閉じるため、メインウィンドウが、「元に戻す」の付いた通知を出す。書き込みを
+ *  記録できなかった時（元に戻せない時）は送らない。
+ */
+export type TagsWritten = {
+	/**  元に戻すためのID（`undo_tag_write`に渡す） */
+	undoId: string,
+	/**  書き込んだ曲の数 */
+	trackCount: number,
 };
 
 /**  文字列の項目 */

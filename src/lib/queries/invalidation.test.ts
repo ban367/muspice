@@ -179,6 +179,7 @@ describe('まとめた無効化の関数', () => {
       queryKeys.albums.list,
       queryKeys.artists.list,
       queryKeys.genres.list,
+      queryKeys.composers.list,
       queryKeys.syncSelectionSummary('d1'),
       queryKeys.playlists,
       queryKeys.playHistory
@@ -192,6 +193,7 @@ describe('まとめた無効化の関数', () => {
       queryKeys.albums.list,
       queryKeys.artists.list,
       queryKeys.genres.list,
+      queryKeys.composers.list,
       queryKeys.syncSelectionSummary('d1')
     ]) {
       expect(isInvalidated(client, key), JSON.stringify(key)).toBe(true);

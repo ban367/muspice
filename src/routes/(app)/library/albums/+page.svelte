@@ -2,20 +2,25 @@
   アルバムの画面。グリッド表示はアルバムのカード、リスト表示はアルバムアーティストごとのアルバムと曲
   （左にアルバムアーティスト、右にそのアルバムアーティストのアルバムと曲。アーティストの画面と同じ形）。
   どのアルバムも、まとめたアーティスト（アルバムアーティスト。なければ曲のアーティスト）の下に1回だけ出る。
+  並び順（名前・アーティスト・年・追加日）は、見出しのボタンで選ぶ。リスト表示では、右のアルバムを並べ、左の一覧は
+  名前の順のまま（アーティストで並べている時だけ、その向きに合わせる。ADR-177）。
   左の一覧の行は、サイドバーのプレイリストへドラッグすると、そのアルバムアーティストのアルバムの曲すべてを追加する。
 -->
 <script lang="ts">
   import AlbumGrid from '#lib/components/library/AlbumGrid.svelte';
+  import AlbumSortMenu from '#lib/components/library/AlbumSortMenu.svelte';
   import ArtistList from '#lib/components/library/ArtistList.svelte';
   import AlbumArtistDetail from '#lib/components/library/AlbumArtistDetail.svelte';
   import LibraryBrowsePage from '#lib/components/library/LibraryBrowsePage.svelte';
   import { useAlbumsQuery } from '#lib/queries/tracks.js';
+  import { albumSort } from '#lib/stores/albumSort.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
   import {
     albumSearchFields,
     groupAlbumsByArtist,
     type AlbumArtistEntry
   } from '#lib/utils/albumArtists.js';
+  import { ALBUM_SORT_FIELDS, albumArtistDirection } from '#lib/utils/albumSort.js';
   import { matchesSearchTerms, searchTerms } from '#lib/utils/searchText.js';
   import { revealAlbumArtistKey } from '#lib/utils/libraryReveal.js';
   import { startTrackGroupDrag } from '#lib/utils/trackDrag.js';
@@ -34,7 +39,7 @@
       terms.length === 0
         ? allAlbums
         : allAlbums.filter((album) => matchesSearchTerms(albumSearchFields(album), terms));
-    return groupAlbumsByArtist(albums);
+    return groupAlbumsByArtist(albums, albumArtistDirection(albumSort.albums));
   });
 
   // 左の一覧の行のドラッグ（検索で絞り込んでいても、アルバムアーティストのアルバムすべてを運ぶ）
@@ -67,6 +72,14 @@
   revealKind="album"
   revealListKey={(request) => (request.kind === 'album' ? revealAlbumArtistKey(request) : null)}
 >
+  {#snippet actions()}
+    <AlbumSortMenu
+      fields={ALBUM_SORT_FIELDS}
+      sort={albumSort.albums}
+      onChange={(sort) => (albumSort.albums = sort)}
+    />
+  {/snippet}
+
   {#snippet emptyIcon()}
     <Icon name="disc" strokeWidth={1.5} />
   {/snippet}

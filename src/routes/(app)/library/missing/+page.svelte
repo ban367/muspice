@@ -7,17 +7,22 @@
 <script lang="ts">
   import { PageHeader } from '#lib/components/ui/index.js';
   import { useTracksQuery } from '#lib/queries/tracks.js';
+  import { useTrackNarrowing } from '#lib/queries/trackNarrowing.svelte.js';
   import {
     useFindMissingTracksInFolderMutation,
     useRemoveMissingTracksMutation
   } from '#lib/queries/libraryFolders.js';
   import TrackList from '#lib/components/library/TrackList.svelte';
+  import TrackNarrowingControls from '#lib/components/library/TrackNarrowingControls.svelte';
   import { confirmDestructive } from '#lib/utils/dialog.svelte.js';
   import { showSuccess } from '#lib/stores/error.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   const tracksQuery = useTracksQuery();
   const tracks = $derived(tracksQuery.data?.filter((track) => track.isMissing) ?? null);
+
+  // 一覧の中の検索とフィルタ（見出しの曲数と「ライブラリから外す...」は、絞り込みに関わらず全部を指す）
+  const narrowing = useTrackNarrowing();
 
   const findMutation = useFindMissingTracksInFolderMutation();
   const removeMutation = useRemoveMissingTracksMutation();
@@ -64,12 +69,13 @@
         </button>
       </div>
     {/if}
+    <TrackNarrowingControls {narrowing} />
   </PageHeader>
 
   <!-- トラックリスト（元の場所の列を出す） -->
   <div class="track-list-container">
     <TrackList
-      {tracks}
+      tracks={narrowing.apply(tracks)}
       isLoading={tracksQuery.isLoading}
       isError={tracksQuery.isError}
       error={tracksQuery.error}
@@ -79,6 +85,7 @@
       defaultColumns={['title', 'artist', 'album', 'duration', 'filePath']}
       defaultSort={null}
       label={m.library.missing}
+      {narrowing}
     />
   </div>
 </div>
@@ -90,7 +97,7 @@
   }
 
   .actions {
-    @apply flex items-center gap-2 shrink-0;
+    @apply flex items-center gap-2 ml-auto shrink-0;
   }
 
   .track-list-container {

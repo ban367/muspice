@@ -25,6 +25,9 @@
  * エンジンへ渡す番号（トークン）は、再生する曲ごとに振る。イベントにはその番号が付いて返るため、
  * 曲を切り替えた後に届いた前の曲のイベントを見分けて捨てられる。
  *
+ * 長い曲（20分以上の曲と`.m4b`）は、前に止めた位置から再生する（`./resumePositions.ts`。ADR-188）。
+ * 続きから再生する曲は、曲の終わりで先に伝えず、`playbackPlay`に位置を渡して再生する。
+ *
  * 音量の正規化とクロスフェードは、エンジンが設定を読んでかける（どの曲を重ねるか・重ねる長さも
  * エンジンが決める）。イコライザの設定はフロントエンドが保存しているため（`./equalizer.svelte.ts`）、
  * ここからエンジンへ送る。シャッフルモード（音量の正規化の自動で使う）も、ここから送る。
@@ -40,7 +43,7 @@ import { commands, events, type PlaybackEvent } from '#lib/bindings.js';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { recordPlay, recordSkip } from '#lib/queries/tracks.js';
 import { EQ_FREQUENCIES, equalizer } from './equalizer.svelte.js';
-import { handleError } from './error.svelte.js';
+import { handleError, showWarning } from './error.svelte.js';
 import { createNowPlayingReporter } from './nowPlaying.js';
 import { createPlayTracker } from './playTracker.js';
 import { playbackAids, SLEEP_FADE_SECONDS } from './playbackAids.svelte.js';
@@ -52,6 +55,7 @@ import {
   playPreviousTrack,
   resetPlayer
 } from './player.svelte.js';
+import { createResumeKeeper, remembersPosition } from './resumePositions.js';
 import type { Track } from '#lib/types/models.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import { stopListening } from '#lib/utils/listen.js';
@@ -78,6 +82,10 @@ export interface PlaybackControllerOptions {
    */
   crossfadeSeconds?: () => number;
   /**
+   * 長い曲を、前に止めた位置から再生するかを返す（リアクティブな値を読む）。省略時は無効
+   */
+  resumeLongTracks?: () => boolean;
+  /**
    * 再生回数・スキップ回数を記録した時に、キャッシュ（曲の一覧・再生履歴）へ反映する先。
    * 省略時は、記録だけを行う
    */
@@ -85,6 +93,8 @@ export interface PlaybackControllerOptions {
 }
 
 export interface PlaybackController {
+  /** 前回の再生状態の復元が済むと解決する（復元に失敗しても解決する） */
+  readonly restored: Promise<void>;
   /** 再生/一時停止を切り替える */
   togglePlayPause(): Promise<void>;
   /** 指定位置（秒）へシークする */
@@ -158,6 +168,21 @@ export function createPlaybackController(
     onPlayed: (trackId) => void recordPlay(trackId, options.queryClient),
     onSkipped: (trackId) => void recordSkip(trackId, options.queryClient)
   });
+  const isResumeEnabled = () => options.resumeLongTracks?.() ?? false;
+  /** 長い曲の、続きから再生する位置（`./resumePositions.ts`） */
+  const resume = createResumeKeeper({
+    isEnabled: isResumeEnabled,
+    listened: () => tracker.listened,
+    load: () => commands.getResumePositions(),
+    save: (position) => commands.saveResumePosition(position),
+    clear: (trackId) => commands.clearResumePosition(trackId)
+  });
+  /**
+   * 出力デバイスが外れて、エンジンが一時停止した曲の番号
+   *
+   * `playbackPlay`の結果より先に通知が届いた時に、結果を受け取って再生中の表示にしないために使う。
+   */
+  let deviceLostToken: number | null = null;
   /** 続けて再生する曲として、エンジンに伝えた曲 */
   let queuedNext: { token: number; trackId: string } | null = null;
   let scrubbing = false;
@@ -179,6 +204,7 @@ export function createPlaybackController(
   function reportPlaybackError(error: unknown): void {
     handleError(error, m.errors.playbackFailed);
     player.isPlaying = false;
+    resume.flush();
     tracker.reset();
   }
 
@@ -187,12 +213,21 @@ export function createPlaybackController(
     run().catch((error) => console.error(`Failed to ${description}:`, error));
   }
 
+  /** 曲を`position`（秒）から再生し始めたことを、位置の記録と再生回数の判定に伝える */
+  function beginTracking(track: Track, position = 0, listened = 0): void {
+    // 前の曲の位置の保存に、前の曲を聴いた時間を使うため、先に伝える
+    resume.begin(track, position, player.duration);
+    const countsSkip = !(isResumeEnabled() && remembersPosition(track));
+    tracker.begin(track.id, player.duration, { position, listened, countsSkip });
+  }
+
   /**
-   * トラックを頭から再生する
+   * トラックを再生する（頭から。長い曲は、前に止めた位置から）
    *
    * 前の曲を再生回数に数える前に別の曲へ移ってきた場合は、前の曲がスキップに数えられる。
+   * @param fromStart 長い曲も、頭から再生する（「前へ」での頭出しなど）
    */
-  async function start(track: Track): Promise<void> {
+  async function start(track: Track, fromStart = false): Promise<void> {
     const token = ++lastToken;
     currentToken = token;
     engineTrackId = track.id;
@@ -202,18 +237,29 @@ export function createPlaybackController(
     player.currentTime = 0;
     // 曲の長さは、再生エンジンがファイルから読むまで、ライブラリの値を出しておく
     player.duration = track.duration ?? 0;
-    tracker.begin(track.id, player.duration);
     starting++;
 
     try {
-      const info = await commands.playbackPlay(track.id, token);
+      // 起動の直後で、覚えている位置をまだ読み終えていない
+      if (!fromStart && remembersPosition(track) && !resume.isLoaded) {
+        await resume.loaded;
+        if (token !== currentToken || destroyed) return;
+      }
+      const from = fromStart ? null : resume.resumePoint(track);
+      player.currentTime = from?.position ?? 0;
+      beginTracking(track, from?.position, from?.listened);
+
+      const info = await commands.playbackPlay(track.id, token, from?.position ?? 0);
       // 結果を待つ間に別の曲へ切り替わっていたら、何もしない
       if (token !== currentToken || destroyed) return;
 
       loaded = true;
       player.duration = info.duration ?? track.duration ?? 0;
       tracker.setDuration(player.duration);
-      player.isPlaying = true;
+      resume.setDuration(player.duration);
+      // 覚えていた位置から始められず、頭から再生した場合
+      if (info.position === 0) player.currentTime = 0;
+      player.isPlaying = deviceLostToken !== token;
       syncNext();
     } catch (error) {
       if (token !== currentToken || destroyed) return;
@@ -221,6 +267,11 @@ export function createPlaybackController(
     } finally {
       starting--;
     }
+  }
+
+  /** 次の曲を、頭から再生するか（再生中の曲の繰り返しは、覚えた位置によらず頭から） */
+  function startsFromHead(next: Track): boolean {
+    return next.id === player.currentTrack?.id || resume.resumePoint(next).position === 0;
   }
 
   /**
@@ -231,7 +282,9 @@ export function createPlaybackController(
   function syncNext(): void {
     if (!loaded) return;
     // 「この曲が終わったら停止」の間は、次の曲を伝えない（曲の終わりで`ended`を受け取って止める）
-    const next = isPreloadEnabled() && !playbackAids.stopAfterCurrent ? peekNextTrack() : null;
+    const upcoming = isPreloadEnabled() && !playbackAids.stopAfterCurrent ? peekNextTrack() : null;
+    // 続きから再生する曲も伝えない（エンジンは、続けて再生する曲を頭から鳴らす）
+    const next = upcoming && startsFromHead(upcoming) ? upcoming : null;
     if ((next?.id ?? null) === (queuedNext?.trackId ?? null)) return;
 
     const token = ++lastToken;
@@ -249,15 +302,32 @@ export function createPlaybackController(
     const track = player.currentTrack;
     if (!track) return;
     if (!loaded) {
-      void start(track);
+      void start(track, true);
       return;
     }
     cancelPendingSeek();
     player.currentTime = 0;
     // 頭から再生し直すため、聴いた時間を数え直す
-    tracker.begin(track.id, player.duration);
+    beginTracking(track);
     send(() => commands.playbackSeek(0), 'seek');
     if (!player.isPlaying) {
+      player.isPlaying = true;
+      send(() => commands.playbackResume(), 'resume playback');
+    }
+  }
+
+  /**
+   * 再生中・一時停止中の曲を、一覧・キューからもう一度選んだ
+   *
+   * 頭から再生し直す。位置を覚える長い曲は、続きから再生するため、止まっていれば再開するだけにする
+   * （選び直しただけで、聴いていた位置を失わないように。頭へは「前へ」で戻れる）。
+   */
+  function replay(track: Track): void {
+    if (!isResumeEnabled() || !remembersPosition(track)) {
+      restart();
+    } else if (!loaded) {
+      void start(track);
+    } else if (!player.isPlaying) {
       player.isPlaying = true;
       send(() => commands.playbackResume(), 'resume playback');
     }
@@ -282,6 +352,7 @@ export function createPlaybackController(
   /** 曲が終わった後、キューの次の曲へ進む（次がなければ再生を終える） */
   function advanceQueueAfterEnd(): void {
     tracker.finish();
+    resume.finish();
     loaded = false;
     queuedNext = null;
     player.currentTime = 0;
@@ -309,7 +380,7 @@ export function createPlaybackController(
   /**
    * 「この曲が終わったら停止」: キューを次の曲へ進めるが、再生は始めない
    *
-   * 止めた後は、指示を解除する。次の曲がある場合は、再生ボタンでその曲を頭から再生できる。
+   * 止めた後は、指示を解除する。次の曲がある場合は、再生ボタンでその曲を再生できる。
    * 次の曲がない場合は、通常の終わり方と同じにする（キューと、終わった曲を残す）。
    */
   function stopAfterTrackEnd(): void {
@@ -384,6 +455,13 @@ export function createPlaybackController(
       });
   }
 
+  /** 音量を下げている途中で再生が止まった: 音量を設定の値に戻し、スリープタイマーを終える */
+  function endFadeWhenPaused(): void {
+    if (fadeTimer === null) return;
+    cancelFade();
+    playbackAids.cancelSleepTimer();
+  }
+
   /** 音量を下げるのをやめ、音量を設定の値に戻す（下げていなければ、何もしない） */
   function cancelFade(): void {
     if (fadeTimer === null) return;
@@ -405,6 +483,7 @@ export function createPlaybackController(
 
     // 前の曲は最後まで再生された
     tracker.finish();
+    resume.finish();
     currentToken = token;
     // 先に記録しておき、下の`playNextTrack`による`player.currentTrack`の変更で再生し直さない
     engineTrackId = queued.trackId;
@@ -415,8 +494,21 @@ export function createPlaybackController(
     player.currentTime = 0;
     player.duration = duration ?? track?.duration ?? 0;
     // 同じ曲の繰り返し（1曲リピート）も、聴いた時間を数え直す
-    if (track) tracker.begin(track.id, player.duration);
+    if (track) beginTracking(track);
     syncNext();
+  }
+
+  /**
+   * 使っていた出力デバイスが外れ、エンジンが一時停止した（ADR-179）
+   *
+   * 自動では再開しない。再生ボタンで、その時に使えるデバイスで、止まった位置から続く。
+   */
+  function onDeviceLost(token: number): void {
+    deviceLostToken = token;
+    player.isPlaying = false;
+    resume.flush();
+    endFadeWhenPaused();
+    showWarning(m.player.outputDeviceLost);
   }
 
   function onEvent(event: PlaybackEvent): void {
@@ -425,6 +517,9 @@ export function createPlaybackController(
       case 'position':
         if (event.token === currentToken && event.position !== null) {
           tracker.progress(event.position);
+          resume.progress(event.position);
+          // 一時停止中に届くのは、止めた時とシークの位置（ドラッグ中は、終えた時に保存する）
+          if (!player.isPlaying && !scrubbing) resume.flush();
           if (!scrubbing) player.currentTime = event.position;
         }
         // ウィンドウが隠れている間はタイマーが間引かれるため、通知が届くたびにも確かめる
@@ -435,6 +530,9 @@ export function createPlaybackController(
         break;
       case 'ended':
         if (event.token === currentToken) advanceQueueAfterEnd();
+        break;
+      case 'deviceLost':
+        if (event.token === currentToken) onDeviceLost(event.token);
         break;
       case 'failed':
         if (event.token !== currentToken && event.token !== queuedNext?.token) break;
@@ -493,6 +591,7 @@ export function createPlaybackController(
     engineTrackId = null;
     queuedNext = null;
     loaded = false;
+    resume.end();
     tracker.reset();
     cancelPendingSeek();
     send(() => commands.playbackStop(), 'stop playback');
@@ -503,9 +602,11 @@ export function createPlaybackController(
   /**
    * 前回の終了時の再生状態（音量・キュー・再生していた曲）を復元し、その後の変更を保存し始める
    *
-   * 復元した曲は、再生を始めない（再生ボタンで頭から再生する）。
+   * 復元した曲は、再生を始めない（再生ボタンで頭から再生する。長い曲は、前に止めた位置から）。
    */
   async function restore(): Promise<void> {
+    // 復元した曲に、続きから再生する位置を出すため、先に読んでおく
+    await resume.loaded;
     try {
       await restorePlaybackState({
         isCancelled: () => destroyed,
@@ -520,7 +621,7 @@ export function createPlaybackController(
     }
     if (!destroyed) stopSaving = watchPlaybackState();
   }
-  void restore();
+  const restored = restore();
 
   // ---------- エンジンからの通知 ----------
 
@@ -549,10 +650,21 @@ export function createPlaybackController(
           // 一覧・キューから同じ曲を選んで再生した場合は、頭から再生する（再生中・一時停止中の曲と、
           // 再生を始めずに置いてあった曲（起動して復元した曲・キューの最後まで再生した曲・
           // 「この曲が終わったら停止」で進めた曲・再生に失敗した曲）のどちらも）
-          if (isRequested && starting === 0) restart();
+          if (isRequested && starting === 0) replay(track);
           return;
         }
         void start(track);
+      });
+    });
+
+    // 再生を始めずに置いてある曲（起動して復元した曲・「この曲が終わったら停止」で進めた曲）が、続きから
+    // 再生する長い曲なら、その位置を出しておく
+    $effect(() => {
+      const track = player.currentTrack;
+      isResumeEnabled();
+      untrack(() => {
+        if (!track || loaded || starting > 0 || track.id !== engineTrackId) return;
+        player.currentTime = resume.resumePoint(track).position;
       });
     });
 
@@ -562,6 +674,7 @@ export function createPlaybackController(
       peekNextTrack();
       isPreloadEnabled();
       void playbackAids.stopAfterCurrent;
+      isResumeEnabled();
       untrack(syncNext);
     });
 
@@ -624,11 +737,12 @@ export function createPlaybackController(
   });
 
   const controller: PlaybackController = {
+    restored,
     async togglePlayPause() {
       const track = player.currentTrack;
       if (!track || starting > 0) return;
       if (!loaded) {
-        // 起動して復元した曲・再生に失敗した後など: 頭から再生する
+        // 起動して復元した曲・再生に失敗した後など: 頭（長い曲は、前に止めた位置）から再生する
         await start(track);
         return;
       }
@@ -638,10 +752,7 @@ export function createPlaybackController(
           await commands.playbackPause();
           // スリープタイマーで音量を下げている途中に自分で止めた場合は、タイマーを終える
           // （一時停止した後で、音量を設定の値に戻す）
-          if (fadeTimer !== null) {
-            cancelFade();
-            playbackAids.cancelSleepTimer();
-          }
+          endFadeWhenPaused();
         } else {
           player.isPlaying = true;
           await commands.playbackResume();
@@ -662,7 +773,10 @@ export function createPlaybackController(
     },
     setScrubbing(value) {
       scrubbing = value;
-      if (!value) flushPendingSeek();
+      if (value) return;
+      flushPendingSeek();
+      // 一時停止中のドラッグは、離した位置を覚える
+      if (!player.isPlaying) resume.flush();
     },
     destroy() {
       destroyed = true;
@@ -675,6 +789,7 @@ export function createPlaybackController(
       playbackAids.reset();
       stopListening(listening);
       currentToken = null;
+      resume.end();
       tracker.reset();
       send(() => commands.playbackStop(), 'stop playback');
       nowPlaying.update(null);

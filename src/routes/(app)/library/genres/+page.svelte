@@ -1,24 +1,5 @@
 <script lang="ts">
-  import GenreGrid from '#lib/components/library/GenreGrid.svelte';
-  import LibraryBrowsePage from '#lib/components/library/LibraryBrowsePage.svelte';
-  import { useGenresQuery } from '#lib/queries/tracks.js';
-  import { m } from '#lib/i18n/i18n.svelte.js';
-
-  // クエリ
-  const genresQuery = useGenresQuery();
-  const genreCount = $derived(genresQuery.data?.length ?? 0);
+  import TagValueBrowsePage from '#lib/components/library/TagValueBrowsePage.svelte';
 </script>
 
-<LibraryBrowsePage
-  title={m.library.genres}
-  formatCount={m.library.genreCount}
-  formatCountSummary={m.library.genreSummary}
-  searchPlaceholder={m.library.searchGenres}
-  displayModePage="genres"
-  count={genreCount}
-  enableCardSizeSlider={false}
->
-  {#snippet gridView(displayMode)}
-    <GenreGrid {displayMode} />
-  {/snippet}
-</LibraryBrowsePage>
+<TagValueBrowsePage type="genre" />

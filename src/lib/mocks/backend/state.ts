@@ -11,6 +11,8 @@ import {
   DEFAULT_MUSIC_FOLDER_TEMPLATE
 } from '#lib/bindings.js';
 import type {
+  BackupFolderProblem,
+  BackupFolderStatus,
   LibraryFolder,
   Metadata,
   NowPlayingUpdate,
@@ -18,10 +20,12 @@ import type {
   Playlist,
   PlaylistFolder,
   RemovedTrack,
+  ResumePosition,
   Settings,
   SmartPlaylist,
   StartupNotice,
   SyncDevice,
+  TagWriteKind,
   Track
 } from '#lib/types/models.js';
 import {
@@ -38,7 +42,7 @@ import { createMockPlaybackEngine, type MockPlaybackEngine } from '../playbackEn
 import { devicePathOf, GIB } from './devices.js';
 import { IMPORT_FILE_COUNT } from './import.js';
 import { SYSTEM_MUSIC_FOLDER } from './musicFolder.js';
-import { PLAYBACK_STATE_KEY } from './player.js';
+import { PLAYBACK_STATE_KEY, RESUME_POSITIONS_KEY } from './player.js';
 import { fail, validateTrackId } from './shared.js';
 import { findTrack } from './tracks.js';
 import type {
@@ -68,6 +72,9 @@ const DEFAULT_RELOCATION_FOLDER = '/Volumes/Backup/Music';
 /** バックアップの保存・復元で、既定で選んだことにするファイル（`setBackupFile`で切り替える） */
 const DEFAULT_BACKUP_FILE = '/Users/demo/Documents/Muspice Backup.muspicebackup';
 
+/** 自動のバックアップの追加の保存先で、既定で選んだことにするフォルダ（`setBackupFolder`で切り替える） */
+const DEFAULT_BACKUP_FOLDER = '/Volumes/Backup/Muspice';
+
 /** 音楽フォルダのドライブの、既定の空き容量（バイト） */
 const MUSIC_FOLDER_FREE_BYTES = 200 * 1024 ** 3;
 
@@ -84,6 +91,14 @@ export interface MockSyncDevice extends Omit<SyncDevice, 'freeBytes' | 'totalByt
    * 書式から求めた今の場所と違う曲は、次の同期で名前を変える（Rustの`device_sync::plan_sync`）。
    */
   copiedPaths: Map<string, string>;
+}
+
+/** タグの書き込みの記録（Rustの`tag_history.rs`の`TagWriteEntry`。値は、編集画面に出す形で持つ） */
+export interface MockTagWrite {
+  id: string;
+  createdAt: string;
+  kind: TagWriteKind;
+  tracks: { trackId: string; filePath: string; before: Metadata; after: Metadata }[];
 }
 
 /** 保存する再生状態（Rustの`playback_state.rs`の`StoredState`と同じ内容） */
@@ -128,6 +143,8 @@ export interface MockState {
   nowPlaying: NowPlayingUpdate | null;
   /** ファイルのタグだけにある項目（作曲者・コメント・歌詞など。トラックID → 値） */
   fileOnlyTags: Map<string, Metadata>;
+  /** タグの書き込みの記録（新しい順。直近の10回分。ADR-178） */
+  tagWrites: MockTagWrite[];
   m3uImportMode: MockM3uImportMode;
   fileImportMode: MockFileImportMode;
   /** 「このアプリで開く」で開かれ、フロントエンドがまだ受け取っていないもの */
@@ -146,6 +163,8 @@ export interface MockState {
   editorSequence: string[];
   /** 前回の再生状態（保存先に壊れた内容があれば使わない） */
   playbackState: StoredPlaybackState;
+  /** 長い曲の、続きから再生する位置（保存した順。保存先に壊れた内容があれば使わない） */
+  resumePositions: ResumePosition[];
   settings: Settings;
   /**
    * ライブラリフォルダ（existsは「フォルダが見つかるか」。外付けドライブが外れた状態を再現する）
@@ -166,6 +185,10 @@ export interface MockState {
   /** バックアップの保存・復元で選んだことにするファイルと、預かっている復元するファイル */
   backupFile: string | null;
   pendingRestore: string | null;
+  /** 自動のバックアップの、追加の保存先の状態と、選んだことにするフォルダ・作れない理由 */
+  backupFolder: BackupFolderStatus;
+  pickedBackupFolder: string | null;
+  backupFolderProblem: BackupFolderProblem | null;
   /** 転送先デバイス（connectedは「接続されているか」。外れた状態も再現する） */
   syncDevices: MockSyncDevice[];
   isSyncRunning: boolean;
@@ -249,6 +272,7 @@ export function createMockState(options: MockBackendOptions): MockState {
   s.removedTracks = [];
   s.nowPlaying = null;
   s.fileOnlyTags = new Map<string, Metadata>();
+  s.tagWrites = [];
   s.m3uImportMode = 'partial';
   s.fileImportMode = 'pick';
   s.openedFiles = { tracks: [], errors: [] };
@@ -266,6 +290,11 @@ export function createMockState(options: MockBackendOptions): MockState {
   } catch {
     s.playbackState = EMPTY_PLAYBACK_STATE;
   }
+  try {
+    s.resumePositions = JSON.parse(options.storage?.getItem(RESUME_POSITIONS_KEY) ?? '[]');
+  } catch {
+    s.resumePositions = [];
+  }
   s.settings = {
     language: 'ja',
     startupPage: 'lastOpened',
@@ -277,6 +306,7 @@ export function createMockState(options: MockBackendOptions): MockState {
     normalizationUntaggedPreampDb: 0,
     normalizationPreventClipping: true,
     gaplessPlayback: true,
+    resumeLongTracks: true,
     crossfadeEnabled: false,
     crossfadeSeconds: DEFAULT_CROSSFADE_SECONDS,
     crossfadeSkipAlbumTracks: true,
@@ -334,6 +364,9 @@ export function createMockState(options: MockBackendOptions): MockState {
   s.pickedMusicFolder = null;
   s.backupFile = DEFAULT_BACKUP_FILE;
   s.pendingRestore = null;
+  s.backupFolder = { folder: null, lastBackupAt: null, isRunning: false, failure: null };
+  s.pickedBackupFolder = DEFAULT_BACKUP_FOLDER;
+  s.backupFolderProblem = null;
   s.syncDevices = [
     {
       id: crypto.randomUUID(),

@@ -65,6 +65,10 @@
   - `style-src`は`'unsafe-inline'`を許す。Bits UIの浮く部品（メニュー・パネル）は、表示する位置を`style`の属性で渡し、Svelteはそれを`setAttribute('style', …)`で設定するため（`'unsafe-inline'`がないと、位置が付かずに出る）。値は表示するたびに変わるため、`'unsafe-hashes'`では許可できない。アプリの`.svelte`には静的な`style="…"`はなく、動的な`style="width: {…}%"`はSvelteが`style.cssText`で設定するため、CSPに掛からない
   - Vite開発サーバー（HMR）向けの許可は `devCsp` に分離
   - デバッグビルドが開発サーバー（`devUrl`）から画面を読む時は、CSPが付かない（TauriはCSPを、自分が配信するHTMLにだけ付ける）。CSPの確認は、フロントを埋め込んだビルド（`npx tauri build --debug --bundles app`など）で行う
+- AppleScriptからの操作（ADR-186）は、アプリの外から呼べる入口になるため、範囲を絞る
+  - できるのは、再生の操作（再生・一時停止・前後の曲・音量・プレイリストの再生）と、再生中の曲・状態の取得だけ。ファイル・ライブラリ・設定を変える命令、曲やプレイリストの一覧を返す命令、ファイルのパスを返す項目は、辞書に入れない（OSの標準の命令（`make`・`delete`など）も入れない）
+  - ほかのアプリが操作するには、macOSが利用者に許可を求める（システム設定の「プライバシーとセキュリティ」→「オートメーション」）。アプリの側には、許可の仕組みを持たない
+  - 通信の口は開かない（URLスキーム・ローカルのサーバーは、Webページからも呼べるため作らない）
 - `freezePrototype` を有効化
 - `window.confirm` / `window.prompt` は使わず、`#lib/utils/dialog` の `confirmDestructive` / `promptText` を `await` する（ESLintで禁止。前者はdialogプラグインにより非同期化され、後者はmacOSのWebViewで動作しない）
 - 外部リンクはWebViewから開けないため、プロジェクトのページは固定URLを開く `open_project_page` コマンドで開く（任意のURLを開くコマンドは公開しない）
@@ -121,6 +125,6 @@
 
 ## 品質維持の運用
 
-- PR前に `npm run check`, `npm run lint`, `cargo clippy`, `cargo test` を通す
+- PR前に `npm run verify` を通す（型チェック・Lint・フォーマット・Markdownのlint・フロントエンドのテストと、Rustのfmt・clippy・テスト。CIと同じ並び）
 - CI失敗時は再現条件と環境依存差（特にLinux依存パッケージ）を確認する
 - 実装と設計に乖離が見つかった場合はドキュメントを即時更新する

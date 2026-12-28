@@ -13,14 +13,20 @@ import type {
   KeepOrganizedResult,
   OrganizeDestination,
   OrganizePlan,
+  PlayStatsChange,
+  RemovedPlays,
+  SetRatingResult,
   TrackMetadataChange,
   LibraryExportFormat
 } from '#lib/types/models.js';
 import { showSuccess, showWarning } from '#lib/stores/error.svelte.js';
 import { queryKeys } from './keys.js';
 import { CACHE_POLICY, withErrorToast } from './shared.js';
-import { patchTrackInCache, patchTracksInCache } from './trackCache.js';
+import { patchEachTrackInCache, patchTrackInCache, patchTracksInCache } from './trackCache.js';
+import { albumSort } from '#lib/stores/albumSort.svelte.js';
+import { sortAlbumGroups } from '#lib/utils/albumSort.js';
 import { sortByName, sortTracksByArtistAndAlbum } from '#lib/utils/nameSort.js';
+import type { TagValueType } from '#lib/utils/tagValues.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 import {
   invalidateAllTrackQueries,
@@ -148,16 +154,19 @@ export function usePlayHistoryQuery() {
   }));
 }
 
-// ========== アルバム・アーティスト・ジャンルの一覧と、その曲 ==========
+// ========== アルバム・アーティスト・ジャンル・作曲者の一覧と、その曲 ==========
 //
 // 一覧（名前・曲数・代表の曲）と曲を分けて取得する。曲は、詳細を開いた時・再生する時に
 // そのアルバムなどの分だけを取得する。
 //
 // 名前の順の並びは、取得した後にここで並べ直す（`#lib/utils/nameSort`。並び順に使う値
 // （読み仮名など）があればその値で、言語に合わせた比較で並べる。ADR-036）。
+//
+// アルバムの並び順の選択（`#lib/stores/albumSort.svelte`）は、キャッシュには反映しない（キャッシュは名前の順の
+// まま。選び直しても取り直さない）。表示する所と、下の曲を1つの一覧にする所で並べ替える（ADR-177）。
 
-/** アルバム・アーティスト・ジャンルのどれかを指す種類 */
-export type GroupType = 'album' | 'artist' | 'genre';
+/** アルバム・アーティスト・ジャンル・作曲者のどれかを指す種類 */
+export type GroupType = 'album' | 'artist' | TagValueType;
 
 function albumTracksOptions(album: string, artist: string | null) {
   return {
@@ -201,13 +210,24 @@ function genreTracksOptions(genre: string) {
   };
 }
 
+function composerTracksOptions(composer: string) {
+  return {
+    queryKey: queryKeys.tracks.composer(composer),
+    queryFn: () =>
+      withErrorToast(m.operations.fetchTracks, async () =>
+        sortTracksByArtistAndAlbum(await commands.getComposerTracks(composer))
+      ),
+    ...CACHE_POLICY.detail
+  };
+}
+
 /** アルバムごとの曲を、表示順の1つの一覧にする */
 export function flattenAlbumTracks(albums: AlbumGroup[]): Track[] {
   return albums.flatMap((album) => album.tracks);
 }
 
 /**
- * アルバムの一覧を取得（曲は含まない）
+ * アルバムの一覧を取得（曲は含まない。名前の順。選んだ並び順には、表示する側で並べ替える）
  */
 export function useAlbumsQuery() {
   return createQuery(() => ({
@@ -242,14 +262,15 @@ export function useArtistsQuery() {
 }
 
 /**
- * アーティストのアルバムと曲を取得
+ * アーティストのアルバムと曲を取得（アルバムは名前の順。選んだ並び順には、表示する側で並べ替える）
  */
 export function useArtistAlbumsQuery(artist: string) {
   return createQuery(() => artistAlbumsOptions(artist));
 }
 
 /**
- * アルバムアーティストのアルバムと曲を取得（アルバムの画面のリスト表示）
+ * アルバムアーティストのアルバムと曲を取得（アルバムの画面のリスト表示。アルバムは名前の順。
+ * 選んだ並び順には、表示する側で並べ替える）
  * @param artist - アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）
  */
 export function useAlbumArtistAlbumsQuery(artist: string | null) {
@@ -269,11 +290,33 @@ export function useGenresQuery() {
 }
 
 /**
- * アルバム・アーティスト・ジャンルの曲を、表示順の1つの一覧で取得するクエリ
+ * 作曲者の一覧を取得（曲は含まない）
+ */
+function useComposersQuery() {
+  return createQuery(() => ({
+    queryKey: queryKeys.composers.list,
+    queryFn: () =>
+      withErrorToast(m.operations.fetchComposers, async () =>
+        sortByName(await commands.getComposers())
+      ),
+    ...CACHE_POLICY.library
+  }));
+}
+
+/**
+ * 値ごとに曲をまとめた一覧（ジャンル・作曲者）を取得（曲は含まない）
+ */
+export function useTagValuesQuery(type: TagValueType) {
+  return type === 'genre' ? useGenresQuery() : useComposersQuery();
+}
+
+/**
+ * アルバム・アーティスト・ジャンル・作曲者の曲を、表示順の1つの一覧で取得するクエリ
  *
- * アーティストは、アルバムごとの曲（`useArtistAlbumsQuery`と同じキャッシュ）を1つの一覧にする。
+ * アーティストは、アルバムごとの曲（`useArtistAlbumsQuery`と同じキャッシュ）を、選んだアルバムの並び順で
+ * 1つの一覧にする。
  * @param type - 種類
- * @param name - アルバム・アーティスト・ジャンルの名前
+ * @param name - アルバム・アーティスト・ジャンル・作曲者の名前
  * @param albumArtist - アルバムの場合の、アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）
  */
 export function useGroupTracksQuery(
@@ -285,14 +328,22 @@ export function useGroupTracksQuery(
     case 'album':
       return createQuery(() => albumTracksOptions(name, albumArtist));
     case 'artist':
-      return createQuery(() => ({ ...artistAlbumsOptions(name), select: flattenAlbumTracks }));
+      return createQuery(() => {
+        const sort = albumSort.artistAlbums;
+        return {
+          ...artistAlbumsOptions(name),
+          select: (albums: AlbumGroup[]) => flattenAlbumTracks(sortAlbumGroups(albums, sort))
+        };
+      });
     case 'genre':
       return createQuery(() => genreTracksOptions(name));
+    case 'composer':
+      return createQuery(() => composerTracksOptions(name));
   }
 }
 
 /**
- * アルバム・アーティスト・ジャンルの曲を取得する（再生などの操作で使う。キャッシュがあれば使う）
+ * アルバム・アーティスト・ジャンル・作曲者の曲を取得する（再生などの操作で使う。キャッシュがあれば使う）
  */
 export async function fetchGroupTracks(
   queryClient: QueryClient,
@@ -304,9 +355,16 @@ export async function fetchGroupTracks(
     case 'album':
       return queryClient.fetchQuery(albumTracksOptions(name, albumArtist));
     case 'artist':
-      return flattenAlbumTracks(await queryClient.fetchQuery(artistAlbumsOptions(name)));
+      return flattenAlbumTracks(
+        sortAlbumGroups(
+          await queryClient.fetchQuery(artistAlbumsOptions(name)),
+          albumSort.artistAlbums
+        )
+      );
     case 'genre':
       return queryClient.fetchQuery(genreTracksOptions(name));
+    case 'composer':
+      return queryClient.fetchQuery(composerTracksOptions(name));
   }
 }
 
@@ -319,7 +377,12 @@ export async function fetchAlbumArtistTracks(
   queryClient: QueryClient,
   artist: string | null
 ): Promise<Track[]> {
-  return flattenAlbumTracks(await queryClient.fetchQuery(albumArtistAlbumsOptions(artist)));
+  return flattenAlbumTracks(
+    sortAlbumGroups(
+      await queryClient.fetchQuery(albumArtistAlbumsOptions(artist)),
+      albumSort.albums
+    )
+  );
 }
 
 // ========== 再生統計ミューテーション ==========
@@ -349,22 +412,53 @@ export function useSetFavoriteMutation() {
 }
 
 /**
- * レーティングを設定するミューテーション
+ * 評価を設定し、キャッシュにあるその曲の評価を書き換える（複数の曲をまとめて指定できる。
+ * 曲の一覧は取り直さない）
  *
- * 成功したら、キャッシュにあるその曲の評価を書き換える（曲の一覧は取り直さない）。
+ * 書き換えるのは、評価を付けられた曲だけ。付けられなかった曲は、結果の`failedTracks`に理由が入る
+ * （残りの曲には付く。ADR-176）。ただし、先に付けていた処理が書いた評価が残っている曲
+ * （`currentRating`がある曲）は、先の処理の結果に入らないため、その評価へ書き換える。
+ */
+export async function setTracksRating(
+  queryClient: QueryClient,
+  trackIds: string[],
+  rating: number
+): Promise<SetRatingResult> {
+  const result = await commands.setRating(trackIds, rating);
+  // 書き換える評価ごとに、曲をまとめる（キャッシュの書き換えは、1回ごとに一覧をすべて見る）
+  const idsByRating = new Map<number, string[]>();
+  if (result.updatedTrackIds.length > 0) idsByRating.set(rating, [...result.updatedTrackIds]);
+  for (const { trackId, currentRating } of result.failedTracks) {
+    if (currentRating === null) continue;
+    const ids = idsByRating.get(currentRating);
+    if (ids) ids.push(trackId);
+    else idsByRating.set(currentRating, [trackId]);
+  }
+  for (const [recorded, ids] of idsByRating) {
+    patchTracksInCache(queryClient, ids, { rating: recorded });
+  }
+  if (idsByRating.size > 0) {
+    // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
+    invalidateSyncSummaries(queryClient);
+  }
+  return result;
+}
+
+/**
+ * 1曲の評価を設定するミューテーション（星を押した時）
+ *
+ * 付けられなかった時は、トーストで知らせて失敗にする（星が、元の評価の表示へ戻る）。選んだ曲へ
+ * まとめて付けるのは、`#lib/utils/trackActions`の`rateTracks`。
  */
 export function useSetRatingMutation() {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: async ({ trackId, rating }: { trackId: string; rating: number }) => {
-      await withErrorToast(m.operations.setRating, () => commands.setRating(trackId, rating));
-    },
-    onSuccess: (_result, { trackId, rating }) => {
-      patchTrackInCache(queryClient, trackId, { rating });
-      // 評価を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
-      invalidateSyncSummaries(queryClient);
-    }
+    mutationFn: ({ trackId, rating }: { trackId: string; rating: number }) =>
+      withErrorToast(m.operations.setRating, async () => {
+        const { failedTracks } = await setTracksRating(queryClient, [trackId], rating);
+        if (failedTracks.length > 0) throw failedTracks[0].error;
+      })
   }));
 }
 
@@ -402,6 +496,91 @@ export async function recordSkip(trackId: string, queryClient?: QueryClient): Pr
   }
 }
 
+// ========== 再生の取り消し（再生回数のリセット・再生履歴の削除。ADR-183） ==========
+
+/** 再生回数・スキップ回数・最後に再生した日時が変わった曲を、キャッシュへ反映する */
+function applyPlayStats(queryClient: QueryClient, changes: readonly PlayStatsChange[]): void {
+  if (changes.length === 0) return;
+  patchEachTrackInCache(
+    queryClient,
+    new Map(changes.map(({ trackId, after }) => [trackId, after]))
+  );
+  void queryClient.invalidateQueries({ queryKey: queryKeys.tracks.mostPlayedAll });
+  // 再生回数を条件にしたオートプレイリストを同期するデバイスの見通しも変わる
+  invalidateSyncSummaries(queryClient);
+}
+
+/**
+ * 選んだ曲の再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す
+ *
+ * 再生履歴は消さない。変わった曲があれば、「元に戻す」の付いた通知を出す。失敗は、トーストで知らせる。
+ */
+export async function resetPlayCounts(queryClient: QueryClient, trackIds: string[]): Promise<void> {
+  const removed = await withErrorToast(m.operations.resetPlayCounts, () =>
+    commands.resetPlayCounts(trackIds)
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (removed === null || removed.changes.length === 0) return;
+
+  applyPlayStats(queryClient, removed.changes);
+  showSuccess(m.notices.playCountsReset(removed.changes.length), {
+    label: m.common.undo,
+    run: () => void restorePlays(queryClient, removed)
+  });
+}
+
+/**
+ * 選んだ再生履歴を消し、その分の再生回数を減らす
+ *
+ * 消した履歴があれば、「元に戻す」の付いた通知を出す。失敗は、トーストで知らせる。
+ */
+export async function deletePlayHistory(
+  queryClient: QueryClient,
+  entryIds: number[]
+): Promise<void> {
+  const removed = await withErrorToast(m.operations.deletePlayHistory, () =>
+    commands.deletePlayHistory(entryIds)
+  ).catch(() => null);
+  // 失敗した時（トーストで知らせ済み）も、すでに消えていた時も、今の履歴を表示する
+  void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+  if (removed === null || removed.entries.length === 0) return;
+
+  applyPlayStats(queryClient, removed.changes);
+  showSuccess(m.notices.playHistoryDeleted(removed.entries.length), {
+    label: m.common.undo,
+    run: () => void restorePlays(queryClient, removed)
+  });
+}
+
+/** 取り消した再生を、元に戻す（通知の「元に戻す」。取り消した後の再生は残る） */
+async function restorePlays(queryClient: QueryClient, removed: RemovedPlays): Promise<void> {
+  const changes = await withErrorToast(m.operations.restorePlays, () =>
+    commands.restorePlays(removed)
+  ).catch(() => null);
+  // トーストで知らせ済み
+  if (changes === null) return;
+
+  applyPlayStats(queryClient, changes);
+  if (removed.entries.length > 0) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+  }
+  showSuccess(m.notices.playsRestored);
+}
+
+/** 再生履歴をすべて消すミューテーション（再生回数は変えない。元に戻せないため、呼ぶ側が先に確かめる） */
+export function useClearPlayHistoryMutation() {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: () =>
+      withErrorToast(m.operations.deletePlayHistory, () => commands.clearPlayHistory()),
+    onSuccess: (count) => {
+      showSuccess(m.notices.playHistoryCleared(count));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playHistory });
+    }
+  }));
+}
+
 // ========== メタデータ更新ミューテーション ==========
 
 /**
@@ -428,7 +607,7 @@ export function useUpdateTrackMetadataMutation() {
  * タグを保存した後に、音楽フォルダの書式どおりの場所へ移せなかった曲があれば知らせる
  * （設定「音楽フォルダを整理された状態に保つ」。移した曲の一覧の更新は、`LibraryChanged`で行う）
  */
-function notifyNotOrganized(organized: KeepOrganizedResult | null) {
+export function notifyNotOrganized(organized: KeepOrganizedResult | null) {
   if (organized && organized.notMovedCount > 0) {
     showWarning(m.musicFolder.keepOrganizedNotMoved(organized.notMovedCount));
   }

@@ -19,18 +19,19 @@
     表示している曲すべてを追加する）
 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { AlbumGroup, Track } from '#lib/types/models.js';
   import type { RevealGroup } from '#lib/utils/libraryReveal.js';
   import { flattenAlbumTracks, useSetRatingMutation } from '#lib/queries/tracks.js';
   import { player, playNow } from '#lib/stores/player.svelte.js';
   import { followSelectedTrack } from '#lib/stores/ui.svelte.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
-  import { albumGroupSummary } from '#lib/utils/albumArtists.js';
+  import { albumGroupSummary, albumYear } from '#lib/utils/albumArtists.js';
   import { groupByDisc } from '#lib/utils/albumDiscs.js';
   import { formatDuration, formatTotalDuration } from '#lib/utils/format.js';
   import { twoColumnSideTarget } from '#lib/utils/listNavigation.js';
   import { TrackSelection, handleTrackListKeydown } from '#lib/utils/trackSelection.svelte.js';
+  import { copyTracks } from '#lib/utils/trackActions.js';
   import { startTrackDrag } from '#lib/utils/trackDrag.js';
   import PlayingIndicator from './PlayingIndicator.svelte';
   import RatingStars from './RatingStars.svelte';
@@ -41,6 +42,7 @@
   import GroupContextMenu from '../GroupContextMenu.svelte';
   import {
     BaseContextMenu,
+    MenuItem,
     MenuSeparator,
     PlaylistSubmenu,
     QueueMenuItems,
@@ -81,6 +83,8 @@
      * 渡すたびに（同じアルバムでも、別に作った値なら）、そのアルバムの見出しまでスクロールする。
      */
     revealAlbum?: Extract<RevealGroup, { kind: 'album' }> | null;
+    /** 見出しの、すべて再生のボタンの左に出すもの（アルバムの並び順の選択など） */
+    headerActions?: Snippet;
   }
 
   let {
@@ -90,7 +94,8 @@
     compact = false,
     singleAlbum = false,
     onClose,
-    revealAlbum = null
+    revealAlbum = null,
+    headerActions
   }: Props = $props();
 
   const setRatingMutation = useSetRatingMutation();
@@ -114,9 +119,9 @@
   // 読み込みに失敗した画像のURL（アートのない曲は、albumartプロトコルが404を返す）
   let failedBackdropSrc = $state<string | null>(null);
 
-  /** アルバムのジャンルと年（最初の曲のもの。「ジャンル · 年」） */
+  /** アルバムのジャンル（最初の曲のもの）と年（並べ替えに使う年と同じ。ADR-177）。「ジャンル · 年」 */
   function genreAndYear(album: AlbumGroup): string {
-    return [album.tracks[0]?.genre || m.common.unknownGenre, album.tracks[0]?.year]
+    return [album.tracks[0]?.genre || m.common.unknownGenre, albumYear(album.tracks)]
       .filter(Boolean)
       .join(' · ');
   }
@@ -217,6 +222,12 @@
     playNow(displayTracks);
   }
 
+  /** 一覧のメニュー: 表示している曲すべてのファイルと曲名をコピーする（結果はトーストで知らせる） */
+  function handleCopyAll() {
+    void copyTracks(displayTracks);
+    groupMenu = null;
+  }
+
   // その曲を、再生中の曲の次に入れて再生する（ダブルクリック・Enter）
   function playTrack(track: Track) {
     playNow([track]);
@@ -291,6 +302,7 @@
       {/if}
     </div>
     <div class="header-actions">
+      {@render headerActions?.()}
       <button
         class="action-btn play"
         onclick={handlePlayAll}
@@ -531,6 +543,15 @@
       <MenuSeparator />
 
       <PlaylistSubmenu tracks={displayTracks} onClose={() => (groupMenu = null)} />
+
+      <MenuSeparator />
+
+      <MenuItem onSelect={handleCopyAll} disabled={displayTracks.length === 0}>
+        {#snippet icon()}
+          <Icon name="copy" class="menu-icon" />
+        {/snippet}
+        {m.contextMenu.copy}
+      </MenuItem>
     </BaseContextMenu>
   {/if}
 {/if}

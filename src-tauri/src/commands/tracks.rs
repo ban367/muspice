@@ -3,7 +3,7 @@
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
 use crate::library::{DeleteResult, delete_tracks_with_files, discard_track_file, remove_tracks};
-use crate::models::{AlbumGroup, AlbumSummary, ArtistSummary, GenreSummary, Track};
+use crate::models::{AlbumGroup, AlbumSummary, ArtistSummary, TagValueSummary, Track};
 use crate::state::AppState;
 use crate::validation::validate_track_id;
 use tauri::{AppHandle, Manager, State};
@@ -91,7 +91,7 @@ pub async fn get_album_artist_albums(
 
 /// ジャンルの一覧を取得（曲は含めない）
 #[tauri::command]
-pub async fn get_genres(state: State<'_, AppState>) -> AppResult<Vec<GenreSummary>> {
+pub async fn get_genres(state: State<'_, AppState>) -> AppResult<Vec<TagValueSummary>> {
     state.with_db(|db| crate::repository::find_genre_summaries(db))
 }
 
@@ -99,6 +99,21 @@ pub async fn get_genres(state: State<'_, AppState>) -> AppResult<Vec<GenreSummar
 #[tauri::command]
 pub async fn get_genre_tracks(genre: String, state: State<'_, AppState>) -> AppResult<Vec<Track>> {
     state.with_db(|db| crate::repository::find_genre_tracks(db, &genre))
+}
+
+/// 作曲者の一覧を取得（曲は含めない）
+#[tauri::command]
+pub async fn get_composers(state: State<'_, AppState>) -> AppResult<Vec<TagValueSummary>> {
+    state.with_db(|db| crate::repository::find_composer_summaries(db))
+}
+
+/// 作曲者の曲を取得
+#[tauri::command]
+pub async fn get_composer_tracks(
+    composer: String,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<Track>> {
+    state.with_db(|db| crate::repository::find_composer_tracks(db, &composer))
 }
 
 /// トラックをライブラリから削除（データベースのみ）

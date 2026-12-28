@@ -32,7 +32,7 @@
   import LibraryBackupSettings from '#lib/components/LibraryBackupSettings.svelte';
   import MusicAnalysisSettings from '#lib/components/MusicAnalysisSettings.svelte';
   import { MusicFolderDraft } from '#lib/stores/musicFolderDraft.svelte.js';
-  import { DiscardConfirm, Icon } from '#lib/components/ui/index.js';
+  import { DiscardConfirm, Icon, KeyCaps } from '#lib/components/ui/index.js';
 
   type SettingsSection = 'general' | 'playback' | 'library' | 'ai' | 'appearance';
 
@@ -537,9 +537,7 @@
                     {:else if shortcut === null}
                       <span class="shortcut-none">{m.settings.globalShortcutUnassigned}</span>
                     {:else}
-                      {#each shortcutKeyNames(shortcut) as key, index (index)}
-                        {#if index > 0}<span class="shortcut-plus">+</span>{/if}<kbd>{key}</kbd>
-                      {/each}
+                      <KeyCaps keys={shortcutKeyNames(shortcut)} separator="+" />
                     {/if}
                   </span>
                   <button
@@ -603,6 +601,17 @@
             <p class="setting-description">
               {m.settings.outputDeviceHint}
             </p>
+          </div>
+          <div class="setting-item">
+            <label class="setting-checkbox-label">
+              <input
+                type="checkbox"
+                class="setting-checkbox"
+                bind:checked={pending.resumeLongTracks}
+              />
+              {m.settings.resumeLongTracks}
+            </label>
+            <p class="setting-description">{m.settings.resumeLongTracksHint}</p>
           </div>
         </section>
       {:else if activeSection === 'ai'}
@@ -727,15 +736,6 @@
 
   .shortcut-keys {
     @apply flex items-center gap-1;
-  }
-
-  .shortcut-keys kbd {
-    @apply px-1.5 py-0.5 bg-base-400 border border-border rounded text-xs text-text-primary;
-    font-family: inherit;
-  }
-
-  .shortcut-plus {
-    @apply text-text-dimmed;
   }
 
   .shortcut-warning {

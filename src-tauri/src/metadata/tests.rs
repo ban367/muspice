@@ -99,7 +99,7 @@ fn test_apply_metadata_clears_missing_fields_only_when_asked() {
 }
 
 /// 編集画面のすべての項目に値を入れたメタデータ
-fn full_metadata() -> Metadata {
+pub(super) fn full_metadata() -> Metadata {
     Metadata {
         title: Some("タイトル".to_string()),
         artist: Some("アーティスト".to_string()),
@@ -121,6 +121,15 @@ fn full_metadata() -> Metadata {
         artist_sort: Some("あーてぃすと".to_string()),
         album_sort: Some("あるばむ".to_string()),
         album_artist_sort: Some("あるばむあーてぃすと".to_string()),
+        release_date: Some("2021-04-05".to_string()),
+        lyricist: Some("作詞者A; 作詞者B".to_string()),
+        conductor: Some("指揮者".to_string()),
+        remixer: Some("リミキサー".to_string()),
+        label: Some("レーベル".to_string()),
+        original_date: Some("1987-06-05".to_string()),
+        copyright: Some("℗ 2021 Label; All rights reserved".to_string()),
+        work: Some("交響曲第9番".to_string()),
+        movement: Some("第4楽章".to_string()),
     }
 }
 
@@ -128,7 +137,7 @@ fn full_metadata() -> Metadata {
 ///
 /// WAV（ID3v2）は生成し、MP3（ID3v2）・M4A（MP4）・FLAC / Ogg Vorbis / Opus / Oggの中のFLAC
 /// （Vorbisコメント）・WavPack / APE（APEv2）は、再生エンジンのテスト用のファイルを写す。
-fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
+pub(super) fn tag_test_files(dir: &Path) -> Vec<std::path::PathBuf> {
     let fixtures = crate::test_support::playback_fixtures_dir();
     let mut files = vec![dir.join("generated.wav")];
     write_test_wav(&files[0]);
@@ -215,9 +224,139 @@ fn test_every_editor_field_round_trips_in_every_tag_type() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// アーティスト・ジャンルは、同じ項目が複数あるタグと、`;`で区切った値を、複数の値として読む
+/// 日付は、年・年月・年月日だけを受け付ける
 #[test]
-fn test_reads_multiple_artists_and_genres() {
+fn test_parse_date_accepts_partial_dates_only() {
+    for valid in ["1999", "1999-05", "1999-05-03", "2024-02-29"] {
+        assert_eq!(
+            parse_date(valid).and_then(date_text).as_deref(),
+            Some(valid)
+        );
+    }
+    for invalid in [
+        "",
+        "99",
+        "0999",
+        "1999-5",
+        "1999-13",
+        "1999-00",
+        "2023-02-29",
+        "1999-05-03-01",
+        "1999/05/03",
+        "1999-05-03T00:00:00",
+        "1999-",
+        "+999",
+        "１９９９",
+    ] {
+        assert!(parse_date(invalid).is_none(), "{invalid}");
+        assert!(
+            validate_metadata(&Metadata {
+                original_date: Some(invalid.to_string()),
+                ..Default::default()
+            })
+            .is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+/// 発売日は、年と同じ項目の月日まで書き換える。同じ日付なら、時刻を残す
+#[test]
+fn test_release_date_shares_the_tag_with_the_year() {
+    let date = |tag: &Tag| tag.get_string(ItemKey::RecordingDate).map(str::to_string);
+    let written = |tag: &mut Tag, release_date: Option<&str>, year: Option<i32>| {
+        let metadata = Metadata {
+            release_date: release_date.map(str::to_string),
+            year,
+            ..Default::default()
+        };
+        apply_metadata(tag, &metadata, true);
+    };
+    let mut tag = Tag::new(TagType::Mp4Ilst);
+    let purchased = "2004-06-15T07:00:00";
+    tag.insert_text(ItemKey::RecordingDate, purchased.to_string());
+    let shown = editor_metadata(&tag);
+    assert_eq!(shown.release_date.as_deref(), Some("2004-06-15"));
+    assert_eq!(shown.year, Some(2004));
+
+    written(&mut tag, Some("2004-06-15"), Some(2004));
+    assert_eq!(date(&tag).as_deref(), Some(purchased));
+    // 月日を消した入力（年だけ）は、年だけにする
+    written(&mut tag, Some("2004"), Some(2004));
+    assert_eq!(date(&tag).as_deref(), Some("2004"));
+    written(&mut tag, Some("1999-05"), Some(2004));
+    assert_eq!(date(&tag).as_deref(), Some("1999-05"));
+    // 年だけを渡した時は、月日を残す
+    written(&mut tag, Some("1999-05-03"), None);
+    written(&mut tag, None, Some(2001));
+    assert_eq!(date(&tag).as_deref(), Some("2001-05-03"));
+    written(&mut tag, None, None);
+    assert_eq!(date(&tag), None);
+
+    // 正しくない月日は、画面に出さない
+    tag.insert_text(ItemKey::RecordingDate, "1999-00-00".to_string());
+    assert_eq!(editor_metadata(&tag).release_date.as_deref(), Some("1999"));
+}
+
+/// ほかのアプリが書いた、画面に出さない値を、保存で消さない
+#[test]
+fn test_saving_unchanged_details_keeps_the_values_of_other_apps() {
+    let text = |key: ItemKey, value: &str| TagItem::new(key, ItemValue::Text(value.to_string()));
+    let mut tag = Tag::new(TagType::VorbisComments);
+    for item in [
+        // Picardは、`ORIGINALDATE`と`ORIGINALYEAR`の両方を書く
+        text(ItemKey::OriginalReleaseDate, "1987"),
+        text(ItemKey::OriginalReleaseDate, "1987-06-05"),
+        text(ItemKey::Conductor, "A"),
+        text(ItemKey::Conductor, "B"),
+        text(ItemKey::Publisher, "Publisher"),
+        text(ItemKey::Composer, "Composer 1"),
+        text(ItemKey::Composer, "Composer 2"),
+        // 画面に出すのは、最初の値だけの項目
+        text(ItemKey::Work, "Work 1"),
+        text(ItemKey::Work, "Work 2"),
+    ] {
+        tag.push(item);
+    }
+    let shown = editor_metadata(&tag);
+    assert_eq!(shown.original_date.as_deref(), Some("1987-06-05"));
+    assert_eq!(shown.conductor.as_deref(), Some("A; B"));
+    assert_eq!(shown.label.as_deref(), Some("Publisher"));
+    assert_eq!(shown.composer.as_deref(), Some("Composer 1; Composer 2"));
+
+    let before: Vec<TagItem> = tag.items().cloned().collect();
+    apply_metadata(&mut tag, &shown, true);
+    assert_eq!(tag.items().cloned().collect::<Vec<_>>(), before);
+
+    // 変えた項目は、画面に出していた項目へ書く
+    let edited = Metadata {
+        label: Some("New Label".to_string()),
+        original_date: Some("1986".to_string()),
+        ..shown
+    };
+    apply_metadata(&mut tag, &edited, true);
+    assert_eq!(tag.get_string(ItemKey::Publisher), Some("New Label"));
+    assert_eq!(tag.get_string(ItemKey::Label), None);
+    assert_eq!(
+        tag.get_strings(ItemKey::OriginalReleaseDate)
+            .collect::<Vec<_>>(),
+        ["1986"]
+    );
+
+    // 日付として読めない値は、画面に出せないため、空のまま保存しても取り除かない
+    tag.insert_text(ItemKey::OriginalReleaseDate, "Spring 1987".to_string());
+    assert_eq!(editor_metadata(&tag).original_date, None);
+    apply_metadata(&mut tag, &Metadata::default(), true);
+    assert_eq!(
+        tag.get_string(ItemKey::OriginalReleaseDate),
+        Some("Spring 1987")
+    );
+    assert_eq!(tag.get_string(ItemKey::Publisher), None);
+}
+
+/// アーティスト・ジャンル・作曲者は、同じ項目が複数あるタグと、`;`で区切った値を、複数の値として読む
+#[test]
+fn test_reads_multiple_artists_genres_and_composers() {
     let mut tag = Tag::new(TagType::VorbisComments);
     for artist in ["Artist A", "Artist B"] {
         tag.push(TagItem::new(
@@ -225,18 +364,27 @@ fn test_reads_multiple_artists_and_genres() {
             ItemValue::Text(artist.to_string()),
         ));
     }
+    for composer in ["Composer A", "Composer B"] {
+        tag.push(TagItem::new(
+            ItemKey::Composer,
+            ItemValue::Text(composer.to_string()),
+        ));
+    }
     tag.insert_text(ItemKey::Genre, "Rock;Pop".to_string());
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.artist.as_deref(), Some("Artist A; Artist B"));
     assert_eq!(metadata.genre.as_deref(), Some("Rock; Pop"));
+    assert_eq!(metadata.composer.as_deref(), Some("Composer A; Composer B"));
 
     // 複数の値でない項目は、そのまま（`/`・`,`・`&`では分けない）
     let mut tag = Tag::new(TagType::Id3v2);
     tag.insert_text(ItemKey::TrackArtist, "AC/DC".to_string());
     tag.insert_text(ItemKey::Genre, "Rock, Pop & Soul".to_string());
+    tag.insert_text(ItemKey::Composer, "Lennon/McCartney".to_string());
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.artist.as_deref(), Some("AC/DC"));
     assert_eq!(metadata.genre.as_deref(), Some("Rock, Pop & Soul"));
+    assert_eq!(metadata.composer.as_deref(), Some("Lennon/McCartney"));
     assert_eq!(library_metadata(&Tag::new(TagType::Id3v2)).artist, None);
 }
 
@@ -849,7 +997,7 @@ fn write_album_art_to_real_files() {
 }
 
 /// 最小のWAVファイル（無音）を作る
-fn write_test_wav(path: &Path) {
+pub(super) fn write_test_wav(path: &Path) {
     super::test_images::write_wav(path);
 }
 
@@ -1166,27 +1314,79 @@ fn test_validate_metadata_invalid_track_number() {
 }
 
 /// テスト用の一時フォルダ（消すのは呼び出し側）
-fn temp_dir() -> std::path::PathBuf {
+pub(super) fn temp_dir() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("muspice-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 /// 再生エンジンのテスト用のファイルを、一時フォルダに写す
-fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
+pub(super) fn copy_fixture(dir: &Path, name: &str) -> std::path::PathBuf {
     let fixtures = crate::test_support::playback_fixtures_dir();
     let file = dir.join(name);
     std::fs::copy(fixtures.join(name), &file).unwrap();
     file
 }
 
-fn read_mpeg(file: &Path) -> MpegFile {
+/// オーディオブック（`.m4b`）は、`.m4a`と同じくタグを読み書きでき、章・種類の印・音声はそのまま残る
+/// （ADR-188）
+#[test]
+fn test_m4b_keeps_chapters_and_audio_after_writing_tags() {
+    let dir = crate::test_support::TempDir::new();
+    let file = copy_fixture(dir.path(), "chapters.m4b");
+    let decode = || {
+        let mut decoder = crate::playback::TrackDecoder::open(&file).unwrap();
+        let mut samples = Vec::new();
+        while let Some(chunk) = decoder.next_chunk().unwrap() {
+            samples.extend_from_slice(chunk);
+        }
+        samples
+    };
+    let contains = |name: &[u8]| {
+        let bytes = std::fs::read(&file).unwrap();
+        bytes.windows(name.len()).any(|window| window == name)
+    };
+
+    let info = extract_all_file_info(&file).unwrap();
+    assert_eq!(info.metadata.title.as_deref(), Some("Chapter Test"));
+    assert_eq!(info.duration, Some(3));
+    let samples = decode();
+    // 章の文字のトラックではなく、音声のトラックを再生する（3秒・22050Hz）
+    assert_eq!(samples.len(), 66_150);
+
+    let metadata = full_metadata();
+    update_file_metadata(&file, &metadata, true).unwrap();
+    update_file_rating(&file, 7).unwrap();
+
+    assert_eq!(read_file_tags(&file).unwrap(), metadata);
+    assert_eq!(extract_all_file_info(&file).unwrap().rating, 7);
+    // Neroの章（`chpl`）と、種類の印（`stik`。オーディオブック）
+    assert!(contains(b"chpl") && contains(b"stik"));
+    assert_eq!(decode(), samples);
+}
+
+/// DRMで保護されたファイルは、再生できないため、理由を付けて取り込まない
+#[test]
+fn test_drm_protected_files_are_rejected_with_a_reason() {
+    let dir = crate::test_support::TempDir::new();
+    let file = copy_fixture(dir.path(), "chapters.m4b");
+    // 音声の形式の名前を、保護されたものの名前に書き換える
+    let mut bytes = std::fs::read(&file).unwrap();
+    let at = bytes.windows(4).position(|name| name == b"mp4a").unwrap();
+    bytes[at..at + 4].copy_from_slice(b"drms");
+    std::fs::write(&file, bytes).unwrap();
+
+    let error = extract_all_file_info(&file).err().unwrap();
+    assert!(error.to_string().contains("DRM"), "{error}");
+}
+
+pub(super) fn read_mpeg(file: &Path) -> MpegFile {
     let mut reader = BufReader::new(File::open(file).unwrap());
     MpegFile::read_from(&mut reader, ParseOptions::new().read_properties(false)).unwrap()
 }
 
 /// タイトルだけを書いた、ID3v2.3のタグとID3v1のタグを持つMP3を作る
-fn write_mp3_with_id3v23_and_id3v1(dir: &Path) -> std::path::PathBuf {
+pub(super) fn write_mp3_with_id3v23_and_id3v1(dir: &Path) -> std::path::PathBuf {
     use lofty::id3::v1::Id3v1Tag;
 
     let file = copy_fixture(dir, "lame.mp3");
@@ -1279,6 +1479,43 @@ fn test_id3v23_tags_with_sort_order_are_written_as_v24() {
     assert_eq!(read.artist_sort.as_deref(), Some("Artist, The"));
 
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// v2.3で書くと月や日が落ちる日付は、v2.4で書く（年だけ・年月日の発売日は、v2.3のまま）
+#[test]
+fn test_id3v23_tags_with_partial_dates_are_written_as_v24() {
+    for (release_date, original_date, version) in [
+        ("1999-05-03", Some("1987"), Id3v2Version::V3),
+        ("1999", None, Id3v2Version::V3),
+        ("1999-05", None, Id3v2Version::V4),
+        ("1999", Some("1987-06-05"), Id3v2Version::V4),
+    ] {
+        let dir = temp_dir();
+        let file = write_mp3_with_id3v23_and_id3v1(&dir);
+        let metadata = Metadata {
+            release_date: Some(release_date.to_string()),
+            original_date: original_date.map(str::to_string),
+            conductor: Some("A; B".to_string()),
+            work: Some("Work".to_string()),
+            movement: Some("Movement".to_string()),
+            ..Default::default()
+        };
+
+        update_file_metadata(&file, &metadata, true).unwrap();
+
+        let case = format!("{release_date} / {original_date:?}");
+        assert_eq!(
+            id3v2_version(&file, FileType::Mpeg),
+            Some(version),
+            "{case}"
+        );
+        let expected = Metadata {
+            year: Some(1999),
+            ..metadata
+        };
+        assert_eq!(read_file_tags(&file).unwrap(), expected, "{case}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
 
 /// ID3v2のタグがなかったファイルは、v2.4で書く
@@ -1384,9 +1621,9 @@ fn test_edits_are_mirrored_to_the_riff_info_of_a_wav() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 空のタイトル・アルバム・作曲者（Vorbisコメントの`TITLE=`など）は、タグがないものとして読む
+/// 空のタイトル・アルバム・作曲者など（Vorbisコメントの`TITLE=`など）は、タグがないものとして読む
 #[test]
-fn test_blank_title_album_and_composer_are_treated_as_missing() {
+fn test_blank_text_fields_are_treated_as_missing() {
     let tag = {
         let mut tag = Tag::new(TagType::VorbisComments);
         tag.push(TagItem::new(
@@ -1397,16 +1634,17 @@ fn test_blank_title_album_and_composer_are_treated_as_missing() {
             ItemKey::AlbumTitle,
             ItemValue::Text("  ".to_string()),
         ));
-        tag.push(TagItem::new(
-            ItemKey::Composer,
-            ItemValue::Text(String::new()),
-        ));
+        // 複数の値を持てる項目も同じ
+        for key in [ItemKey::Composer, ItemKey::TrackArtist] {
+            tag.push(TagItem::new(key, ItemValue::Text(" ".to_string())));
+        }
         tag
     };
     let metadata = library_metadata(&tag);
     assert_eq!(metadata.title, None);
     assert_eq!(metadata.album, None);
     assert_eq!(metadata.composer, None);
+    assert_eq!(metadata.artist, None);
 
     // ファイルに書いた空の`TITLE=`も、読み取りではタイトルなし
     let dir = temp_dir();

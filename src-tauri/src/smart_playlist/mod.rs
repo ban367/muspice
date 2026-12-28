@@ -63,6 +63,17 @@ pub fn get_all_smart_playlists(conn: &Connection) -> AppResult<Vec<SmartPlaylist
     .map_err(database)
 }
 
+/// すべてのオートプレイリストの、IDと名前（手動の並び順）
+pub fn get_smart_playlist_names(conn: &Connection) -> AppResult<Vec<(String, String)>> {
+    let database = db_error("オートプレイリストの取得");
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM smart_playlists ORDER BY position, created_at")
+        .map_err(database)?;
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(database)
+}
+
 /// オートプレイリストの条件を取得する（Noneは、オートプレイリストがない場合）
 pub(crate) fn find_rules(
     conn: &Connection,
@@ -254,7 +265,7 @@ mod tests {
 
     fn context() -> EvalContext {
         EvalContext {
-            now: jiff::Timestamp::now(),
+            now: jiff::ZonedDateTime::now(),
             shuffle_seed: 1,
         }
     }
@@ -414,6 +425,34 @@ mod tests {
             save_as_playlist(&conn, "missing", "x", context()),
             Err(AppError::NotFound(_))
         ));
+    }
+
+    /// 条件のまとまりを保存して、同じ条件を読み戻せる。中の条件は、曲の一覧・通常のプレイリストとしての
+    /// 保存・転送と書き出しの曲のどれでも効く（ADR-181）
+    #[test]
+    fn test_groups_are_stored_and_applied_everywhere() {
+        let conn = setup();
+        let title = |value: &str| SmartRule::Text {
+            field: TextField::Title,
+            op: TextOp::Is,
+            value: value.to_string(),
+        };
+        let mut rules = jazz_rules();
+        rules.rules.push(SmartRule::Group {
+            match_mode: MatchMode::Any,
+            rules: vec![title("track2"), title("track3")],
+        });
+        let smart = create_smart_playlist(&conn, "まとまり", &rules).unwrap();
+
+        let stored = &get_all_smart_playlists(&conn).unwrap()[0];
+        assert_eq!(stored.rules, rules);
+        assert_eq!(track_ids(&conn, &smart.id), ["track3"]);
+        assert_eq!(
+            smart_playlist_track_ids(&conn, stored, context()).unwrap(),
+            ["track3"]
+        );
+        let saved = save_as_playlist(&conn, &smart.id, "保存", context()).unwrap();
+        assert_eq!(crate::playlist::playlist_track_ids(&saved), ["track3"]);
     }
 
     /// 読めない条件（新しいバージョンで足した項目など）は、曲のないオートプレイリストとして扱う

@@ -5,7 +5,7 @@
  * 画面からは`#lib/i18n`の`m`を通して使う（例: `m.common.cancel`、`m.common.trackCount(3)`）。
  */
 import type { TRANSLATABLE_ERRORS } from '#lib/bindings.js';
-import type { AppError } from '#lib/types/models.js';
+import type { AppError, BackupFolderProblem } from '#lib/types/models.js';
 
 /** 英語の表示でも理由を出すエラーのキー（バックエンドの`error::reason`の文。ADR-151） */
 export type ErrorReason = keyof typeof TRANSLATABLE_ERRORS;
@@ -37,6 +37,7 @@ export const ja = {
     unknownArtist: '不明なアーティスト',
     unknownAlbum: '不明なアルバム',
     unknownGenre: 'ジャンル不明',
+    unknownComposer: '作曲者不明',
     fileMissing: 'ファイルが見つかりません',
     more: 'その他',
     play: '再生',
@@ -93,7 +94,17 @@ export const ja = {
     titleSort: 'タイトルの読み',
     artistSort: 'アーティストの読み',
     albumArtistSort: 'アルバムアーティストの読み',
-    albumSort: 'アルバムの読み'
+    albumSort: 'アルバムの読み',
+    /** 編集画面の、年の入力欄（月日まで入れられる。ADR-185） */
+    releaseDate: '年・発売日',
+    originalDate: 'オリジナルの発売日',
+    lyricist: '作詞者',
+    conductor: '指揮者',
+    remixer: 'リミキサー',
+    label: 'レーベル',
+    copyright: '著作権',
+    work: '作品名',
+    movement: '楽章名'
   },
 
   format: {
@@ -150,8 +161,12 @@ export const ja = {
     fetchAlbums: 'アルバム一覧の取得',
     fetchArtists: 'アーティスト一覧の取得',
     fetchGenres: 'ジャンル一覧の取得',
+    fetchComposers: '作曲者一覧の取得',
     setFavorite: 'お気に入りの変更',
     setRating: 'レーティングの設定',
+    resetPlayCounts: '再生回数のリセット',
+    deletePlayHistory: '再生履歴の削除',
+    restorePlays: '再生の記録を戻す操作',
     deleteTracks: '曲の削除',
     deleteTracksAndFiles: '曲とファイルの削除',
     reloadLibrary: 'ライブラリの再読み込み',
@@ -159,6 +174,7 @@ export const ja = {
     musicAnalysis: '曲の解析',
     convert: '形式の変換',
     showInFolder: 'ファイルの場所を開く',
+    copyTracks: '曲のコピー',
     fetchPlaylists: 'プレイリスト一覧の取得',
     createPlaylist: 'プレイリストの作成',
     fetchSmartPlaylists: 'オートプレイリスト一覧の取得',
@@ -182,6 +198,7 @@ export const ja = {
     importM3u: 'プレイリストの読み込み',
     importLibraryXml: 'ライブラリのXMLの取り込み',
     exportLibrary: 'ライブラリの書き出し',
+    undoTagWrite: 'タグを元に戻す操作',
     exportM3u: 'プレイリストの書き出し',
     fetchAlbumArtInfo: 'アルバムアートの情報の取得',
     loadSettings: '設定の読み込み',
@@ -202,6 +219,10 @@ export const ja = {
     exportLibraryBackup: 'バックアップの保存',
     planLibraryRestore: 'バックアップの確認',
     restoreLibraryBackup: 'バックアップからの復元',
+    fetchBackupFolder: 'バックアップの追加の保存先の取得',
+    chooseBackupFolder: 'バックアップの追加の保存先の選択',
+    clearBackupFolder: 'バックアップの追加の保存先の解除',
+    showBackupFolder: 'バックアップの追加の保存先の表示',
     removeMissingTracks: '見つからない曲の削除',
     locateTrackFile: 'ファイルの場所の指定',
     findMissingTracksInFolder: '見つからない曲の検索',
@@ -233,6 +254,11 @@ export const ja = {
     cueTracksSkipped: (count: number) =>
       `CUEシートの曲（${count}曲）は、対応していないため除きました`,
     tracksAlreadyInPlaylist: (name: string) => `すでに「${name}」に入っています`,
+    playCountsReset: (count: number) => `${count}曲の再生回数をリセットしました`,
+    playHistoryDeleted: (count: number) =>
+      `再生履歴を${count}件削除し、その分の再生回数を減らしました`,
+    playHistoryCleared: (count: number) => `再生履歴をすべて削除しました（${count}件）`,
+    playsRestored: '再生の記録を元に戻しました',
     tracksRemovedFromPlaylist: (count: number) => `${count}曲をプレイリストから削除しました`,
     tracksRestoredToPlaylist: (count: number) => `${count}曲をプレイリストに戻しました`,
     playlistCreatedWithTracks: (name: string, count: number) =>
@@ -258,7 +284,17 @@ export const ja = {
         : `${count}曲を削除し、ファイルをゴミ箱へ移しました`,
     tracksPartiallyDeleted: (deleted: number, failed: number) =>
       `${deleted}曲を削除しました（${failed}曲は削除に失敗）`,
-    allTracksDeleteFailed: 'すべての曲の削除に失敗しました'
+    allTracksDeleteFailed: 'すべての曲の削除に失敗しました',
+    /** 選んだ曲に、まとめて評価を付けた（評価を外した時も） */
+    tracksRated: (count: number) => `${count}曲の評価を変更しました`,
+    tracksPartiallyRated: (rated: number, failed: number) =>
+      `${rated}曲の評価を変更しました（${failed}曲は変更に失敗）`,
+    allTracksRatingFailed: '評価の変更に失敗しました',
+    /** 選んだ曲のファイルと曲名をコピーした */
+    tracksCopied: (count: number) => `${count}曲をコピーしました`,
+    tracksPartiallyCopied: (copied: number, missing: number) =>
+      `${copied}曲をコピーしました（見つからない${missing}曲は、曲名だけ）`,
+    onlyTrackNamesCopied: 'ファイルが見つからないため、曲名だけをコピーしました'
   },
 
   validation: {
@@ -266,6 +302,8 @@ export const ja = {
       `${field}は${maxLength}文字以内で入力してください（現在: ${length}文字）`,
     numberOutOfRange: (field: string, min: number, max: number) =>
       `${field}は${min}から${max}の整数で指定してください`,
+    dateInvalid: (field: string) =>
+      `${field}は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください`,
     playlistNameRequired: 'プレイリスト名を入力してください',
     playlistNameTooLong: 'プレイリスト名は100文字以内で入力してください',
     playlistNameInvalid: 'プレイリスト名に使用できない文字が含まれています',
@@ -320,7 +358,10 @@ export const ja = {
     mute: 'ミュート',
     unmuteTitle: 'ミュートを解除 (M)',
     unmute: 'ミュートを解除',
-    volume: '音量'
+    volume: '音量',
+    volumeTitle: '音量 (⌘↑ / ⌘↓)',
+    /** イヤホンなどが外れて、再生を一時停止した（ADR-179） */
+    outputDeviceLost: '出力デバイスが外れたため、一時停止しました'
   },
 
   sidebar: {
@@ -331,6 +372,7 @@ export const ja = {
     artists: 'アーティスト',
     genres: 'ジャンル',
     expandGenres: 'ジャンルを展開',
+    composers: '作曲者',
     library: 'ライブラリ',
     favorites: 'お気に入り',
     playHistory: '再生履歴',
@@ -449,7 +491,9 @@ export const ja = {
   miniPlayer: {
     title: 'ミニプレーヤー',
     enter: 'ミニプレーヤーに切り替える',
+    enterTitle: 'ミニプレーヤーに切り替える (⇧⌘M)',
     exit: '通常の表示に戻す',
+    exitTitle: '通常の表示に戻す (⇧⌘M)',
     alwaysOnTop: '常に手前に表示',
     switchFailed: 'ミニプレーヤーの切り替え'
   },
@@ -572,7 +616,7 @@ export const ja = {
     loadingTracks: '曲を読み込み中...',
     noTracks: '編集する曲が見つかりません。ライブラリから外された可能性があります',
     bulkHint:
-      '空欄のフィールドは変更されません。変更したいフィールドのみ入力してください。タイトル（とその読み）・トラック番号・歌詞は、1曲ずつ編集します。',
+      '空欄のフィールドは変更されません。変更したいフィールドのみ入力してください。タイトル（とその読み）・トラック番号・歌詞・楽章名は、1曲ずつ編集します。',
     bulkPartiallyFailed: (updated: number, failed: number) =>
       `${updated}曲を更新しました（${failed}曲はファイルに書き込めませんでした）`,
     bulkAllFailed: (reason: string) => `ファイルに書き込めませんでした: ${reason}`,
@@ -582,12 +626,19 @@ export const ja = {
     albumPlaceholder: 'アルバムを入力',
     genrePlaceholder: 'ジャンルを入力',
     multiValueHint:
-      'アーティストとジャンルは、「;」で区切ると複数の値になります（例: Rock; Pop）。',
-    yearPlaceholder: '例: 2023',
+      'アーティスト・ジャンル・作曲者は、「;」で区切ると複数の値になります（例: Rock; Pop）。',
+    /** 「詳細」のタブの、複数の値の説明 */
+    detailsMultiValueHint:
+      '作詞者・指揮者・リミキサー・レーベルは、「;」で区切ると複数の値になります。',
+    releaseDatePlaceholder: '例: 2023-04-05',
+    originalDatePlaceholder: '例: 1987、1987-06-05',
+    /** 「詳細」のタブの、作品名・楽章名の見出し */
+    workHeading: '作品（クラシックなど）',
     writesToFile: '変更は音楽ファイルのタグに書き込まれます',
     /** タブ */
     tabs: {
       tags: 'タグ',
+      details: '詳細',
       sort: '並び順',
       lyrics: '歌詞',
       albumArt: 'アルバムアート',
@@ -790,7 +841,12 @@ export const ja = {
   },
   tagTools: {
     title: (count: number) => `タグの一括ツール（${count}曲）`,
-    tabs: { fileName: 'ファイル名から', renumber: '連番', replace: '検索と置換' },
+    tabs: {
+      fileName: 'ファイル名から',
+      renumber: '連番',
+      replace: '検索と置換',
+      history: '直近の書き込み'
+    },
     /** ファイル名から */
     pattern: '書式',
     patternPreset: '書式の例',
@@ -846,6 +902,39 @@ export const ja = {
       numberOutOfRange: 'トラック番号は1から999の範囲にしてください',
       noFields: '対象の項目を選んでください',
       tooLong: '変更の後の値が長すぎます'
+    }
+  },
+
+  /** タグの書き込みを、元に戻す（タグの一括ツールの「直近の書き込み」と、書き込んだ後の通知。ADR-178） */
+  tagUndo: {
+    hint: '直近の10回の、タグの書き込みを元に戻せます（1曲の編集・複数の曲の編集・一括ツール）。書き込んだ後に値が変わった項目は、そのままにします。評価とアルバムアートの変更は、元に戻せません。',
+    empty: 'タグの書き込みは、まだありません',
+    kinds: {
+      single: '1曲の編集',
+      bulk: '複数の曲の編集',
+      tools: 'タグの一括ツール',
+      undo: '元に戻した操作'
+    },
+    /** 書き込んだ曲（最初の曲のファイル名と、曲数） */
+    tracks: (firstFileName: string, count: number) =>
+      count > 1 ? `${firstFileName} ほか${count - 1}曲` : firstFileName,
+    fields: (names: string[]) => names.join('、'),
+    /** 「元に戻す」のボタンの、読み上げの名前 */
+    undoWrite: (date: string) => `${date}の書き込みを元に戻す`,
+    running: 'タグを元に戻しています...',
+    restored: (count: number) => `${count}曲のタグを元に戻しました`,
+    /** 戻せなかった曲・項目があった結果の画面 */
+    resultTitle: 'タグを元に戻した結果',
+    partiallyRestored: (count: number) =>
+      `${count}曲のタグを元に戻しました。次の曲・項目は戻せませんでした（「直近の書き込み」に残るため、後からもう一度戻せます）。`,
+    noneRestored:
+      'タグを元に戻せませんでした（「直近の書き込み」に残るため、後からもう一度戻せます）。',
+    reasons: {
+      changed: (fields: string[]) =>
+        `書き込んだ後に値が変わっているため、戻していません（${fields.join('、')}）`,
+      notInLibrary: '曲がライブラリにありません',
+      fileMissing: 'ファイルが見つかりません',
+      writeFailed: (reason: string) => `ファイルを書き換えられませんでした: ${reason}`
     }
   },
 
@@ -910,7 +999,7 @@ export const ja = {
     description:
       'MusicBee・iTunes / ミュージックが書き出すライブラリのXML（iTunes形式）から、ファイルのタグには入っていない再生回数・最後に再生した日時・追加した日時・お気に入りを取り込みます。曲は、ファイル名とその上のフォルダの名前で対応を付けるため、先に曲をライブラリへ取り込んでおいてください',
     rules:
-      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません）',
+      '再生回数・スキップ回数は多い方、最後に再生した日時は新しい方、追加した日時は古い方にします（何度取り込んでも、増え続けません。リセットした再生回数は、XMLの回数に戻ります）',
     musicBeeHint:
       'MusicBeeでは、設定の「ライブラリ」にある、ライブラリをiTunes形式のXMLで書き出す項目を有効にすると、ライブラリのファイルと同じフォルダにXMLが作られます',
     includePlaylists: 'プレイリストも取り込む（同じ名前があれば、番号を付けた名前で作ります）',
@@ -935,6 +1024,8 @@ export const ja = {
     fileOrganize: 'ファイルを整理...',
     loudnessScan: '音量を解析...',
     convert: '形式を変換...',
+    /** 曲のファイルと曲名を、ペーストボードへコピーする */
+    copy: 'コピー',
     showInFolder: 'ファイルの場所を開く',
     locateFile: 'ファイルの場所を指定...',
     /** 見つからないCUEシートの曲は、1つのファイルに結び付けられない */
@@ -942,6 +1033,13 @@ export const ja = {
       'CUEシートの曲は、ファイルの場所を指定できません。「見つからない曲」の「フォルダから探す...」で結び付け直してください',
     goToAlbum: 'アルバムへ移動',
     goToArtist: 'アーティストへ移動',
+    goToComposer: '作曲者へ移動',
+    /** 「評価」のサブメニューの、評価を外す項目 */
+    noRating: 'なし',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: '再生回数をリセット',
+    /** 評価を付けられなかった曲がある結果の画面 */
+    ratingResultTitle: '評価の結果',
     deleteEllipsis: '削除...',
     addToPlaylist: 'プレイリストに追加',
     noPlaylists: 'プレイリストがありません',
@@ -969,7 +1067,7 @@ export const ja = {
     restoreErrors: (count: number) => `${count}曲はファイルを読み込めませんでした。`
   },
 
-  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除） */
+  /** 一部が失敗した処理の結果（整理・タグの一括ツール・曲とファイルの削除・評価） */
   operationFailures: {
     listLabel: (count: number) => `できなかった曲と理由（${count}件）`
   },
@@ -1088,6 +1186,60 @@ export const ja = {
       `グローバルホットキーを登録できませんでした（${actions}）。ほかのアプリが使っています。設定の「一般」で、別のキーに変えられます`
   },
 
+  /** キーボードショートカットの一覧（「ヘルプ」メニューから開く。ADR-184） */
+  shortcuts: {
+    title: 'キーボードショートカット',
+    note: '再生のキーは、文字の入力中は使えません',
+    groups: {
+      playback: '再生',
+      navigation: '移動と検索',
+      list: '曲の一覧',
+      editing: 'プレイリストと編集',
+      window: 'ウィンドウ'
+    },
+    items: {
+      toggle: '再生 / 一時停止',
+      previous: '前の曲',
+      next: '次の曲',
+      volumeUp: '音量を上げる',
+      volumeDown: '音量を下げる',
+      toggleMute: 'ミュートの切り替え',
+      toggleShuffle: 'シャッフルの切り替え',
+      toggleRepeat: 'リピートの切り替え',
+      find: '検索欄へ移る',
+      revealCurrentTrack: '再生中の曲を一覧で表示',
+      closeNowPlaying: 'Now Playingを閉じる',
+      expandTree: 'フォルダ・年代の一覧の項目を開く / 閉じる',
+      moveSelection: '選ぶ曲を移す（←→はグリッド表示など）',
+      moveToEnds: '最初 / 最後の曲へ移る',
+      extendSelection: '選ぶ範囲を広げる',
+      selectAll: 'すべて選ぶ',
+      copyTracks: '選んだ曲をコピーする（ファイルと曲名）',
+      activate: '選んだ曲を再生する / 項目を開く',
+      removeFromList: 'プレイリスト・再生キュー・再生履歴から外す',
+      showInFinder: 'ファイルの場所を開く',
+      rate: '評価を付ける（0は評価なし、1〜5は星の数）',
+      newPlaylist: '新規プレイリスト',
+      newSmartPlaylist: '新規オートプレイリスト',
+      importFolder: 'フォルダをインポート',
+      importFiles: 'ファイルをインポート',
+      editTrackInfo: '曲の情報を編集',
+      editAdjacentTrack: '編集画面で、前 / 次の曲へ移る',
+      toggleSidebar: 'サイドバーを表示 / 隠す',
+      toggleMiniPlayer: 'ミニプレーヤーの切り替え',
+      toggleFullscreen: 'フルスクリーンの切り替え',
+      settings: '設定を開く',
+      showShortcuts: 'キーボードショートカットの一覧'
+    },
+    /** 「または」の意味で、組み合わせの間に置く */
+    or: '/',
+    /** 続きのキー（⌥⌘0〜⌥⌘5）の間に置く */
+    rangeTo: '〜',
+    globalGroup: 'ほかのアプリを使っている間（グローバルホットキー）',
+    globalDisabled: '使っていません。設定の「一般」でオンにできます',
+    globalNone: 'キーを割り当てていません。設定の「一般」で割り当てられます'
+  },
+
   about: {
     title: 'Muspice について',
     version: (version: string) => `バージョン ${version}`,
@@ -1115,22 +1267,29 @@ export const ja = {
     albums: 'アルバム',
     artists: 'アーティスト',
     genres: 'ジャンル',
+    composers: '作曲者',
     songCount: (count: number) => `${count}曲`,
     albumCount: (count: number) => `${count}枚`,
     artistCount: (count: number) => `${count}人`,
     genreCount: (count: number) => `${count}種類`,
+    composerCount: (count: number) => `${count}人`,
     albumSummary: (count: number) => `${count}枚のアルバム`,
     artistSummary: (count: number) => `${count}人のアーティスト`,
     genreSummary: (count: number) => `${count}種類のジャンル`,
+    composerSummary: (count: number) => `${count}人の作曲者`,
     searchSongs: '曲を検索...',
+    /** プレイリスト・お気に入りなど、一覧の中だけを探す検索欄 */
+    searchInList: '一覧の中を検索...',
     /** ビュー（最近追加した曲・フォルダ別・年代別） */
     recentlyAdded: '最近追加した曲',
     selectFolder: 'フォルダを選んでください',
     selectYear: '年代か年を選んでください',
     decade: (decade: number) => `${decade}年代`,
     unknownYear: '年不明',
-    /** カラムブラウザ（ジャンル / アーティスト / アルバムでの絞り込み） */
+    /** カラムブラウザ（ジャンル / 作曲者 / アーティスト / アルバムでの絞り込み） */
     columnBrowser: 'カラムブラウザ',
+    /** カラムブラウザの列の見出しの説明（右クリックで、列を選ぶメニューを開く） */
+    browserColumnsHint: '右クリックで、表示する列を選べます',
     browserAll: (count: number) => `すべて（${count}）`,
     filters: {
       button: 'フィルタ',
@@ -1146,11 +1305,24 @@ export const ja = {
     /** 絞り込み（検索・フィルタ・カラムブラウザ）に合う曲がない時 */
     noMatches: '条件に合う曲がありません',
     noMatchesHint: '検索・フィルタ・カラムブラウザの条件を変えてください',
+    /** カラムブラウザのない画面（プレイリスト・お気に入りなど） */
+    noMatchesInListHint: '検索かフィルタの条件を変えてください',
     clearFilters: '絞り込みを解除',
     filteredCount: (count: number, total: number) => `${count} / ${total}曲`,
+    /** アルバムの並び順のボタンとメニュー（アルバムの画面・アーティストの詳細） */
+    albumSort: {
+      title: 'アルバムの並び順',
+      name: '名前',
+      ascending: '昇順',
+      descending: '降順',
+      /** ボタンの名前（今の並び順） */
+      current: (field: string, descending: boolean) =>
+        `アルバムの並び順: ${field}（${descending ? '降順' : '昇順'}）`
+    },
     searchAlbums: 'アルバムを検索...',
     searchArtists: 'アーティストを検索...',
     searchGenres: 'ジャンルを検索...',
+    searchComposers: '作曲者を検索...',
     search: '検索...',
     clearSearch: '検索をクリア',
     selectAlbumArtist: 'アルバムアーティストを選択してください',
@@ -1168,14 +1340,20 @@ export const ja = {
     noArtistsHint: '音楽をインポートしてアーティストを追加してください',
     noGenres: 'ジャンルがありません',
     noGenresHint: '音楽をインポートしてジャンルを追加してください',
+    noComposers: '作曲者の入った曲がありません',
+    noComposersHint: '曲の情報の編集で、作曲者を入れられます',
     playAlbum: 'アルバムを再生',
     playArtist: 'アーティストを再生',
     playGenre: 'ジャンルを再生',
+    playComposer: '作曲者の曲を再生',
     albumsAndTracks: (albums: number, tracks: number) => `${albums}アルバム · ${tracks}曲`,
     stars: (count: number) => `${count}つ星`,
     genreList: 'ジャンル一覧',
     noTracksInGenre: 'このジャンルに曲がありません',
     noTracksInGenreHint: '他のジャンルを選択してください',
+    composerList: '作曲者一覧',
+    noTracksByComposer: 'この作曲者の曲がありません',
+    noTracksByComposerHint: '他の作曲者を選択してください',
     noMostPlayed: 'よく再生する曲がありません',
     noMostPlayedHint: '曲の半分か4分を聴くと、1回と数えます',
     duplicates: '重複した曲',
@@ -1212,7 +1390,12 @@ export const ja = {
     today: '今日',
     yesterday: '昨日',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: '時刻'
+    playedAt: '時刻',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: '再生履歴から削除',
+    clearPlayHistory: '履歴をすべて削除...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `再生履歴を${count}件すべて削除しますか？ 元に戻せません。再生回数と、最後に再生した日時は変わりません。`
   },
 
   playlists: {
@@ -1283,8 +1466,21 @@ export const ja = {
     ruleOp: '比べ方',
     ruleValue: '値',
     ruleValueTo: '範囲の上の値',
+    /** 期間の条件の日付（ADR-181） */
+    ruleDateFrom: '期間の最初の日',
+    ruleDateTo: '期間の最後の日',
     addRule: '条件を追加',
     removeRule: '条件を削除',
+    /** 条件のまとまり（「Aかつ（BまたはC）」のように、中の条件の組み合わせ方を別に選ぶ。ADR-181） */
+    addGroup: 'まとまりを追加',
+    addGroupTitle: '条件のまとまりを追加（まとまりごとに、「すべて」か「いずれか」を選べます）',
+    removeGroup: 'まとまりを削除',
+    group: '条件のまとまり',
+    groupMatchModes: {
+      all: '次のすべての条件に合う',
+      any: '次のいずれかの条件に合う'
+    },
+    dateRangeHint: '期間は、片方の日付だけでも指定できます（その日以降・その日以前）。',
     noRules: '条件がない場合は、ライブラリのすべての曲が対象になります。',
     textHint: '大文字と小文字・全角と半角・ひらがなとカタカナは区別しません。',
     limit: '曲数を制限する',
@@ -1327,15 +1523,22 @@ export const ja = {
         isNot: 'と等しくない',
         atLeast: '以上',
         atMost: '以下',
-        between: 'の範囲'
+        between: 'の範囲',
+        isEmpty: 'がない',
+        isNotEmpty: 'がある'
       },
       date: {
         inLast: 'が過去N日以内',
         notInLast: 'が過去N日より前',
+        between: 'が次の期間',
         isEmpty: 'がない（未再生）',
         isNotEmpty: 'がある'
       },
       favorite: {
+        is: 'である',
+        isNot: 'でない'
+      },
+      compilation: {
         is: 'である',
         isNot: 'でない'
       },
@@ -1380,7 +1583,9 @@ export const ja = {
         isNot: (value: string) => `${value}以外`,
         atLeast: (value: string) => `${value}以上`,
         atMost: (value: string) => `${value}以下`,
-        between: (value: string, valueTo: string) => `${value}〜${valueTo}`
+        between: (value: string, valueTo: string) => `${value}〜${valueTo}`,
+        isEmpty: () => 'なし',
+        isNotEmpty: () => 'あり'
       },
       date: {
         inLast: (days: number) => `過去${days}日以内`,
@@ -1388,7 +1593,15 @@ export const ja = {
         isEmpty: () => 'なし',
         isNotEmpty: () => 'あり'
       },
+      /** 期間（片方の日付がなければnull） */
+      dateRange: (from: string | null, to: string | null): string =>
+        to === null ? `${from}以降` : from === null ? `${to}以前` : `${from}〜${to}`,
       favorite: (value: boolean): string => (value ? 'お気に入り' : 'お気に入りではない'),
+      compilation: (value: boolean): string =>
+        value ? 'コンピレーション' : 'コンピレーションではない',
+      /** 条件のまとまり（1つの条件として出すため、つなぐ言葉で組み合わせ方を示す） */
+      group: (rules: string[], matchMode: 'all' | 'any') =>
+        rules.join(matchMode === 'all' ? ' かつ ' : ' または '),
       inMusicFolder: (value: boolean): string =>
         value ? '音楽フォルダの中にある' : '音楽フォルダの外にある',
       key: {
@@ -1415,6 +1628,9 @@ export const ja = {
       ratingInvalid: '評価は、星0から5で指定してください',
       rangeInvalid: '範囲の条件は、小さい値と大きい値の順に入力してください',
       daysInvalid: '日数は、1から36500で入力してください',
+      dateRequired: '期間の最初の日か、最後の日を入力してください',
+      dateInvalid: '期間の日付を正しく入力してください（1900年から2999年まで）',
+      dateRangeInvalid: '期間は、最初の日が最後の日より後にならないように入力してください',
       limitInvalid: '曲数の上限は、1から100000で入力してください',
       tooManyRules: '条件が多すぎます（50個まで）',
       playlistRequired: '条件のプレイリストを選んでください',
@@ -1506,6 +1722,9 @@ export const ja = {
     outputDeviceDisconnected: '接続されていないデバイス',
     outputDeviceHint:
       '音を出すデバイスです。選んだデバイスが接続されていない間は、システムの既定のデバイスで再生します。再生中に変えると、同じ位置から続けて再生します',
+    resumeLongTracks: '長い曲を続きから再生する',
+    resumeLongTracksHint:
+      '20分以上の曲とオーディオブック（.m4b）を、前に止めた位置から再生します。最後まで聴いた曲は、次は頭から再生します。途中で頭に戻すには、「前の曲」を押します',
     autoSync: '変更の自動反映',
     watchFolders: 'フォルダの変更を監視する',
     watchFoldersHint:
@@ -1654,6 +1873,29 @@ export const ja = {
     autoBackup: '自動でバックアップする',
     autoBackupHint: (keep: number) =>
       `1日に1回、アプリのデータのフォルダへバックアップを作り、新しい${keep}世代を残します。「バックアップから復元...」は、このフォルダを開きます。`,
+    /** 自動のバックアップの、追加の保存先（ADR-180） */
+    folderTitle: '自動のバックアップの追加の保存先',
+    folderHint: (keep: number) =>
+      `選んだフォルダにも、自動のバックアップを作ります。外付けドライブやNASを選ぶと、このMacのディスクが壊れても、ライブラリのデータを失わずに済みます。このMacで作った新しい${keep}世代を残し、ほかのファイルは消しません。`,
+    folderNotSet: '選んでいません',
+    folderPick: 'フォルダを選ぶ...',
+    folderChange: 'フォルダを変更...',
+    folderShow: 'Finderに表示',
+    folderClear: '解除',
+    folderCleared: '追加の保存先を解除しました（作ったバックアップは、フォルダに残っています）',
+    folderRunning: 'バックアップを作っています...',
+    folderLastBackup: (at: string) => `最後に作った日時: ${at}`,
+    folderNoBackup: 'このフォルダには、まだ作っていません',
+    folderDisabled: '「自動でバックアップする」がオフの間は作りません',
+    folderFailure: (reason: string, since: string) =>
+      `${reason}（${since}から作れていません。1時間ごとにやり直します）`,
+    folderProblems: {
+      notFound: 'フォルダが見つかりません。ドライブやネットワークの接続を確かめてください',
+      notWritable: 'フォルダに書き込めません。アクセス権を確かめてください',
+      noSpace: '空き容量が足りません',
+      notResponding: 'フォルダが応答しません。ドライブやネットワークの接続を確かめてください',
+      other: 'バックアップを作れませんでした。内容はログに残っています'
+    } satisfies Record<BackupFolderProblem, string>,
     restoreTitle: 'バックアップから復元',
     restoreFile: 'ファイル',
     restoreCreatedAt: '作成日時',

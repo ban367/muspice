@@ -1,13 +1,14 @@
 <!--
-  @component GenreGrid
-  ジャンル一覧のグリッド/リスト表示コンポーネント。
-  LibraryGridを使用して共通ロジックを委譲し、ジャンル固有の表示（カラーグラデーション）をSnippetで実装。
+  @component TagValueGrid
+  値ごとに曲をまとめた一覧（ジャンル・作曲者）のグリッド/リスト表示コンポーネント。
+  LibraryGridを使用して共通ロジックを委譲し、固有の表示（カラーグラデーション）をSnippetで実装。
 -->
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
-  import type { GenreSummary } from '#lib/types/models.js';
-  import { useGenresQuery } from '#lib/queries/tracks.js';
+  import type { TagValueSummary } from '#lib/types/models.js';
+  import { useTagValuesQuery } from '#lib/queries/tracks.js';
   import { playGroup } from '#lib/utils/groupPlayback.js';
+  import { TAG_VALUE_SCREENS, tagValuePath, type TagValueType } from '#lib/utils/tagValues.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import LibraryGrid from './LibraryGrid.svelte';
@@ -17,29 +18,39 @@
 
   // Props
   interface Props {
+    type: TagValueType;
     displayMode?: 'grid' | 'list';
   }
 
-  let { displayMode = 'grid' }: Props = $props();
+  let { type, displayMode = 'grid' }: Props = $props();
+
+  const screen = $derived(TAG_VALUE_SCREENS[type]);
+  const text = $derived(screen.text());
 
   // クエリ
   const queryClient = useQueryClient();
-  const genresQuery = useGenresQuery();
-  const isLoading = $derived(genresQuery.isLoading);
-  const isError = $derived(genresQuery.isError);
-  const allGenres = $derived(genresQuery.data ?? []);
+  const query = $derived(useTagValuesQuery(type));
+  const allValues = $derived(query.data ?? []);
 
   // LibraryGridコンポーネントの参照
-  let libraryGrid: LibraryGrid<GenreSummary>;
+  let libraryGrid: LibraryGrid<TagValueSummary>;
 
   // カードの最小の幅（px）
   const MIN_CARD_WIDTH = 160;
-  // カード・リスト表示の行の高さの見積もり（名前が長いカードは高くなるため、すべて描画する）
+  // カード・リスト表示の行の高さの見積もり
   const ESTIMATED_CARD_HEIGHT = 100;
   const ESTIMATED_LIST_ROW_HEIGHT = 52;
 
-  // ジャンルごとの色を生成
-  const genreColors = [
+  /**
+   * 見えている項目だけを描画するか
+   *
+   * 作曲者は数千になることがあるため、見えている項目だけを描画する（カードの高さをそろえるため、名前は
+   * 2行までにする）。ジャンルは数が少ないため、すべて描画して、名前を省略せずに出す。
+   */
+  const isVirtualized = $derived(type === 'composer');
+
+  // 値ごとの色を生成
+  const CARD_COLORS = [
     { bg: 'linear-gradient(135deg, #e91e63, #9c27b0)', solid: '#e91e63' },
     { bg: 'linear-gradient(135deg, #2196f3, #00bcd4)', solid: '#2196f3' },
     { bg: 'linear-gradient(135deg, #4caf50, #8bc34a)', solid: '#4caf50' },
@@ -52,75 +63,73 @@
     { bg: 'linear-gradient(135deg, #795548, #607d8b)', solid: '#795548' }
   ];
 
-  function getGenreColor(index: number) {
-    return genreColors[index % genreColors.length];
+  // 値の位置（検索で絞り込んでも、同じ色のままにする）
+  const positions = $derived(new Map(allValues.map((value, index) => [value.name, index])));
+
+  function colorOf(value: TagValueSummary) {
+    return CARD_COLORS[(positions.get(value.name) ?? 0) % CARD_COLORS.length];
   }
 
-  // ジャンルのインデックスを取得（フィルタリング後でもオリジナルの色を維持するため）
-  function getGenreIndex(genre: GenreSummary): number {
-    return allGenres.findIndex((g) => g.name === genre.name);
+  // クリック（値の曲の画面に遷移）
+  function handleOpen(value: TagValueSummary) {
+    void goto(resolve(tagValuePath(type, value.name)));
   }
 
-  // ジャンルをクリック（詳細ページに遷移）
-  function handleGenreClick(genre: GenreSummary) {
-    void goto(resolve(`library/genres/${encodeURIComponent(genre.name)}`));
-  }
-
-  // ジャンルをダブルクリック（すべて再生）
-  function handleGenreDoubleClick(genre: GenreSummary) {
-    void playGroup(queryClient, 'genre', genre.name);
+  // ダブルクリック（すべて再生）
+  function handlePlay(value: TagValueSummary) {
+    void playGroup(queryClient, type, value.name);
   }
 
   // 再生ボタンクリック
-  function handlePlayClick(event: MouseEvent, genre: GenreSummary) {
+  function handlePlayClick(event: MouseEvent, value: TagValueSummary) {
     event.stopPropagation();
-    handleGenreDoubleClick(genre);
+    handlePlay(value);
   }
 
-  // 絞り込みの対象（ジャンル名）
-  const genreSearchFields = (genre: GenreSummary) => [genre.name];
+  // 絞り込みの対象（名前）
+  const searchFields = (value: TagValueSummary) => [value.name];
 </script>
 
 <LibraryGrid
   bind:this={libraryGrid}
-  items={allGenres}
-  {isLoading}
-  {isError}
+  items={allValues}
+  isLoading={query.isLoading}
+  isError={query.isError}
   {displayMode}
-  itemLabel={m.library.genres}
-  emptyMessage={m.library.noGenres}
-  emptyHint={m.library.noGenresHint}
-  searchFields={genreSearchFields}
+  itemLabel={text.title}
+  emptyMessage={text.empty}
+  emptyHint={text.emptyHint}
+  {searchFields}
   minCardWidth={MIN_CARD_WIDTH}
   estimatedCardHeight={ESTIMATED_CARD_HEIGHT}
   estimatedRowHeight={ESTIMATED_LIST_ROW_HEIGHT}
-  virtualized={false}
-  groupType="genre"
-  onOpen={handleGenreClick}
+  virtualized={isVirtualized}
+  groupType={type}
+  onOpen={handleOpen}
 >
   {#snippet emptyIcon()}
-    <Icon name="book" strokeWidth={1.5} />
+    <Icon name={screen.icon} strokeWidth={1.5} />
   {/snippet}
 
-  {#snippet gridCard(genre)}
+  {#snippet gridCard(value)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
-      class="genre-card"
-      style="background: {getGenreColor(getGenreIndex(genre)).bg}"
-      onclick={() => handleGenreClick(genre)}
-      ondblclick={() => handleGenreDoubleClick(genre)}
-      oncontextmenu={(e) => libraryGrid.handleContextMenu(e, genre)}
+      class={['value-card', { 'fixed-height': isVirtualized }]}
+      style="background: {colorOf(value).bg}"
+      onclick={() => handleOpen(value)}
+      ondblclick={() => handlePlay(value)}
+      oncontextmenu={(e) => libraryGrid.handleContextMenu(e, value)}
     >
-      <div class="genre-content">
-        <h3 class="genre-name">{genre.name}</h3>
-        <p class="genre-meta">{m.common.trackCount(genre.trackCount)}</p>
+      <div class="value-content">
+        <h3 class="value-name" title={isVirtualized ? value.name : undefined}>{value.name}</h3>
+        <p class="value-meta">{m.common.trackCount(value.trackCount)}</p>
       </div>
-      <div class="genre-play-overlay">
+      <div class="value-play-overlay">
         <button
-          class="genre-play-button"
-          onclick={(e) => handlePlayClick(e, genre)}
-          title={m.library.playGenre}
+          class="value-play-button"
+          onclick={(e) => handlePlayClick(e, value)}
+          title={text.play}
         >
           <Icon name="play" />
         </button>
@@ -128,28 +137,21 @@
     </div>
   {/snippet}
 
-  {#snippet listRow(genre)}
+  {#snippet listRow(value)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
       class="list-row"
-      onclick={() => handleGenreClick(genre)}
-      ondblclick={() => handleGenreDoubleClick(genre)}
-      oncontextmenu={(e) => libraryGrid.handleContextMenu(e, genre)}
+      onclick={() => handleOpen(value)}
+      ondblclick={() => handlePlay(value)}
+      oncontextmenu={(e) => libraryGrid.handleContextMenu(e, value)}
     >
-      <div
-        class="list-color-bar"
-        style="background: {getGenreColor(getGenreIndex(genre)).solid}"
-      ></div>
+      <div class="list-color-bar" style="background: {colorOf(value).solid}"></div>
       <div class="list-info">
-        <MarqueeText text={genre.name} class="list-title" />
-        <span class="list-meta">{m.common.trackCount(genre.trackCount)}</span>
+        <MarqueeText text={value.name} class="list-title" />
+        <span class="list-meta">{m.common.trackCount(value.trackCount)}</span>
       </div>
-      <button
-        class="list-play-btn"
-        onclick={(e) => handlePlayClick(e, genre)}
-        title={m.library.playGenre}
-      >
+      <button class="list-play-btn" onclick={(e) => handlePlayClick(e, value)} title={text.play}>
         <Icon name="play" />
       </button>
     </div>
@@ -158,58 +160,67 @@
 
 <style>
   @reference "../../../app.css";
-  .genre-card {
+  .value-card {
     @apply relative rounded-lg p-4 cursor-pointer transition-all duration-200 min-h-[100px] flex items-end overflow-hidden;
   }
 
-  .genre-card::before {
+  /* 高さをそろえるカード: 名前は2行までにし、その分の高さを取る */
+  .value-card.fixed-height {
+    @apply h-[116px];
+  }
+
+  .value-card.fixed-height .value-name {
+    @apply line-clamp-2;
+  }
+
+  .value-card::before {
     content: '';
     @apply absolute inset-0 bg-black/20 opacity-0 transition-opacity duration-200;
   }
 
-  .genre-card:hover::before {
+  .value-card:hover::before {
     @apply opacity-100;
   }
 
-  .genre-card:hover {
+  .value-card:hover {
     @apply -translate-y-0.5;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   }
 
-  .genre-content {
+  .value-content {
     @apply relative z-10;
   }
 
-  .genre-name {
+  .value-name {
     @apply text-xl font-bold text-white m-0;
     text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
     word-break: break-word;
   }
 
-  .genre-meta {
+  .value-meta {
     @apply text-sm text-white/80 mt-1.5 m-0;
   }
 
-  .genre-play-overlay {
+  .value-play-overlay {
     @apply absolute top-3 right-3 opacity-0 transition-opacity duration-200 z-20;
   }
 
-  .genre-card:hover .genre-play-overlay {
+  .value-card:hover .value-play-overlay {
     @apply opacity-100;
   }
 
-  .genre-play-button {
+  .value-play-button {
     @apply w-10 h-10 border-none rounded-full flex items-center justify-center cursor-pointer transition-transform duration-150;
     background: rgba(255, 255, 255, 0.9);
     color: #000;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   }
 
-  .genre-play-button:hover {
+  .value-play-button:hover {
     @apply scale-110 bg-white;
   }
 
-  .genre-play-button :global(svg) {
+  .value-play-button :global(svg) {
     @apply w-5 h-5 ml-0.5;
   }
 

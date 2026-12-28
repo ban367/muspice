@@ -7,7 +7,8 @@
 //!   次の起動でDBを開く前に置き換える（`apply_staged_restore`）。用意する前に、今のDBと設定を
 //!   バックアップのフォルダ（`backups/`）へ退避する
 //! - 自動のバックアップは、`backups/`へ1日に1回（起動の後と、起動している間の1時間ごとに確かめる）作り、
-//!   新しい世代だけを残す（`start`）
+//!   新しい世代だけを残す（`start`）。追加の保存先を選んである時は、そのフォルダにも写す（`backup_folder`。
+//!   ADR-180）
 
 use crate::error::{AppError, AppResult, db_error};
 use crate::settings::SettingsState;
@@ -18,6 +19,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
@@ -30,7 +32,7 @@ pub const BACKUP_EXTENSION: &str = "muspicebackup";
 const FORMAT_VERSION: i64 = 1;
 
 /// バックアップに足す、情報の表
-const META_TABLE: &str = "backup_meta";
+pub(crate) const META_TABLE: &str = "backup_meta";
 
 /// 自動のバックアップを残す世代の数（設定の画面の説明と共有する）
 pub const AUTO_BACKUP_KEEP: u32 = 7;
@@ -455,6 +457,39 @@ fn backup_names(dir: &Path, kind: BackupKind) -> Vec<String> {
     names
 }
 
+/// 自動のバックアップのファイル
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoBackup {
+    pub path: PathBuf,
+    /// 作った日時（ファイル名の`20261021-093000`。ローカル時刻）
+    pub timestamp: String,
+}
+
+/// バックアップのファイル名に入れる日時の形（`20261021-093000`）か
+pub fn is_backup_timestamp(value: &str) -> bool {
+    value.len() == 15
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// いちばん新しい自動のバックアップ（なければNone）
+pub fn latest_auto_backup(dir: &Path) -> Option<AutoBackup> {
+    backup_names(dir, BackupKind::Auto)
+        .into_iter()
+        .find_map(|name| {
+            let timestamp = BackupKind::Auto
+                .timestamp_of(&name)
+                .filter(|timestamp| is_backup_timestamp(timestamp))?
+                .to_string();
+            Some(AutoBackup {
+                path: dir.join(name),
+                timestamp,
+            })
+        })
+}
+
 /// この種類の古いバックアップを消す（新しい`kind.keep()`件を残す）
 fn prune_backups(dir: &Path, kind: BackupKind) -> AppResult<()> {
     for name in backup_names(dir, kind).iter().skip(kind.keep()) {
@@ -480,7 +515,7 @@ pub fn start(app: &AppHandle) {
         .spawn(move || {
             std::thread::sleep(AUTO_BACKUP_DELAY);
             loop {
-                if let Err(e) = run_auto_backup(&app) {
+                if let Err(e) = check_auto_backup(&app) {
                     log::warn!("Automatic backup failed: {}", e);
                 }
                 std::thread::sleep(AUTO_BACKUP_CHECK_INTERVAL);
@@ -491,8 +526,15 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// 設定がオンで、今日の自動のバックアップがなければ作る（ライブラリが空なら作らない）
-fn run_auto_backup(app: &AppHandle) -> AppResult<()> {
+/// 設定がオンなら、自動のバックアップを確かめる（1時間ごとと、追加の保存先を選んだ時）
+///
+/// 今日の分がなければ`backups/`へ作り、追加の保存先を選んである時は、いちばん新しいものを写させる
+/// （写すのは別のスレッドで、終わるのを待たない）。`backups/`へ作れなかった時も、前に作ったものを写す。
+pub fn check_auto_backup(app: &AppHandle) -> AppResult<()> {
+    /// 確認を重ねて行わない（同じ日の分を2つ作らない）
+    static CHECK: Mutex<()> = Mutex::new(());
+    let _check = CHECK.lock().unwrap_or_else(PoisonError::into_inner);
+
     let settings = app.state::<SettingsState>().get()?;
     if !settings.auto_backup {
         return Ok(());
@@ -502,11 +544,24 @@ fn run_auto_backup(app: &AppHandle) -> AppResult<()> {
         .app_data_dir()
         .map_err(|e| AppError::Io(format!("アプリのデータのフォルダを取得できません: {}", e)))?;
     let dir = backups_dir(&app_data_dir);
-    if !needs_auto_backup(&dir, ZonedDateTime::now().date()) {
+    let created = create_auto_backup(app, &settings, &dir);
+    if let Some(latest) = latest_auto_backup(&dir) {
+        crate::backup_folder::check(app, latest);
+    }
+    created
+}
+
+/// 今日の自動のバックアップがなければ作る（ライブラリが空なら作らない）
+fn create_auto_backup(
+    app: &AppHandle,
+    settings: &crate::settings::Settings,
+    dir: &Path,
+) -> AppResult<()> {
+    if !needs_auto_backup(dir, ZonedDateTime::now().date()) {
         return Ok(());
     }
 
-    let settings_json = settings_json(&settings)?;
+    let settings_json = settings_json(settings)?;
     let version = app.package_info().version.to_string();
     let created = app.state::<AppState>().with_db(|db| {
         if is_empty_library(db)? {
@@ -516,7 +571,7 @@ fn run_auto_backup(app: &AppHandle) -> AppResult<()> {
             app_version: &version,
             settings_json: Some(&settings_json),
         };
-        create_backup_in(&dir, BackupKind::Auto, db, &meta).map(Some)
+        create_backup_in(dir, BackupKind::Auto, db, &meta).map(Some)
     })?;
     if let Some(path) = created {
         log::info!("Created automatic backup: {}", path.display());
@@ -892,6 +947,29 @@ mod tests {
         )
         .unwrap();
         assert!(needs_auto_backup(dir.path(), today));
+    }
+
+    /// いちばん新しい自動のバックアップを返す（日時の形でない名前・ほかの種類は、数えない）
+    #[test]
+    fn test_latest_auto_backup() {
+        let dir = TempDir::new();
+        assert_eq!(latest_auto_backup(dir.path()), None);
+        for name in [
+            "auto-20261020-120000.muspicebackup",
+            "auto-20261021-093000.muspicebackup",
+            "auto-zzzzzzzzzzzzzzz.muspicebackup",
+            "auto-20261022-093000.muspicebackup.partial",
+            "before-restore-20261023-120000.muspicebackup",
+        ] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
+        assert_eq!(
+            latest_auto_backup(dir.path()),
+            Some(AutoBackup {
+                path: dir.path().join("auto-20261021-093000.muspicebackup"),
+                timestamp: "20261021-093000".to_string(),
+            })
+        );
     }
 
     #[test]

@@ -38,6 +38,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "files": {
+        "Resources/Muspice.sdef": "scripting/Muspice.sdef"
+      }
+    },
     "fileAssociations": [
       {
         "ext": ["mp3"],
@@ -64,6 +69,13 @@
         "ext": ["m4a"],
         "name": "MPEG-4 Audio",
         "contentTypes": ["com.apple.m4a-audio", "public.mpeg-4-audio"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["m4b"],
+        "name": "MPEG-4 Audiobook",
+        "contentTypes": ["com.apple.protected-mpeg-4-audio-b"],
         "role": "Viewer",
         "rank": "Alternate"
       },

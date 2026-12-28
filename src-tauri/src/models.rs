@@ -305,6 +305,12 @@ pub struct Metadata {
     pub genre: Option<String>,
     #[specta(optional)]
     pub year: Option<i32>,
+    /// 発売日（`1999`・`1999-05`・`1999-05-03`。`year`と同じタグの項目の、月日まで含む値。ADR-185）
+    ///
+    /// 書き込みでは、値があれば`year`より優先する。値がなく`year`だけがある時は、タグの月日を
+    /// 残して年だけを変える。
+    #[specta(optional)]
+    pub release_date: Option<String>,
     #[specta(optional)]
     pub track_number: Option<i32>,
     #[specta(optional)]
@@ -341,6 +347,27 @@ pub struct Metadata {
     pub album_sort: Option<String>,
     #[specta(optional)]
     pub album_artist_sort: Option<String>,
+    /// 作詞者（`;`で区切ると複数の値。指揮者・リミキサー・レーベルも同じ）
+    #[specta(optional)]
+    pub lyricist: Option<String>,
+    #[specta(optional)]
+    pub conductor: Option<String>,
+    #[specta(optional)]
+    pub remixer: Option<String>,
+    #[specta(optional)]
+    pub label: Option<String>,
+    /// 最初に発売された日（再発・リマスターの元の発売日。形は`release_date`と同じ）
+    #[specta(optional)]
+    pub original_date: Option<String>,
+    /// 著作権の表示
+    #[specta(optional)]
+    pub copyright: Option<String>,
+    /// 作品名（クラシックの曲の、楽章をまとめた作品）
+    #[specta(optional)]
+    pub work: Option<String>,
+    /// 楽章名
+    #[specta(optional)]
+    pub movement: Option<String>,
 }
 
 impl Metadata {
@@ -370,6 +397,12 @@ pub struct AlbumSummary {
     ///
     /// アルバムの画面のリスト表示で、アルバムアーティストを並べるために使う。
     pub artist_sort_name: Option<String>,
+    /// アルバムの年（曲の年のうち、最も多いもの。同じ数なら古い方。年のある曲がなければ値なし）
+    ///
+    /// アルバムの画面で、年の順に並べるために使う（フロントエンドの`albumYear`と同じ規則。ADR-177）。
+    pub year: Option<i32>,
+    /// アルバムを追加した日時（アルバムの曲のうち、最も新しいもの。「最近追加した曲」と同じ）
+    pub added_at: String,
     pub track_count: i32,
     pub total_duration: i32,
     pub representative_track_id: String,
@@ -390,10 +423,12 @@ pub struct ArtistSummary {
     pub representative_track_id: String,
 }
 
-/// ジャンルの一覧の1件（曲は含めない。曲は`get_genre_tracks`で取得する）
+/// ジャンル・作曲者の一覧の1件（値ごとに曲をまとめたもの）
+///
+/// 曲は含めない。曲は`get_genre_tracks`・`get_composer_tracks`で取得する。
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct GenreSummary {
+pub struct TagValueSummary {
     pub name: String,
     pub track_count: i32,
     pub total_duration: i32,
@@ -422,4 +457,41 @@ pub struct AlbumGroup {
 pub struct PlayCountUpdate {
     pub play_count: i32,
     pub last_played_at: String,
+}
+
+/// 再生履歴のID（`PlayHistoryEntry::id`。コマンドの引数に使う）
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, specta::Type)]
+#[serde(transparent)]
+pub struct PlayHistoryId(#[specta(type = specta_typescript::Number)] pub i64);
+
+/// 曲の再生の記録（再生回数・スキップ回数・最後に再生した日時）
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStats {
+    pub play_count: i32,
+    pub skip_count: i32,
+    /// 最後に再生した日時（RFC 3339。再生していない・分からない場合は`None`）
+    pub last_played_at: Option<String>,
+}
+
+/// 曲の再生の記録を変えた結果（変える前と後の値）
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStatsChange {
+    pub track_id: String,
+    pub before: PlayStats,
+    pub after: PlayStats,
+}
+
+/// 取り消した再生（再生回数のリセット・再生履歴の削除の結果。ADR-183）
+///
+/// フロントエンドは、キャッシュの曲を`after`の値で書き換え、「元に戻す」で、このまま
+/// `restore_plays`へ渡す。
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedPlays {
+    /// 消した再生履歴（再生回数のリセットでは空）
+    pub entries: Vec<PlayHistoryEntry>,
+    /// 値が変わった曲
+    pub changes: Vec<PlayStatsChange>,
 }

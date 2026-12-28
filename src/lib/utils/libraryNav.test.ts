@@ -15,6 +15,7 @@ describe('libraryNav', () => {
       'albums',
       'artists',
       'genres',
+      'composers',
       'folders',
       'years',
       'favorites',
@@ -36,6 +37,7 @@ describe('libraryNav', () => {
       'albums',
       'artists',
       'genres',
+      'composers',
       'folders',
       'years'
     ]);

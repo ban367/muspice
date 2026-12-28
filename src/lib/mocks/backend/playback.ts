@@ -5,7 +5,7 @@
  */
 import { MAX_PLAYBACK_SPEED, MIN_PLAYBACK_SPEED } from '#lib/stores/playbackAids.svelte.js';
 import { MOCK_OUTPUT_DEVICES } from '../playbackEngine';
-import { fail, validateTrackId } from './shared.js';
+import { fail, validateSeconds, validateTrackId } from './shared.js';
 import type { MockState } from './state.js';
 import type { MockCommandHandlers } from './types.js';
 
@@ -29,9 +29,11 @@ export function playbackHandlers(
   | 'playbackStop'
   | 'getOutputDevices'
   | 'setNowPlaying'
+  | 'takePendingPlaybackControls'
 > {
   return {
-    playbackPlay: (trackId, token) => s.playbackEngine.play(trackId, token),
+    playbackPlay: (trackId, token, position) =>
+      s.playbackEngine.play(trackId, token, validateSeconds(position)),
     playbackSetNext: (trackId, token) => {
       s.playbackEngine.setNext(trackId, token);
       return null;
@@ -45,10 +47,7 @@ export function playbackHandlers(
       return null;
     },
     playbackSeek: (position) => {
-      if (position === null || !Number.isFinite(position) || position < 0) {
-        fail('VALIDATION', '再生位置が正しくありません');
-      }
-      s.playbackEngine.seek(position);
+      s.playbackEngine.seek(validateSeconds(position));
       return null;
     },
     playbackSetVolume: (volume) => {
@@ -57,6 +56,8 @@ export function playbackHandlers(
       }
       return null;
     },
+    // ブラウザには、スクリプトからの操作がない
+    takePendingPlaybackControls: () => [],
     playbackSetSpeed: (speed) => {
       if (
         speed === null ||

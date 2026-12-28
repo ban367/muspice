@@ -1,6 +1,6 @@
 <!--
   @component LibraryGrid
-  ライブラリビュー（アルバム、アーティスト、ジャンル）の共通グリッド/リストコンポーネント。
+  ライブラリビュー（アルバム、アーティスト、ジャンル、作曲者）の共通グリッド/リストコンポーネント。
   ローディング/エラー/空/検索結果なし状態の表示、browseSearchQueryフィルタリング、
   displayMode切替、コンテキストメニュー、キーボード操作（矢印キーでの移動）を共通化する。
   項目を押した時の操作（ジャンルの画面を開く・再生するなど）は、使う側が渡す。
@@ -11,10 +11,11 @@
 
   カードの見た目はSnippetでカスタマイズ可能。
 -->
-<script lang="ts" generics="T extends AlbumSummary | ArtistSummary | GenreSummary">
+<script lang="ts" generics="T extends AlbumSummary | ArtistSummary | TagValueSummary">
   import { tick, untrack, type Snippet } from 'svelte';
-  import type { AlbumSummary, ArtistSummary, GenreSummary } from '#lib/types/models.js';
+  import type { AlbumSummary, ArtistSummary, TagValueSummary } from '#lib/types/models.js';
   import { VirtualList, Icon } from '#lib/components/ui/index.js';
+  import type { GroupType } from '#lib/queries/tracks.js';
   import { GRID_CARD_GAP, ui } from '#lib/stores/ui.svelte.js';
   import { openableListAction } from '#lib/utils/listNavigation.js';
   import { matchesSearchTerms, searchTerms } from '#lib/utils/searchText.js';
@@ -70,9 +71,9 @@
      */
     virtualized?: boolean;
     /** GroupContextMenuのtype */
-    groupType: 'album' | 'artist' | 'genre';
+    groupType: GroupType;
     /**
-     * キーボードで選んだ項目をEnterで開く時の操作（ジャンルはクリックと同じく画面を開き、
+     * キーボードで選んだ項目をEnterで開く時の操作（ジャンル・作曲者はクリックと同じく画面を開き、
      * アルバム・アーティストはダブルクリックと同じく再生する）
      */
     onOpen?: (_item: T) => void;

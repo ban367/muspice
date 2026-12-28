@@ -66,7 +66,7 @@ interface TrackSeed {
   trackNumber: number | null;
   /** 秒 */
   duration: number;
-  format?: 'mp3' | 'flac' | 'm4a';
+  format?: 'mp3' | 'flac' | 'm4a' | 'm4b';
   isFavorite?: boolean;
   /** 評価（半分の星の単位。7は星3.5） */
   rating?: number;
@@ -79,14 +79,14 @@ interface TrackSeed {
 const TRACK_SEEDS: TrackSeed[] = [
   // 複数アルバムを持つアーティスト
   { title: '青い地平線', titleSort: 'あおいちへいせん', artist: 'Aoi Sora', album: 'Blue Horizon', genre: 'J-Pop', year: 2021, trackNumber: 1, duration: 214, isFavorite: true, rating: 10, playCount: 42 },
-  { title: 'Paper Planes', artist: 'Aoi Sora', album: 'Blue Horizon', genre: 'J-Pop', year: 2021, trackNumber: 2, duration: 198, rating: 8, playCount: 18 },
+  { title: 'Paper Planes', artist: 'Aoi Sora', album: 'Blue Horizon', composer: 'Aoi Sora', genre: 'J-Pop', year: 2021, trackNumber: 2, duration: 198, rating: 8, playCount: 18 },
   { title: '雨上がりのメロディ', titleSort: 'あめあがりのめろでぃ', artist: 'Aoi Sora', album: 'Blue Horizon', genre: 'J-Pop', year: 2021, trackNumber: 3, duration: 245, playCount: 7 },
-  { title: 'Summer Letter', artist: 'Aoi Sora', album: 'Blue Horizon', genre: 'J-Pop', year: 2021, trackNumber: 4, duration: 231 },
+  { title: 'Summer Letter', artist: 'Aoi Sora', album: 'Blue Horizon', composer: 'Aoi Sora; Mika Hayashi', genre: 'J-Pop', year: 2021, trackNumber: 4, duration: 231 },
   { title: 'Morning Walk', artist: 'Aoi Sora', album: 'Field Notes', genre: 'J-Pop', year: 2024, trackNumber: 1, duration: 187, format: 'flac', rating: 7, playCount: 3 },
   { title: '観察日記', titleSort: 'かんさつにっき', artist: 'Aoi Sora', album: 'Field Notes', genre: 'J-Pop', year: 2024, trackNumber: 2, duration: 263, format: 'flac' },
   // 日本語アーティスト・アルバム
   { title: '夜明けのシグナル', titleSort: 'よあけのしぐなる', artist: 'ネオン通り', artistSort: 'ねおんどおり', album: '夜明けのシグナル', albumSort: 'よあけのしぐなる', genre: 'City Pop', year: 2019, trackNumber: 1, duration: 276, isFavorite: true, rating: 10, playCount: 31 },
-  { title: 'ミッドナイト・ドライブ', titleSort: 'みっどないとどらいぶ', artist: 'ネオン通り', artistSort: 'ねおんどおり', album: '夜明けのシグナル', albumSort: 'よあけのしぐなる', genre: 'City Pop', year: 2019, trackNumber: 2, duration: 302, isFavorite: true, playCount: 25 },
+  { title: 'ミッドナイト・ドライブ', titleSort: 'みっどないとどらいぶ', artist: 'ネオン通り', artistSort: 'ねおんどおり', album: '夜明けのシグナル', composer: 'Kenji Mori', albumSort: 'よあけのしぐなる', genre: 'City Pop', year: 2019, trackNumber: 2, duration: 302, isFavorite: true, playCount: 25 },
   { title: '港の灯り', titleSort: 'みなとのあかり', artist: 'ネオン通り', artistSort: 'ねおんどおり', album: '夜明けのシグナル', albumSort: 'よあけのしぐなる', genre: 'City Pop', year: 2019, trackNumber: 3, duration: 254, playCount: 2 },
   // エレクトロニック
   { title: 'Overclock', artist: 'The Voltage', album: 'Midnight Circuit', genre: 'Electronic', year: 2023, trackNumber: 1, duration: 341, format: 'm4a', rating: 8, playCount: 12 },
@@ -96,13 +96,13 @@ const TRACK_SEEDS: TrackSeed[] = [
   { title: 'Untitled Demo', artist: 'The Voltage', album: null, genre: 'Electronic', year: null, trackNumber: null, duration: 95 },
   // アルバムアートなし（プレースホルダ表示の確認用）
   { title: 'Blue in Green Room', artist: 'Mika Hayashi', album: 'Quiet Rooms', composer: 'Bill Evans', genre: 'Jazz', year: 2018, trackNumber: 1, duration: 368, format: 'flac', rating: 8, playCount: 5 },
-  { title: 'Late Night Coffee', artist: 'Mika Hayashi', album: 'Quiet Rooms', genre: 'Jazz', year: 2018, trackNumber: 2, duration: 301, format: 'flac' },
+  { title: 'Late Night Coffee', artist: 'Mika Hayashi', album: 'Quiet Rooms', composer: 'Mika Hayashi', genre: 'Jazz', year: 2018, trackNumber: 2, duration: 301, format: 'flac' },
   { title: 'Soft Landing', artist: 'Mika Hayashi', album: 'Quiet Rooms', genre: 'Jazz', year: 2018, trackNumber: 3, duration: 279, format: 'flac', playCount: 1, skipCount: 4 },
   // ジャンル未設定
   { title: 'Field Recording #7', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 1, duration: 133 },
   { title: 'Field Recording #8', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 2, duration: 156 },
   // 長いタイトル（プレイヤーのマーキー表示の確認用）
-  { title: 'A Remarkably Long Song Title That Should Scroll Smoothly Across The Player Bar', artist: 'The Long Names Orchestra', album: 'Extended Play', genre: 'Classical', year: 2020, trackNumber: 1, duration: 524, rating: 4 },
+  { title: 'A Remarkably Long Song Title That Should Scroll Smoothly Across The Player Bar', artist: 'The Long Names Orchestra', album: 'Extended Play', composer: 'Johann Sebastian Bach', genre: 'Classical', year: 2020, trackNumber: 1, duration: 524, rating: 4 },
   // メタデータなし（ファイル名で表示される）
   { title: null, artist: null, album: null, genre: null, year: null, trackNumber: null, duration: 61 },
   // コンピレーション（曲ごとのアーティストが違い、アルバムアーティストでまとめる）
@@ -114,10 +114,12 @@ const TRACK_SEEDS: TrackSeed[] = [
   // 別のアーティストの、同じ名前のアルバム
   { title: 'Rough Draft', artist: 'The Voltage', album: 'Sketches', genre: 'Electronic', year: 2022, trackNumber: 1, duration: 174 },
   // ファイルが見つからない曲（再スキャンで見つからなくなり、ライブラリに残している）
-  { title: 'Lost Tape', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 3, duration: 201, isMissing: true }
+  { title: 'Lost Tape', artist: 'Kenji Mori', album: 'Sketches', genre: null, year: 2025, trackNumber: 3, duration: 201, isMissing: true },
+  // オーディオブック（続きから再生する長い曲）
+  { title: '流星の駅 第1章', titleSort: 'りゅうせいのえき だいいっしょう', artist: 'Mika Hayashi', album: '流星の駅', albumSort: 'りゅうせいのえき', genre: 'Audiobook', year: 2020, trackNumber: 1, duration: 1980, format: 'm4b' }
 ];
 
-const BITRATE_BY_FORMAT = { mp3: 320, flac: 1411, m4a: 256 } as const;
+const BITRATE_BY_FORMAT = { mp3: 320, flac: 1411, m4a: 256, m4b: 64 } as const;
 
 /**
  * 拡張子から、記録する形式の名前を決める（Rustの`library::get_file_format`と同じ。大文字にし、
@@ -217,7 +219,8 @@ const MINUTE_MS = 60 * 1000;
 /**
  * 数万曲のライブラリでの動作確認用に、トラックをまとめて生成する
  *
- * アーティスト・アルバム・ジャンルは決まった数を繰り返し使う（1アルバム12曲）。
+ * アーティスト・アルバム・ジャンル・作曲者は決まった数を繰り返し使う（1アルバム12曲）。作曲者は、5曲に
+ * 1曲は付けず、10曲に1曲は2人にする。
  * 追加日時はフィクスチャより古くし、一覧の先頭にはフィクスチャが並ぶようにする。
  */
 export function createBulkTracks(count: number): Track[] {
@@ -232,6 +235,7 @@ export function createBulkTracks(count: number): Track[] {
     const fileName = `${String(trackNumber).padStart(2, '0')} ${title}.mp3`;
     const duration = 120 + (index % 240);
     const createdAt = toIso(BASE_TIME - (index + 1) * MINUTE_MS);
+    const composers = index % 5 === 4 ? [] : index % 10 === 0 ? [index, index + 1] : [index];
 
     return {
       id: mockTrackId(BULK_TRACK_ID_OFFSET + index),
@@ -260,7 +264,9 @@ export function createBulkTracks(count: number): Track[] {
       replayGain: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null },
       sortTags: { title: null, artist: null, album: null, albumArtist: null },
       details: {
-        composer: null,
+        composer:
+          composers.map((n) => `Bulk Composer ${String(n % 2000).padStart(4, '0')}`).join('; ') ||
+          null,
         grouping: null,
         comment: null,
         bpm: null,

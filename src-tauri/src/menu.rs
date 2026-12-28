@@ -6,6 +6,7 @@ use crate::commands;
 use crate::events::{MenuCommand, PlaybackControl};
 use crate::settings::{Language, SettingsState};
 use crate::tray;
+use std::collections::BTreeMap;
 use tauri::menu::{
     HELP_SUBMENU_ID, Menu, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder,
     WINDOW_SUBMENU_ID,
@@ -45,7 +46,7 @@ const PLAYBACK_GROUP_STARTS: [&str; 2] = ["playback_volume_up", "playback_toggle
 /// キーは、どれも⌘（macOS以外ではCtrl）付きにする。入力欄で使うキー（⌘A・⌘C・⌘Zなど）と重ならず、
 /// 入力中にメニューが受け取っても困らない（ダイアログを開いている間は、フロントエンドが何もしない）。
 /// キーが空の項目には、キーを割り当てない。
-const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 8] = [
+const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 15] = [
     ("new_playlist", "CmdOrCtrl+N", MenuCommand::NewPlaylist),
     (
         "new_smart_playlist",
@@ -61,7 +62,57 @@ const MENU_COMMAND_ITEMS: [(&str, &str, MenuCommand); 8] = [
     ),
     ("go_to_album", "", MenuCommand::GoToAlbum),
     ("go_to_artist", "", MenuCommand::GoToArtist),
+    (
+        "rate_0",
+        "Alt+CmdOrCtrl+0",
+        MenuCommand::SetRating { rating: 0 },
+    ),
+    (
+        "rate_1",
+        "Alt+CmdOrCtrl+1",
+        MenuCommand::SetRating { rating: 2 },
+    ),
+    (
+        "rate_2",
+        "Alt+CmdOrCtrl+2",
+        MenuCommand::SetRating { rating: 4 },
+    ),
+    (
+        "rate_3",
+        "Alt+CmdOrCtrl+3",
+        MenuCommand::SetRating { rating: 6 },
+    ),
+    (
+        "rate_4",
+        "Alt+CmdOrCtrl+4",
+        MenuCommand::SetRating { rating: 8 },
+    ),
+    (
+        "rate_5",
+        "Alt+CmdOrCtrl+5",
+        MenuCommand::SetRating { rating: 10 },
+    ),
     ("reload_library", "", MenuCommand::ReloadLibrary),
+    ("show_shortcuts", "CmdOrCtrl+/", MenuCommand::ShowShortcuts),
+];
+
+/// そのほかの、キーを割り当てた項目（項目のIDと、キー。選んだときの処理は、`lib.rs`の`on_menu_event`）
+const KEYED_ITEMS: [(&str, &str); 6] = [
+    ("settings", "CmdOrCtrl+,"),
+    ("import_folder", "CmdOrCtrl+O"),
+    ("import_files", "Shift+CmdOrCtrl+O"),
+    ("toggle_fullscreen", "Ctrl+CmdOrCtrl+F"),
+    ("toggle_sidebar", "CmdOrCtrl+\\"),
+    ("toggle_mini_player", "Shift+CmdOrCtrl+M"),
+];
+
+/// 「曲」→「評価」の、星の項目（項目のIDと、星の文字。言語によらず同じ）
+const RATING_STAR_ITEMS: [(&str, &str); 5] = [
+    ("rate_1", "★"),
+    ("rate_2", "★★"),
+    ("rate_3", "★★★"),
+    ("rate_4", "★★★★"),
+    ("rate_5", "★★★★★"),
 ];
 
 /// 「再生」メニューの項目のIDから、フロントエンドへ送る操作を決める（ほかの項目は`None`）
@@ -69,7 +120,7 @@ pub fn playback_control(id: &str) -> Option<PlaybackControl> {
     PLAYBACK_ITEMS
         .iter()
         .find(|(item_id, _)| *item_id == id)
-        .map(|(_, control)| *control)
+        .map(|(_, control)| control.clone())
 }
 
 /// メインウィンドウで行う操作の項目のIDから、フロントエンドへ送る操作を決める（ほかの項目は`None`）
@@ -80,13 +131,37 @@ pub fn menu_command(id: &str) -> Option<MenuCommand> {
         .map(|(_, _, command)| *command)
 }
 
+/// キーを割り当てた項目の、IDとキーの対応（キーボードショートカットの一覧に使う。ADR-184）
+///
+/// OSが用意する項目（コピー・しまうなど）は含まない（キーは、Tauriが決める）。
+pub fn menu_shortcuts() -> BTreeMap<&'static str, &'static str> {
+    MENU_COMMAND_ITEMS
+        .iter()
+        .map(|(id, key, _)| (*id, *key))
+        .chain(KEYED_ITEMS)
+        .filter(|(_, key)| !key.is_empty())
+        .collect()
+}
+
 /// メインウィンドウで行う操作を、フロントエンドへ送る
 ///
 /// 曲の情報の編集画面を開いている間は、メインウィンドウが操作を受け付けないため、送らずに編集画面を
 /// 前面に出す（ADR-094）。ほかのウィンドウ（設定など）を前面にしている時・メインウィンドウを隠している時・
 /// 最小化している時は、メインウィンドウを前面に出してから送る。
+///
+/// 評価だけは、メインウィンドウを前面にしていない時は送らない。確かめる画面を挟まずにファイルへ
+/// 書くため、選んでいる曲が見えていない所（設定の入力欄など）で押したキーで、書き換えない（ADR-176）。
 pub fn send_menu_command<R: Runtime>(app: &AppHandle<R>, command: MenuCommand) {
+    if matches!(command, MenuCommand::SetRating { .. }) && !is_main_window_focused(app) {
+        return;
+    }
     send_to_main_window(app, command);
+}
+
+/// メインウィンドウを前面にして、操作しているか
+fn is_main_window_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(tray::MAIN_WINDOW)
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
 }
 
 /// メインウィンドウで画面を開く・表示を切り替えるイベントを、フロントエンドへ送る
@@ -144,6 +219,8 @@ struct MenuLabels {
     show_in_finder: &'static str,
     go_to_album: &'static str,
     go_to_artist: &'static str,
+    rating: &'static str,
+    no_rating: &'static str,
     view: &'static str,
     toggle_fullscreen: &'static str,
     toggle_sidebar: &'static str,
@@ -156,6 +233,7 @@ struct MenuLabels {
     zoom: &'static str,
     bring_all_to_front: &'static str,
     help: &'static str,
+    show_shortcuts: &'static str,
     open_github: &'static str,
     open_log_folder: &'static str,
 }
@@ -191,6 +269,8 @@ impl MenuLabels {
                 show_in_finder: "ファイルの場所を開く",
                 go_to_album: "アルバムへ移動",
                 go_to_artist: "アーティストへ移動",
+                rating: "評価",
+                no_rating: "なし",
                 view: "表示",
                 toggle_fullscreen: "フルスクリーン切替",
                 toggle_sidebar: "サイドバーを表示/隠す",
@@ -211,6 +291,7 @@ impl MenuLabels {
                 zoom: "拡大/縮小",
                 bring_all_to_front: "すべてを手前に移動",
                 help: "ヘルプ",
+                show_shortcuts: "キーボードショートカット",
                 open_github: "GitHub を開く",
                 open_log_folder: "ログのフォルダを開く",
             },
@@ -242,6 +323,8 @@ impl MenuLabels {
                 show_in_finder: "Show in Finder",
                 go_to_album: "Go to Album",
                 go_to_artist: "Go to Artist",
+                rating: "Rating",
+                no_rating: "None",
                 view: "View",
                 toggle_fullscreen: "Toggle Full Screen",
                 toggle_sidebar: "Show/Hide Sidebar",
@@ -262,6 +345,7 @@ impl MenuLabels {
                 zoom: "Zoom",
                 bring_all_to_front: "Bring All to Front",
                 help: "Help",
+                show_shortcuts: "Keyboard Shortcuts",
                 open_github: "Open GitHub",
                 open_log_folder: "Show Log Folder",
             },
@@ -285,18 +369,10 @@ pub fn current_language<R: Runtime>(app: &AppHandle<R>) -> Language {
         .unwrap_or_default()
 }
 
-/// メインウィンドウで行う操作の項目を作る（キーは`MENU_COMMAND_ITEMS`から）
-fn command_item<R: Runtime>(
-    app: &AppHandle<R>,
-    id: &str,
-    label: &str,
-) -> tauri::Result<MenuItem<R>> {
+/// 項目を作る（キーは`MENU_COMMAND_ITEMS`・`KEYED_ITEMS`から）
+fn keyed_item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str) -> tauri::Result<MenuItem<R>> {
     let mut builder = MenuItemBuilder::with_id(id, label);
-    if let Some((_, accelerator, _)) = MENU_COMMAND_ITEMS
-        .iter()
-        .find(|(item_id, _, _)| *item_id == id)
-        && !accelerator.is_empty()
-    {
+    if let Some(accelerator) = menu_shortcuts().get(id) {
         builder = builder.accelerator(*accelerator);
     }
     builder.build(app)
@@ -310,11 +386,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
     let app_menu = SubmenuBuilder::new(app, "Muspice")
         .about_with_text(labels.about, None)
         .separator()
-        .item(
-            &MenuItemBuilder::with_id("settings", labels.settings)
-                .accelerator("CmdOrCtrl+,")
-                .build(app)?,
-        )
+        .item(&keyed_item(app, "settings", labels.settings)?)
         .separator()
         .services_with_text(labels.services)
         .separator()
@@ -326,24 +398,16 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
         .build()?;
 
     let file_menu = SubmenuBuilder::new(app, labels.file)
-        .item(&command_item(app, "new_playlist", labels.new_playlist)?)
-        .item(&command_item(
+        .item(&keyed_item(app, "new_playlist", labels.new_playlist)?)
+        .item(&keyed_item(
             app,
             "new_smart_playlist",
             labels.new_smart_playlist,
         )?)
         .separator()
-        .item(
-            &MenuItemBuilder::with_id("import_folder", labels.import_folder)
-                .accelerator("CmdOrCtrl+O")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("import_files", labels.import_files)
-                .accelerator("Shift+CmdOrCtrl+O")
-                .build(app)?,
-        )
-        .item(&command_item(app, "reload_library", labels.reload_library)?)
+        .item(&keyed_item(app, "import_folder", labels.import_folder)?)
+        .item(&keyed_item(app, "import_files", labels.import_files)?)
+        .item(&keyed_item(app, "reload_library", labels.reload_library)?)
         .separator()
         .close_window_with_text(labels.close_window)
         .build()?;
@@ -357,39 +421,41 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
         .paste_with_text(labels.paste)
         .select_all_with_text(labels.select_all)
         .separator()
-        .item(&command_item(app, "find", labels.find)?)
+        .item(&keyed_item(app, "find", labels.find)?)
         .build()?;
+
+    let mut rating_menu = SubmenuBuilder::new(app, labels.rating)
+        .item(&keyed_item(app, "rate_0", labels.no_rating)?)
+        .separator();
+    for (id, stars) in RATING_STAR_ITEMS {
+        rating_menu = rating_menu.item(&keyed_item(app, id, stars)?);
+    }
+    let rating_menu = rating_menu.build()?;
 
     // 一覧で選んでいる曲への操作（右クリックのメニューと同じ。選んでいなければ何もしない）
     let song_menu = SubmenuBuilder::new(app, labels.song)
-        .item(&command_item(
-            app,
-            "edit_track_info",
-            labels.edit_track_info,
-        )?)
-        .item(&command_item(app, "show_in_finder", labels.show_in_finder)?)
+        .item(&keyed_item(app, "edit_track_info", labels.edit_track_info)?)
+        .item(&keyed_item(app, "show_in_finder", labels.show_in_finder)?)
         .separator()
-        .item(&command_item(app, "go_to_album", labels.go_to_album)?)
-        .item(&command_item(app, "go_to_artist", labels.go_to_artist)?)
+        .item(&rating_menu)
+        .separator()
+        .item(&keyed_item(app, "go_to_album", labels.go_to_album)?)
+        .item(&keyed_item(app, "go_to_artist", labels.go_to_artist)?)
         .build()?;
 
     let view_menu = SubmenuBuilder::new(app, labels.view)
-        .item(
-            &MenuItemBuilder::with_id("toggle_fullscreen", labels.toggle_fullscreen)
-                .accelerator("Ctrl+CmdOrCtrl+F")
-                .build(app)?,
-        )
+        .item(&keyed_item(
+            app,
+            "toggle_fullscreen",
+            labels.toggle_fullscreen,
+        )?)
         .separator()
-        .item(
-            &MenuItemBuilder::with_id("toggle_sidebar", labels.toggle_sidebar)
-                .accelerator("CmdOrCtrl+\\")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("toggle_mini_player", labels.toggle_mini_player)
-                .accelerator("CmdOrCtrl+Shift+M")
-                .build(app)?,
-        )
+        .item(&keyed_item(app, "toggle_sidebar", labels.toggle_sidebar)?)
+        .item(&keyed_item(
+            app,
+            "toggle_mini_player",
+            labels.toggle_mini_player,
+        )?)
         .build()?;
 
     let mut playback_menu = SubmenuBuilder::new(app, labels.playback);
@@ -412,6 +478,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::
     // macOSの「ヘルプ」メニュー（IDで、OSが項目の検索の欄を足すメニューにする）
     let help_menu = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, labels.help)
         .item(&MenuItemBuilder::with_id("about", labels.about).build(app)?)
+        .item(&keyed_item(app, "show_shortcuts", labels.show_shortcuts)?)
         .separator()
         .item(&MenuItemBuilder::with_id("open_github", labels.open_github).build(app)?)
         .item(&MenuItemBuilder::with_id("open_log_folder", labels.open_log_folder).build(app)?)
@@ -505,6 +572,22 @@ mod tests {
             menu_command("reload_library"),
             Some(MenuCommand::ReloadLibrary)
         );
+        assert_eq!(
+            menu_command("show_shortcuts"),
+            Some(MenuCommand::ShowShortcuts)
+        );
+        // 評価は、半分の星の単位で送る（ADR-082）
+        assert_eq!(
+            menu_command("rate_0"),
+            Some(MenuCommand::SetRating { rating: 0 })
+        );
+        for (stars, (id, label)) in (1..).zip(RATING_STAR_ITEMS) {
+            assert_eq!(
+                menu_command(id),
+                Some(MenuCommand::SetRating { rating: stars * 2 })
+            );
+            assert_eq!(label.chars().count(), stars as usize);
+        }
         // ほかのメニューの項目・「再生」メニューの項目は、メインウィンドウの操作ではない
         assert_eq!(menu_command("import_folder"), None);
         assert_eq!(menu_command("playback_toggle"), None);
@@ -514,28 +597,28 @@ mod tests {
     #[test]
     fn test_menu_command_items_have_unique_ids_and_keys() {
         let mut ids: Vec<&str> = MENU_COMMAND_ITEMS.iter().map(|(id, _, _)| *id).collect();
-        // 「再生」メニューの項目と、IDが重ならない
+        // 「再生」メニューの項目・そのほかのキーのある項目と、IDが重ならない
         ids.extend(PLAYBACK_ITEMS.iter().map(|(id, _)| *id));
+        ids.extend(KEYED_ITEMS.iter().map(|(id, _)| *id));
         let count = ids.len();
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), count);
 
-        // メニューにじかに書いたキー（設定・インポート・表示）とも重ならない
-        // キーのない項目（空）は比べない
-        let mut keys: Vec<&str> = MENU_COMMAND_ITEMS
-            .iter()
-            .map(|(_, key, _)| *key)
-            .filter(|key| !key.is_empty())
+        // キーのない項目（空）は、対応に含めない
+        let shortcuts = menu_shortcuts();
+        assert_eq!(shortcuts.get("find"), Some(&"CmdOrCtrl+F"));
+        assert_eq!(shortcuts.get("settings"), Some(&"CmdOrCtrl+,"));
+        assert_eq!(shortcuts.get("reload_library"), None);
+        // 同じキーは、修飾キーを書く順が違っても、重なりとして見つける
+        let mut keys: Vec<Vec<&str>> = shortcuts
+            .values()
+            .map(|key| {
+                let mut parts: Vec<&str> = key.split('+').collect();
+                parts.sort_unstable();
+                parts
+            })
             .collect();
-        keys.extend([
-            "CmdOrCtrl+,",
-            "CmdOrCtrl+O",
-            "Shift+CmdOrCtrl+O",
-            "Ctrl+CmdOrCtrl+F",
-            "CmdOrCtrl+\\\\",
-            "CmdOrCtrl+Shift+M",
-        ]);
         let count = keys.len();
         keys.sort_unstable();
         keys.dedup();

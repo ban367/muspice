@@ -6,19 +6,24 @@ use crate::ogg_flac;
 use crate::rating_tag;
 use crate::vorbis_tag;
 use lofty::aac::AacFile;
-use lofty::config::{ParseOptions, WriteOptions};
+use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
-use lofty::id3::v2::{Id3v2Tag, Id3v2Version};
+use lofty::id3::v2::{Frame, Id3v2Tag, Id3v2Version};
 use lofty::iff::aiff::AiffFile;
 use lofty::iff::wav::WavFile;
 use lofty::mpeg::MpegFile;
 use lofty::picture::{MimeType, Picture, PictureInformation, PictureType};
 use lofty::probe::Probe;
+use lofty::tag::items::Timestamp;
 use lofty::tag::{Accessor, ItemKey, ItemValue, Tag, TagItem, TagType};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+
+mod tag_edit;
+use tag_edit::OpenedTags;
+pub use tag_edit::{TagEdit, TagField, undo_file_edit};
 
 /// アプリが扱う年の有効範囲
 const YEAR_RANGE: std::ops::RangeInclusive<i32> = 1000..=9999;
@@ -37,6 +42,91 @@ fn extract_year(tag: &Tag) -> Option<i32> {
     tag.date()
         .map(|d| d.year as i32)
         .filter(|y| YEAR_RANGE.contains(y))
+}
+
+/// レーベルを表すタグの項目（先にあるものを優先して読む）
+///
+/// ID3v2の`TPUB`は、loftyが`Publisher`として読む。Vorbisコメントは`LABEL`（`ORGANIZATION`）と
+/// `PUBLISHER`が別の項目で、`PUBLISHER`だけを書くアプリもあるため、どちらも読む。
+const LABEL_KEYS: [ItemKey; 2] = [ItemKey::Label, ItemKey::Publisher];
+
+/// 日付の入力（`1999`・`1999-05`・`1999-05-03`）を読む（形が違う・ない日付はNone）
+fn parse_date(value: &str) -> Option<Timestamp> {
+    fn digits(part: &str, length: usize) -> Option<u16> {
+        (part.len() == length && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse().ok())
+            .flatten()
+    }
+
+    let mut parts = value.split('-');
+    let year = parts
+        .next()
+        .and_then(|part| digits(part, 4))
+        .filter(|year| YEAR_RANGE.contains(&i32::from(*year)))?;
+    let month = parts
+        .next()
+        .map(|part| digits(part, 2))
+        .map_or(Some(None), |month| month.map(Some))?;
+    let day = parts
+        .next()
+        .map(|part| digits(part, 2))
+        .map_or(Some(None), |day| day.map(Some))?;
+    if parts.next().is_some() {
+        return None;
+    }
+    // 日がなければ、その月の1日で、月が正しいかを確かめる
+    jiff::civil::Date::new(
+        year as i16,
+        month.unwrap_or(1) as i8,
+        day.unwrap_or(1) as i8,
+    )
+    .ok()?;
+    Some(Timestamp {
+        year,
+        month: month.map(|month| month as u8),
+        day: day.map(|day| day as u8),
+        ..Default::default()
+    })
+}
+
+/// タグの日付を、画面に出す形（`1999`・`1999-05`・`1999-05-03`）にする（時刻は出さない）
+///
+/// 年が範囲の外なら`None`。月・日が正しくなければ（`1999-00-00`など）、正しい所までを出す。
+fn date_text(date: Timestamp) -> Option<String> {
+    let year = format!("{:04}", date.year);
+    let month = date.month.map(|month| format!("{year}-{month:02}"));
+    let day = month
+        .as_ref()
+        .zip(date.day)
+        .map(|(month, day)| format!("{month}-{day:02}"));
+    [day, month, Some(year)]
+        .into_iter()
+        .flatten()
+        .find(|text| parse_date(text).is_some())
+}
+
+/// タグから、最初に発売された日を取得する
+///
+/// Vorbisコメントは、`ORIGINALDATE`と`ORIGINALYEAR`の両方があることが多いため、月日まで分かる方を使う。
+fn extract_original_date(tag: &Tag) -> Option<String> {
+    let dates: Vec<String> = tag
+        .get_strings(ItemKey::OriginalReleaseDate)
+        .filter_map(|value| {
+            Timestamp::parse(&mut value.trim().as_bytes(), ParsingMode::Relaxed)
+                .ok()
+                .flatten()
+        })
+        .filter_map(date_text)
+        .collect();
+    // 同じ長さなら、先にある方（`max_by_key`は最後のものを返すため、逆から見る）
+    dates.into_iter().rev().max_by_key(String::len)
+}
+
+/// タグからレーベルを取得する（`LABEL_KEYS`を参照）
+fn extract_label(tag: &Tag) -> Option<String> {
+    LABEL_KEYS
+        .into_iter()
+        .find_map(|key| extract_multi_value(tag, key))
 }
 
 /// タグからアルバムアーティストを取得する（空の値は、タグがないものとして扱う）
@@ -78,11 +168,12 @@ fn read_tagged_file(file_path: &Path, options: ParseOptions) -> AppResult<Tagged
     match probe.file_type() {
         Some(file_type) if ape_tag::uses_ape_tag(file_type) => {
             ape_tag::read_file(&mut probe.into_inner(), file_type, options)
+                .map_err(rating_tag::ReadError::from)
         }
         Some(file_type) if rating_tag::reads_raw_rating(file_type) => {
             rating_tag::read_file(&mut probe.into_inner(), file_type, options)
         }
-        _ => probe.read(),
+        _ => probe.read().map_err(rating_tag::ReadError::from),
     }
     .map_err(|e| read_error(&e))
 }
@@ -101,8 +192,17 @@ fn read_tagged_file(file_path: &Path, options: ParseOptions) -> AppResult<Tagged
 ///
 /// 書き込みは、元のファイルの写しに行ってから置き換える（`write_atomically`。ADR-074）。
 fn save_tagged_file(tagged_file: &TaggedFile, file_path: &Path) -> AppResult<()> {
+    let keeps_id3v23 = keeps_id3v23(file_path, tagged_file.file_type());
+    save_tagged_file_as(tagged_file, file_path, keeps_id3v23)
+}
+
+/// `save_tagged_file`の本体（ID3v2をv2.3で書くかを、呼び出し側が決める）
+fn save_tagged_file_as(
+    tagged_file: &TaggedFile,
+    file_path: &Path,
+    keeps_id3v23: bool,
+) -> AppResult<()> {
     let file_type = tagged_file.file_type();
-    let keeps_id3v23 = keeps_id3v23(file_path, file_type);
     write_atomically(file_path, |temp| {
         tagged_file
             .tags()
@@ -146,14 +246,30 @@ const ID3V24_ONLY_FRAMES: &[&str] = &[
     "TSOT", "TSST",
 ];
 
+/// v2.3で書くと、月や日が落ちる日付のフレームか
+///
+/// v2.3では、最初に発売された日（`TDOR` → `TORY`）は年しか、発売日（`TDRC` → `TYER`・`TDAT`）は
+/// 年だけか月日までしか書けない。
+fn loses_date_in_id3v23(frame: &Frame<'_>) -> bool {
+    let Frame::Timestamp(date) = frame else {
+        return false;
+    };
+    match frame.id_str() {
+        "TDOR" => date.timestamp.month.is_some(),
+        "TDRC" => date.timestamp.month.is_some() && date.timestamp.day.is_none(),
+        _ => false,
+    }
+}
+
 /// v2.3（かv2.2）だったID3v2のタグを書く時の、タグと指定
 ///
 /// loftyは、ID3v2を既定でv2.4で書く。v2.4を読めない古い機器（カーオーディオなど）があるため、
 /// v2.3のタグは、v2.3のまま書く（loftyはv2.2を書けないため、v2.2もv2.3で書く）。アーティスト・
 /// ジャンルの複数の値は、`; `でつないだ1つの値にする（`join_multiple_values`）。
 ///
-/// ただし、v2.3にないフレーム（`ID3V24_ONLY_FRAMES`。アプリで編集する並び順を含む）がある場合は、
-/// v2.3で書くとそのフレームが消えるため、v2.4で書く。ID3v2のタグがなかったファイル（新しく作る
+/// ただし、v2.3にないフレーム（`ID3V24_ONLY_FRAMES`。アプリで編集する並び順を含む）か、v2.3では
+/// 月や日を書けない日付（`loses_date_in_id3v23`）がある場合は、v2.3で書くとその値が消えるため、
+/// v2.4で書く。ID3v2のタグがなかったファイル（新しく作る
 /// タグ）も、v2.4で書く（ADR-075）。
 fn id3v2_options(tag: &Tag) -> (Tag, WriteOptions) {
     let mut joined = tag.clone();
@@ -162,7 +278,7 @@ fn id3v2_options(tag: &Tag) -> (Tag, WriteOptions) {
     let frames = Id3v2Tag::from(rating_tag::without_ratings(&joined));
     let drops_frames = (&frames)
         .into_iter()
-        .any(|frame| ID3V24_ONLY_FRAMES.contains(&frame.id_str()));
+        .any(|frame| ID3V24_ONLY_FRAMES.contains(&frame.id_str()) || loses_date_in_id3v23(frame));
     if drops_frames {
         log::info!(
             "Writing ID3v2.4 tags because some fields (such as sort order) are not supported by ID3v2.3"
@@ -173,13 +289,21 @@ fn id3v2_options(tag: &Tag) -> (Tag, WriteOptions) {
     }
 }
 
-/// アーティスト・ジャンルの複数の値を、`; `でつないだ1つの値にする（`;`で区切った値。ADR-051）
+/// アーティスト・ジャンルなどの複数の値を、`; `でつないだ1つの値にする（`;`で区切った値。ADR-051）
 ///
 /// 1つの項目に複数の値を書く決まりがないタグ（ID3v2.3・ID3v1・RIFF INFO・AIFFのテキストチャンク）に
 /// 書く時に使う。loftyはID3v2.3でもv2.4の区切り（NUL文字）で書き、ID3v1は最初の値だけを、RIFF INFOは
 /// 同じ項目を複数書くため、ほかのアプリでは最初の値しか出ない。
 fn join_multiple_values(tag: &mut Tag) {
-    for key in [ItemKey::TrackArtist, ItemKey::Genre] {
+    for key in [
+        ItemKey::TrackArtist,
+        ItemKey::Genre,
+        ItemKey::Lyricist,
+        ItemKey::Conductor,
+        ItemKey::Remixer,
+        ItemKey::Label,
+        ItemKey::Publisher,
+    ] {
         let values: Vec<String> = tag.get_strings(key).map(str::to_string).collect();
         if values.len() > 1 {
             tag.remove_key(key);
@@ -362,13 +486,14 @@ fn extract_disc_number(tag: &Tag) -> Option<i32> {
         .filter(|number| *number >= 0)
 }
 
-/// タグから、複数の値を持てる項目（アーティスト・ジャンル）を取得する
+/// タグから、複数の値を持てる項目（アーティスト・ジャンル・作曲者・作詞者など）を取得する
 ///
 /// 同じ項目が複数ある場合と、1つの値に`;`で区切って書かれている場合は、値を`; `でつないだ
-/// 文字列にする（`multi_value`）。複数の値でない項目は、そのままの文字列。
+/// 文字列にする（`multi_value`）。複数の値でない項目は、そのままの文字列（空白だけの値は、タグが
+/// ないものとして扱う）。
 fn extract_multi_value(tag: &Tag, key: ItemKey) -> Option<String> {
     let items: Vec<&str> = tag.get_strings(key).collect();
-    multi_value::display(&items)
+    multi_value::display(&items).filter(|value| !value.trim().is_empty())
 }
 
 /// タグから、ライブラリ（データベース）に登録する項目を取り出す
@@ -387,7 +512,7 @@ fn library_metadata(tag: &Tag) -> Metadata {
         track_number: tag.track().and_then(|t| i32::try_from(t).ok()),
         disc_number: extract_disc_number(tag),
         album_artist: extract_album_artist(tag),
-        composer: extract_text(tag, ItemKey::Composer),
+        composer: extract_multi_value(tag, ItemKey::Composer),
         title_sort: extract_sort_text(tag, ItemKey::TrackTitleSortOrder),
         artist_sort: extract_sort_text(tag, ItemKey::TrackArtistSortOrder),
         album_sort: extract_sort_text(tag, ItemKey::AlbumTitleSortOrder),
@@ -429,6 +554,15 @@ fn editor_metadata(tag: &Tag) -> Metadata {
         // 歌詞は、時刻のないもの（ID3v2の`USLT`など）を優先して読む
         lyrics: extract_text(tag, ItemKey::UnsyncLyrics)
             .or_else(|| extract_text(tag, ItemKey::Lyrics)),
+        release_date: tag.date().and_then(date_text),
+        lyricist: extract_multi_value(tag, ItemKey::Lyricist),
+        conductor: extract_multi_value(tag, ItemKey::Conductor),
+        remixer: extract_multi_value(tag, ItemKey::Remixer),
+        label: extract_label(tag),
+        original_date: extract_original_date(tag),
+        copyright: extract_text(tag, ItemKey::CopyrightMessage),
+        work: extract_text(tag, ItemKey::Work),
+        movement: extract_text(tag, ItemKey::Movement),
         ..library_metadata(tag)
     }
 }
@@ -745,6 +879,18 @@ pub fn validate_metadata(metadata: &Metadata) -> AppResult<()> {
         ));
     }
 
+    // 発売日・最初に発売された日のバリデーション
+    for date in [&metadata.release_date, &metadata.original_date]
+        .into_iter()
+        .flatten()
+    {
+        if parse_date(date).is_none() {
+            return Err(AppError::Validation(
+                crate::error::reason::DATE_INVALID.to_string(),
+            ));
+        }
+    }
+
     // トラック番号・ディスク番号と、その総数のバリデーション
     for (value, name) in [
         (metadata.track_number, "トラック番号"),
@@ -796,26 +942,7 @@ fn modify_file_tag_of_type(
     let mut tagged_file = read_tagged_file(file_path, ParseOptions::new())?;
     let file_type = tagged_file.file_type();
 
-    // プライマリタグを取得または作成
-    let tag = match tagged_file.primary_tag_mut() {
-        Some(tag) => tag,
-        None => {
-            // その形式の既定のタグがない場合は新規作成する。別の種類のタグだけがある場合
-            // （WAVのRIFF INFO、AIFFのテキストチャンクなど）は、その内容を引き継ぐ
-            // （読み取りでは既定のタグを優先するため、引き継がないと、評価だけを書いた後に
-            // タイトル・アーティストなどが読めなくなる）
-            let tag_type = tagged_file.primary_tag_type();
-            let mut tag = fallback_tag(&tagged_file)
-                .cloned()
-                .unwrap_or_else(|| Tag::new(tag_type));
-            tag.re_map(tag_type);
-            tagged_file.insert_tag(tag);
-            tagged_file
-                .primary_tag_mut()
-                .ok_or_else(|| AppError::Metadata("タグの作成に失敗しました".to_string()))?
-        }
-    };
-
+    let tag = ensure_primary_tag(&mut tagged_file)?;
     if !modify(tag, file_type)? {
         return Ok(false);
     }
@@ -823,6 +950,25 @@ fn modify_file_tag_of_type(
     mirror_primary_tag(&mut tagged_file);
     save_tagged_file(&tagged_file, file_path)?;
     Ok(true)
+}
+
+/// 既定のタグを取り出す（ない場合は作る）
+///
+/// 別の種類のタグだけがある場合（WAVのRIFF INFO、AIFFのテキストチャンクなど）は、その内容を
+/// 引き継ぐ（読み取りでは既定のタグを優先するため、引き継がないと、評価だけを書いた後に
+/// タイトル・アーティストなどが読めなくなる）。
+fn ensure_primary_tag(tagged_file: &mut TaggedFile) -> AppResult<&mut Tag> {
+    if tagged_file.primary_tag().is_none() {
+        let tag_type = tagged_file.primary_tag_type();
+        let mut tag = fallback_tag(tagged_file)
+            .cloned()
+            .unwrap_or_else(|| Tag::new(tag_type));
+        tag.re_map(tag_type);
+        tagged_file.insert_tag(tag);
+    }
+    tagged_file
+        .primary_tag_mut()
+        .ok_or_else(|| AppError::Metadata("タグの作成に失敗しました".to_string()))
 }
 
 /// 読むだけにして、書き換えないタグか（MP3のLyrics3）
@@ -1070,8 +1216,13 @@ fn text_change(value: &Option<String>, clear_missing: bool) -> TextChange<'_> {
 }
 
 /// タグの文字列の項目を書き換える（`text_change`を参照）
+///
+/// 画面に出している値と同じなら、タグを変えない（1曲の編集は、すべての項目を渡すため。同じ項目が
+/// 複数あるタグでは、画面に出すのは最初の値だけで、書き直すと2つ目以降の値が消える）。
 fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>, clear_missing: bool) {
     match text_change(value, clear_missing) {
+        TextChange::Set(value)
+            if extract_text(tag, key).as_deref().map(str::trim) == Some(value.trim()) => {}
         TextChange::Set(value) => {
             tag.insert_text(key, value.to_string());
         }
@@ -1080,7 +1231,7 @@ fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>, clear_missing
     }
 }
 
-/// タグの、複数の値を持てる項目（アーティスト・ジャンル）を書き換える
+/// タグの、複数の値を持てる項目（アーティスト・ジャンル・作曲者・作詞者など）を書き換える
 ///
 /// 値は、`;`で区切った文字列で受け取る。タグの今の値と同じなら、タグを変えない（書かれていた
 /// 形のまま残す）。違う場合は、タグが「1つの値に`;`で区切って書く」形ならその形で、そうでなければ
@@ -1123,12 +1274,46 @@ fn apply_multi_value(tag: &mut Tag, key: ItemKey, value: &Option<String>, clear_
     }
 }
 
+/// タグのレーベルを書き換える（`LABEL_KEYS`を参照）
+///
+/// `PUBLISHER`だけがあるVorbisコメントでは、`PUBLISHER`を書き換える（同じ値を、別の項目へ
+/// 移さない）。取り除く時は、どちらも取り除く。
+fn apply_label(tag: &mut Tag, value: &Option<String>, clear_missing: bool) {
+    if let TextChange::Remove = text_change(value, clear_missing) {
+        LABEL_KEYS.into_iter().for_each(|key| tag.remove_key(key));
+        return;
+    }
+    let key = LABEL_KEYS
+        .into_iter()
+        .find(|key| extract_multi_value(tag, *key).is_some())
+        .unwrap_or(ItemKey::Label);
+    apply_multi_value(tag, key, value, clear_missing);
+}
+
+/// タグの、最初に発売された日を書き換える
+///
+/// 画面に出している値と同じなら、タグを変えない（時刻・`ORIGINALYEAR`などを残す）。日付として
+/// 読めず、画面に出していない値（`Spring 1999`など）は、欄が空のまま保存しても取り除かない。
+fn apply_original_date(tag: &mut Tag, value: &Option<String>, clear_missing: bool) {
+    let current = extract_original_date(tag);
+    match value {
+        Some(_) if *value == current => {}
+        Some(value) => {
+            tag.insert_text(ItemKey::OriginalReleaseDate, value.clone());
+        }
+        None if clear_missing && current.is_some() => {
+            tag.remove_key(ItemKey::OriginalReleaseDate);
+        }
+        None => {}
+    }
+}
+
 /// タグにメタデータを反映する
 ///
 /// 値がある項目はその値にする。`clear_missing`がtrueなら、値がない項目をタグから取り除く
 /// （1曲の編集で、欄を空にして保存した場合。編集画面は、すべての項目の値を渡す）。
 /// falseなら、値がない項目は変えない（一括編集・データベースの内容の書き出し）。
-/// アーティストとジャンルは、`;`で区切ると複数の値になる（`apply_multi_value`）。
+/// アーティスト・ジャンル・作曲者などは、`;`で区切ると複数の値になる（`apply_multi_value`）。
 /// 文字列の項目（コメント・歌詞を除く）は、空の値を「取り除く」指定として扱う
 /// （タグの一括ツールで、置換の結果が空になった場合。`text_change`を参照）。
 fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
@@ -1148,16 +1333,23 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
 
     apply_multi_value(tag, ItemKey::Genre, &metadata.genre, clear_missing);
 
-    match metadata.year {
-        Some(year) => {
+    let release_date = metadata.release_date.as_deref().and_then(parse_date);
+    match (release_date, metadata.year) {
+        // 発売日（月日まで含む値）があれば、年より優先する。今の値と同じなら、時刻を残すため変えない
+        (Some(release_date), _) => {
+            if tag.date().and_then(date_text) != date_text(release_date) {
+                tag.set_date(release_date);
+            }
+        }
+        (None, Some(year)) => {
             // lofty 0.24 で set_year が廃止されたため date/Timestamp を使う。
             // 既存の月日などを消さないよう、現在の Timestamp の年だけを差し替える。
             let mut timestamp = tag.date().unwrap_or_default();
             timestamp.year = year as u16;
             tag.set_date(timestamp);
         }
-        None if clear_missing => tag.remove_date(),
-        None => {}
+        (None, None) if clear_missing => tag.remove_date(),
+        (None, None) => {}
     }
 
     match metadata.track_number {
@@ -1190,7 +1382,7 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
         &metadata.album_artist,
         clear_missing,
     );
-    apply_text(tag, ItemKey::Composer, &metadata.composer, clear_missing);
+    apply_multi_value(tag, ItemKey::Composer, &metadata.composer, clear_missing);
     apply_text(
         tag,
         ItemKey::ContentGroup,
@@ -1202,6 +1394,22 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
         (ItemKey::TrackArtistSortOrder, &metadata.artist_sort),
         (ItemKey::AlbumTitleSortOrder, &metadata.album_sort),
         (ItemKey::AlbumArtistSortOrder, &metadata.album_artist_sort),
+    ] {
+        apply_text(tag, key, value, clear_missing);
+    }
+    for (key, value) in [
+        (ItemKey::Lyricist, &metadata.lyricist),
+        (ItemKey::Conductor, &metadata.conductor),
+        (ItemKey::Remixer, &metadata.remixer),
+    ] {
+        apply_multi_value(tag, key, value, clear_missing);
+    }
+    apply_label(tag, &metadata.label, clear_missing);
+    apply_original_date(tag, &metadata.original_date, clear_missing);
+    for (key, value) in [
+        (ItemKey::CopyrightMessage, &metadata.copyright),
+        (ItemKey::Work, &metadata.work),
+        (ItemKey::Movement, &metadata.movement),
     ] {
         apply_text(tag, key, value, clear_missing);
     }
@@ -1252,17 +1460,18 @@ fn apply_metadata(tag: &mut Tag, metadata: &Metadata, clear_missing: bool) {
 /// 音楽ファイルのメタデータを更新
 ///
 /// `clear_missing`の意味は`apply_metadata`を参照。
+/// @returns 書き込みの前後の、タグの値（変わった項目だけ。後から元に戻すために記録する。ADR-178）
 pub fn update_file_metadata(
     file_path: &Path,
     metadata: &Metadata,
     clear_missing: bool,
-) -> AppResult<()> {
+) -> AppResult<TagEdit> {
     // メタデータをバリデーション
     validate_metadata(metadata)?;
 
-    modify_file_tag(file_path, |tag| {
-        apply_metadata(tag, metadata, clear_missing)
-    })
+    let mut file = OpenedTags::open(file_path)?;
+    apply_metadata(file.primary_tag_mut()?, metadata, clear_missing);
+    file.save(file_path)
 }
 
 /// 音楽ファイルの評価を更新（0は評価のタグを取り除く）

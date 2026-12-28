@@ -7,6 +7,7 @@
  */
 import type { Track } from '#lib/types/models.js';
 import { groupArtist as albumGroupArtist } from './albumKey.js';
+import type { SortDirection } from './trackSort.js';
 
 // 文字列の比較は件数が多いと重いため、比較のたびに作らず1つを使い回す
 const collator = new Intl.Collator('ja');
@@ -24,10 +25,14 @@ interface Named {
 }
 
 /**
- * 一覧を、名前の順に並べる（元の配列は変えない。同じ並びのものは、元の順を保つ）
+ * 一覧を、名前の順に並べる（元の配列は変えない。同じ並びのものは、向きにかかわらず元の順を保つ）
  */
-export function sortByName<T extends Named>(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => compareNames(a.sortName || a.name, b.sortName || b.name));
+export function sortByName<T extends Named>(
+  items: readonly T[],
+  direction: SortDirection = 'asc'
+): T[] {
+  const sign = direction === 'asc' ? 1 : -1;
+  return [...items].sort((a, b) => sign * compareNames(a.sortName || a.name, b.sortName || b.name));
 }
 
 /** 曲をまとめるアーティスト（`albumKey`の`groupArtist`。どちらもない曲は空の文字列） */

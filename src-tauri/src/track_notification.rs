@@ -22,9 +22,12 @@ impl TrackNotifier {
     /// 一時停止中の曲（起動して復元しただけの曲など）は記録しない。一時停止と再開・シークでは、
     /// 変わったことにならない。`None`（再生している曲がない）で、記録を消す。
     pub fn observe(&self, playing_track_id: Option<&str>, playing: bool) -> bool {
-        let Ok(mut last) = self.last_track_id.lock() else {
-            return false;
-        };
+        let mut last = self
+            .last_track_id
+            .lock()
+            // ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは、曲のIDだけ。
+            // ADR-158）
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         match playing_track_id {
             None => {
                 *last = None;
@@ -87,6 +90,7 @@ pub fn notify_track_change<R: Runtime>(app: &AppHandle<R>, track: &Track) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::poison;
 
     #[test]
     fn test_observe_reports_a_change_only_when_a_new_track_starts_playing() {
@@ -101,6 +105,17 @@ mod tests {
         assert!(notifier.observe(Some("b"), true));
         // 再生を終えてから同じ曲を再生し直したら、もう一度知らせる
         assert!(!notifier.observe(None, false));
+        assert!(notifier.observe(Some("b"), true));
+    }
+
+    /// ロックを持ったままパニックしたスレッドがあっても、曲が変わったことを知らせ続ける
+    #[test]
+    fn test_observe_recovers_a_poisoned_lock() {
+        let notifier = TrackNotifier::default();
+        assert!(notifier.observe(Some("a"), true));
+        poison(&notifier.last_track_id);
+
+        assert!(!notifier.observe(Some("a"), true));
         assert!(notifier.observe(Some("b"), true));
     }
 

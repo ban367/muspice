@@ -14,7 +14,9 @@
   import ImportDialog from '#lib/components/ImportDialog.svelte';
   import FileDropZone from '#lib/components/FileDropZone.svelte';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
+  import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
   import TagToolsDialog from '#lib/components/TagToolsDialog.svelte';
+  import OperationFailuresDialog from '#lib/components/OperationFailuresDialog.svelte';
   import FileOrganizeDialog from '#lib/components/FileOrganizeDialog.svelte';
   import LoudnessScanDialog from '#lib/components/LoudnessScanDialog.svelte';
   import ConvertDialogHost from '#lib/components/ConvertDialogHost.svelte';
@@ -36,6 +38,8 @@
     provideMenuCommand,
     watchMenuCommands
   } from '#lib/stores/menuCommands.js';
+  import { watchTrackCopy } from '#lib/stores/trackCopy.js';
+  import { watchTrackDrag } from '#lib/stores/trackDragFiles.js';
   import { reloadLibrary } from '#lib/stores/libraryReload.js';
   import {
     showStartupNotices,
@@ -43,15 +47,18 @@
   } from '#lib/stores/startupNotices.js';
   import { handleError } from '#lib/stores/error.svelte.js';
   import { tagToolsDialog } from '#lib/stores/tagTools.svelte.js';
+  import { tagUndo } from '#lib/stores/tagUndo.svelte.js';
   import { deleteTrackDialog } from '#lib/stores/deleteTracks.svelte.js';
   import { fileOrganizeDialog } from '#lib/stores/fileOrganize.svelte.js';
   import { loudnessScan, loudnessScanDialog } from '#lib/stores/loudnessScan.svelte.js';
+  import { ratingFailuresDialog } from '#lib/stores/ratingFailures.svelte.js';
   import { conversion } from '#lib/stores/convert.svelte.js';
   import { smartPlaylistDialog } from '#lib/stores/smartPlaylist.svelte.js';
   import { invalidateLibraryQueries } from '#lib/queries/invalidation.js';
   import { applyTracksEdited } from '#lib/queries/trackEditor.js';
   import { createMainQueryClient } from '#lib/queries/shared.js';
   import { restoreTheme } from '#lib/utils/theme.js';
+  import { rateTracks } from '#lib/utils/trackActions.js';
   import { restoreLanguage } from '#lib/i18n/i18n.svelte.js';
   import '../../app.css';
   import { m } from '#lib/i18n/i18n.svelte.js';
@@ -104,9 +111,17 @@
 
     // メニューバーの、メインウィンドウで行う操作（新規プレイリスト・検索・「曲」メニュー。ADR-109）
     const stopWatchingMenuCommands = watchMenuCommands();
+    // ⌘C・メニューバーの「コピー」（文字を選んでいなければ、選んでいる曲をコピーする。ADR-190）
+    const stopWatchingTrackCopy = watchTrackCopy();
+    // 曲のドラッグ（ウィンドウの外へ落とした時に、曲のファイルを渡す。ADR-191）
+    const stopWatchingTrackDrag = watchTrackDrag(queryClient);
     // メニュー「ライブラリの再読み込み...」（読み込んだら、曲のキャッシュを取り直させる。ADR-128）
     const stopProvidingReload = provideMenuCommand('reloadLibrary', () =>
       reloadLibrary(queryClient)
+    );
+    // メニュー「評価」（付けたら、曲のキャッシュの評価を書き換える。ADR-176）
+    const stopProvidingRating = provideMenuCommand('setRating', (tracks, rating) =>
+      rateTracks(queryClient, tracks, rating)
     );
 
     // サイドバー切替イベント
@@ -140,9 +155,14 @@
     const unlistenEdited = events.tracksEdited.listen(({ payload }) =>
       applyTracksEdited(queryClient, payload)
     );
+    // 曲の情報の編集画面で、タグを書き込んだ（「元に戻す」を付けて知らせる。ADR-178）
+    const unlistenWritten = events.tagsWritten.listen(({ payload }) =>
+      tagUndo.notifyEdited(queryClient, payload)
+    );
     // 曲の情報の編集画面を開いた・閉じた（開いている間は、覆いを重ねて操作させない）
     const unlistenEditor = events.trackEditorChanged.listen(({ payload }) => {
       ui.isTrackEditorOpen = payload.open;
+      if (!payload.open) tagUndo.showPending(queryClient);
     });
     // 設定ウィンドウで音楽フォルダを変え、ライブラリを置き換えた（前のライブラリの曲をキューに残さない。
     // 再生中の曲も止める）
@@ -157,12 +177,16 @@
         unlistenMiniPlayer,
         unlistenLibrary,
         unlistenEdited,
+        unlistenWritten,
         unlistenEditor,
         unlistenClearQueue
       );
       stopWatchingOpenedFiles();
       stopWatchingMenuCommands();
+      stopWatchingTrackCopy();
+      stopWatchingTrackDrag();
       stopProvidingReload();
+      stopProvidingRating();
       stopWatchingLoudnessScan();
       stopWatchingConversion();
     };
@@ -191,7 +215,8 @@
 <QueryClientProvider client={queryClient}>
   <Toast />
   <SettingsSync />
-  <div class="app-container" inert={ui.isTrackEditorOpen}>
+  <!-- ミニプレーヤーの間は、下に隠れる通常の画面を、キーボードと読み上げでたどらせない（ADR-182） -->
+  <div class="app-container" inert={ui.isTrackEditorOpen || miniPlayer.isActive}>
     <!-- モバイル用オーバーレイ -->
     {#if ui.isSidebarOpen}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -261,11 +286,24 @@
   <!-- Aboutダイアログ -->
   <AboutDialog />
 
+  <!-- キーボードショートカットの一覧（メニューバーの「ヘルプ」から開く。ADR-184） -->
+  <ShortcutsDialog />
+
   <!-- タグの一括ツール（曲のメニューから開く。開くたびに作り直す） -->
   {#if tagToolsDialog.tracks}
     {#key tagToolsDialog.tracks}
       <TagToolsDialog tracks={tagToolsDialog.tracks} onClose={() => tagToolsDialog.close()} />
     {/key}
+  {/if}
+
+  <!-- タグの書き込みを、元に戻せなかった曲・項目（通知と、タグの一括ツールの「元に戻す」。ADR-178） -->
+  {#if tagUndo.failures}
+    <OperationFailuresDialog
+      title={m.tagUndo.resultTitle}
+      summary={tagUndo.failures.summary}
+      errors={tagUndo.failures.errors}
+      onClose={() => (tagUndo.failures = null)}
+    />
   {/if}
 
   <!-- ファイルの整理（曲のメニューから開く。開くたびに作り直す） -->
@@ -298,6 +336,18 @@
         open
         tracks={deleteTrackDialog.tracks}
         onClose={() => deleteTrackDialog.close()}
+      />
+    {/key}
+  {/if}
+
+  <!-- 評価を付けられなかった曲（曲のメニュー・メニューバーの「評価」の結果。ADR-176） -->
+  {#if ratingFailuresDialog.current}
+    {#key ratingFailuresDialog.current}
+      <OperationFailuresDialog
+        title={m.contextMenu.ratingResultTitle}
+        summary={ratingFailuresDialog.current.summary}
+        errors={ratingFailuresDialog.current.errors}
+        onClose={() => ratingFailuresDialog.close()}
       />
     {/key}
   {/if}

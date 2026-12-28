@@ -3,13 +3,22 @@
  *
  * Rustの`commands/player.rs`のコマンドと、その中で使う関数。
  */
-import type { Track } from '#lib/types/models.js';
-import { validateTrackId } from './shared.js';
+import type { ResumePosition, Track } from '#lib/types/models.js';
+import { validateSeconds, validateTrackId } from './shared.js';
 import type { MockState } from './state.js';
 import type { MockCommandHandlers } from './types.js';
 
 /** 再生状態を保存するキー（`storage`を渡した場合） */
 export const PLAYBACK_STATE_KEY = 'muspice-mock:playback-state';
+
+/** 続きから再生する位置を保存するキー（`storage`を渡した場合） */
+export const RESUME_POSITIONS_KEY = 'muspice-mock:resume-positions';
+
+/** 続きから再生する位置を書き換えて、`storage`へ保存する */
+function updateResumePositions(s: MockState, positions: ResumePosition[]): void {
+  s.resumePositions = positions;
+  s.options.storage?.setItem(RESUME_POSITIONS_KEY, JSON.stringify(positions));
+}
 
 /** 保存してある再生キューを空にする（Rustの`PlaybackStateStore::clear_queue`。音量などは残す） */
 export function clearSavedQueue(s: MockState): void {
@@ -25,8 +34,32 @@ export function clearSavedQueue(s: MockState): void {
 /** `commands/player.rs`のコマンド */
 export function playerHandlers(
   s: MockState
-): Pick<MockCommandHandlers, 'savePlaybackState' | 'getPlaybackState'> {
+): Pick<
+  MockCommandHandlers,
+  | 'savePlaybackState'
+  | 'getPlaybackState'
+  | 'getResumePositions'
+  | 'saveResumePosition'
+  | 'clearResumePosition'
+> {
   return {
+    getResumePositions: () => s.resumePositions,
+    saveResumePosition: (position) => {
+      validateTrackId(position.trackId);
+      validateSeconds(position.position);
+      validateSeconds(position.listened);
+      const others = s.resumePositions.filter((saved) => saved.trackId !== position.trackId);
+      updateResumePositions(s, [...others, position]);
+      return null;
+    },
+    clearResumePosition: (trackId) => {
+      validateTrackId(trackId);
+      updateResumePositions(
+        s,
+        s.resumePositions.filter((saved) => saved.trackId !== trackId)
+      );
+      return null;
+    },
     savePlaybackState: (cursor, queue) => {
       if (queue) {
         [...queue.trackIds, ...(queue.originalTrackIds ?? [])].forEach(validateTrackId);

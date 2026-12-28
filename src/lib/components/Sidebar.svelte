@@ -205,7 +205,15 @@
                 {:else}
                   <a
                     href={resolve(screen.route)}
-                    class={['nav-item-base', { active: currentPath === `/${screen.route}` }]}
+                    class={[
+                      'nav-item-base',
+                      {
+                        // 項目の中の画面（作曲者の曲の画面など）を開いている間も、項目を示す
+                        active:
+                          currentPath === `/${screen.route}` ||
+                          currentPath.startsWith(`/${screen.route}/`)
+                      }
+                    ]}
                   >
                     <Icon shape={screen.icon} class="nav-icon" />
                     <span>{screen.label()}</span>

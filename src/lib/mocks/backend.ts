@@ -14,7 +14,12 @@
  * 追加・変更されてバインディングが再生成されると、ここが型エラーになり追随が必要になる。
  * 送るイベントも、名前（`events`のキー）と内容の型を`bindings.ts`の`events`から導出している。
  */
-import type { NowPlayingUpdate, StartupNotice, Track } from '#lib/types/models.js';
+import type {
+  BackupFolderProblem,
+  NowPlayingUpdate,
+  StartupNotice,
+  Track
+} from '#lib/types/models.js';
 import { aiHandlers } from './backend/ai.js';
 import { albumArtHandlers, albumArtOf } from './backend/albumArt.js';
 import { backupHandlers } from './backend/backup.js';
@@ -95,6 +100,7 @@ export const MOCK_EVENT_NAMES = {
   playbackEvent: 'playback-event',
   settingsChanged: 'settings-changed',
   showAboutDialog: 'show-about-dialog',
+  tagsWritten: 'tags-written',
   toggleMiniPlayer: 'toggle-mini-player',
   toggleSidebar: 'toggle-sidebar',
   trackEditorChanged: 'track-editor-changed',
@@ -111,6 +117,8 @@ export interface MockBackend {
    * ブラウザにはOSの表示がないため、フロントエンドが伝えた内容をここで確認する。
    */
   nowPlaying(): NowPlayingUpdate | null;
+  /** 再生に使っていた出力デバイスが外れたことにする（ADR-179） */
+  loseOutputDevice(): void;
   /**
    * M3Uの読み込み（`importM3uPlaylists`）で、選んだことにするファイルを切り替える
    *
@@ -190,6 +198,13 @@ export interface MockBackend {
    * Muspiceのバックアップではない、名前に`damaged`・`newer`を含めば壊れている・新しい版のもの）。
    */
   setBackupFile(path: string | null): void;
+  /**
+   * 自動のバックアップの追加の保存先（`chooseBackupFolder`）で、選んだことにするフォルダ（nullは、選ばずに
+   * 閉じた）と、作れないことにする理由を切り替える
+   *
+   * 既定は`/Volumes/Backup/Muspice`で、作れる。理由は、次に作る時（フォルダを選んだ時）から効く。
+   */
+  setBackupFolder(options: { path?: string | null; problem?: BackupFolderProblem | null }): void;
   /**
    * フォルダのインポート・転送先デバイスの登録・転送先の変更で、フォルダを選ぶダイアログ
    * （Rust側が開く）で選んだことにするフォルダを切り替える（nullは、選ばずに閉じた）
@@ -295,6 +310,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
       return track ? albumArtOf(s, track).url : null;
     },
     nowPlaying: () => structuredClone(s.nowPlaying),
+    loseOutputDevice: () => s.playbackEngine.loseOutputDevice(),
     setFileImportMode: (mode) => {
       s.fileImportMode = mode;
     },
@@ -416,6 +432,10 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     },
     setBackupFile: (path) => {
       s.backupFile = path;
+    },
+    setBackupFolder: ({ path, problem }) => {
+      if (path !== undefined) s.pickedBackupFolder = path;
+      if (problem !== undefined) s.backupFolderProblem = problem;
     },
     setConvertExportFolder: (path) => {
       s.convertExportFolder = path;

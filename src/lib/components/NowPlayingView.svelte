@@ -12,12 +12,7 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import {
-    useFavoriteTracksQuery,
-    useSetRatingMutation,
-    useTrackLyricsQuery,
-    useTracksQuery
-  } from '#lib/queries/tracks.js';
+  import { useTrackLyricsQuery } from '#lib/queries/tracks.js';
   import { player } from '#lib/stores/player.svelte.js';
   import { seekPlayback } from '#lib/stores/playback.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
@@ -26,8 +21,7 @@
   import { artistsOf, goToAlbum, goToArtist } from '#lib/utils/libraryReveal.js';
   import { findCurrentLine, parseLyrics } from '#lib/utils/lyrics.js';
   import AlbumArt from './AlbumArt.svelte';
-  import FavoriteButton from './library/FavoriteButton.svelte';
-  import RatingStars from './library/RatingStars.svelte';
+  import CurrentTrackMarks from './CurrentTrackMarks.svelte';
   import { m } from '#lib/i18n/i18n.svelte.js';
 
   /** 「次に再生」に出す曲数 */
@@ -39,16 +33,6 @@
   // アーティスト名を押した時に移るアーティスト（複数のアーティストの曲は、最初のアーティスト。ADR-110）
   const linkedArtist = $derived(currentTrack ? (artistsOf(currentTrack)[0] ?? null) : null);
   const trackId = $derived(currentTrack?.id ?? null);
-
-  // 再生キューの曲は、キューに入れた時点の内容のため、評価は全曲の一覧（変更のたびに
-  // 書き換わる）から、お気に入りはお気に入りの一覧から調べる
-  const tracksQuery = useTracksQuery();
-  const favoritesQuery = useFavoriteTracksQuery();
-  const setRatingMutation = useSetRatingMutation();
-  const rating = $derived(
-    tracksQuery.data?.find((track) => track.id === trackId)?.rating ?? currentTrack?.rating ?? 0
-  );
-  const isFavorite = $derived((favoritesQuery.data ?? []).some((track) => track.id === trackId));
 
   const upNext = $derived(player.upcomingEntries.slice(0, UP_NEXT_COUNT));
 
@@ -154,12 +138,7 @@
           </p>
         {/if}
         <div class="actions">
-          <FavoriteButton trackId={currentTrack.id} {isFavorite} size="medium" />
-          <RatingStars
-            {rating}
-            onChange={(value) =>
-              setRatingMutation.mutateAsync({ trackId: currentTrack.id, rating: value })}
-          />
+          <CurrentTrackMarks track={currentTrack} />
         </div>
 
         {#if upNext.length > 0}
@@ -282,7 +261,7 @@
   }
 
   .actions {
-    @apply flex items-center gap-3 mt-3;
+    @apply mt-3;
   }
 
   .up-next {

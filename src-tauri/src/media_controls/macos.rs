@@ -182,7 +182,7 @@ fn register_commands(emit: Emit) {
     let register = |command: &MPRemoteCommand, control: PlaybackControl| {
         let emit = emit.clone();
         let handler = RcBlock::new(move |_event: NonNull<MPRemoteCommandEvent>| {
-            emit(control);
+            emit(control.clone());
             MPRemoteCommandHandlerStatus::Success
         });
         // SAFETY: ハンドラーは、コマンドが持ち続ける（戻り値は登録を外すときに使うもので、使わない）

@@ -8,10 +8,12 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { AlbumSummary } from '#lib/types/models.js';
   import { useAlbumsQuery } from '#lib/queries/tracks.js';
+  import { albumSort } from '#lib/stores/albumSort.svelte.js';
   import { ui } from '#lib/stores/ui.svelte.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
   import { albumSearchFields } from '#lib/utils/albumArtists.js';
   import { albumKey } from '#lib/utils/albumKey.js';
+  import { sortAlbums } from '#lib/utils/albumSort.js';
   import { formatDuration } from '#lib/utils/format.js';
   import { playGroup } from '#lib/utils/groupPlayback.js';
   import LibraryGrid from './LibraryGrid.svelte';
@@ -33,7 +35,8 @@
   const albumsQuery = useAlbumsQuery();
   const isLoading = $derived(albumsQuery.isLoading);
   const isError = $derived(albumsQuery.isError);
-  const allAlbums = $derived(albumsQuery.data ?? []);
+  // 選んだ並び順のアルバム（検索での絞り込みは、`LibraryGrid`がこの順のまま行う）
+  const allAlbums = $derived(sortAlbums(albumsQuery.data ?? [], albumSort.albums));
 
   // LibraryGridコンポーネントの参照
   let libraryGrid: LibraryGrid<AlbumSummary>;

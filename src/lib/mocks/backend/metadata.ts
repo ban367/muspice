@@ -3,12 +3,23 @@
  *
  * Rustの`commands/metadata_cmd.rs`のコマンドと、その中で使う関数。
  */
-import type { BulkUpdateResult, KeepOrganizedResult, Metadata, Track } from '#lib/types/models.js';
+import type {
+  BulkUpdateResult,
+  KeepOrganizedResult,
+  Metadata,
+  TagField,
+  TagUndoFailure,
+  TagUndoResult,
+  TagWriteKind,
+  TagWriteSummary,
+  Track
+} from '#lib/types/models.js';
+import { parseDate } from '#lib/utils/metadataForm.js';
 import { splitValues, VALUE_SEPARATOR } from '#lib/utils/multiValue.js';
 import { parseOrganizeTemplate, planOrganize } from '../fileOrganize';
 import { FIXTURE_EMBEDDED_LYRICS, FIXTURE_LRC_FILES } from '../fixtures';
 import { fail, now, validateTrackId } from './shared.js';
-import type { MockState } from './state.js';
+import type { MockState, MockTagWrite } from './state.js';
 import { findTrack } from './tracks.js';
 import type { MockCommandHandlers } from './types.js';
 
@@ -16,6 +27,14 @@ function validateMetadata(metadata: Metadata): void {
   const { year } = metadata;
   if (year != null && (year < 1000 || year > 9999)) {
     fail('VALIDATION', '年は1000から9999の範囲で指定してください');
+  }
+  for (const date of [metadata.releaseDate, metadata.originalDate]) {
+    if (date != null && parseDate(date) !== date) {
+      fail(
+        'VALIDATION',
+        '日付は、1999・1999-05・1999-05-03のように、年・年月・年月日で指定してください'
+      );
+    }
   }
   const numbers: [number | null | undefined, string][] = [
     [metadata.trackNumber, 'トラック番号'],
@@ -45,7 +64,14 @@ const METADATA_TEXT_LIMITS: [keyof Metadata, string, number][] = [
   ['titleSort', 'タイトルの読み', 255],
   ['artistSort', 'アーティストの読み', 255],
   ['albumSort', 'アルバムの読み', 255],
-  ['albumArtistSort', 'アルバムアーティストの読み', 255]
+  ['albumArtistSort', 'アルバムアーティストの読み', 255],
+  ['lyricist', '作詞者', 255],
+  ['conductor', '指揮者', 255],
+  ['remixer', 'リミキサー', 255],
+  ['label', 'レーベル', 255],
+  ['copyright', '著作権', 255],
+  ['work', '作品名', 255],
+  ['movement', '楽章名', 255]
 ];
 
 function validateMetadataInput(metadata: Metadata): void {
@@ -60,7 +86,7 @@ function validateMetadataInput(metadata: Metadata): void {
 }
 
 /**
- * アーティスト・ジャンルの入力を、複数の値の形にそろえる（`A ;B` → `A; B`。Rustの
+ * アーティスト・ジャンル・作曲者などの入力を、複数の値の形にそろえる（`A ;B` → `A; B`。Rustの
  * `normalize_multi_values`と同じ）。複数の値でない入力は、そのまま
  */
 function normalizeMultiValue<T extends string | null | undefined>(value: T): T | string {
@@ -82,12 +108,25 @@ function updateTrackMetadata(
   validateMetadataInput(metadata);
   const track = s.tracks.find((t) => t.id === trackId);
   if (!track) fail('NOT_FOUND', '指定されたトラックが見つかりません');
-  // 1曲の編集は、すべての項目を置き換える（値のない項目は空にする）
+  const undoId = recordTagWrite(s, 'single', [track], () => replaceMetadata(s, track, metadata));
+  s.options.emit('tracksEdited', { trackIds: [trackId], albumArt: false });
+  const organized = keepMusicFolderOrganized(s, [trackId]);
+  if (undoId !== null) s.options.emit('tagsWritten', { undoId, trackCount: 1 });
+  return organized;
+}
+
+/** 書き込む年（発売日があれば、その年） */
+const yearOf = ({ releaseDate, year }: Metadata) =>
+  releaseDate ? Number(releaseDate.slice(0, 4)) : year;
+
+/** すべての項目を置き換える（値のない項目は空にする） */
+function replaceMetadata(s: MockState, track: Track, metadata: Metadata): void {
   track.title = metadata.title ?? null;
   track.artist = normalizeMultiValue(metadata.artist) || null;
   track.album = metadata.album ?? null;
   track.genre = normalizeMultiValue(metadata.genre) || null;
-  track.year = metadata.year ?? null;
+  // 年は、発売日（同じタグの項目）の年にする（Rustの`normalize_metadata`。ADR-185）
+  track.year = yearOf(metadata) ?? null;
   track.albumArtist = metadata.albumArtist ?? null;
   track.trackNumber = metadata.trackNumber ?? null;
   track.discNumber = metadata.discNumber ?? null;
@@ -100,17 +139,167 @@ function updateTrackMetadata(
   };
   track.updatedAt = now();
   // データベースに保存しない項目（歌詞・総数など）は、ファイルのタグの代わりに持っておく
-  s.fileOnlyTags.set(trackId, pickFileOnlyTags(metadata));
+  s.fileOnlyTags.set(track.id, pickFileOnlyTags(metadata));
   // 作曲者・グループ・コメント・BPMは、一覧の列にも出す（Rustの`update_track_metadata`。ADR-115）
   track.details = {
     ...track.details,
-    composer: metadata.composer || null,
+    composer: normalizeMultiValue(metadata.composer) || null,
     grouping: metadata.grouping || null,
     comment: metadata.comment?.trim() ? metadata.comment : null,
     bpm: metadata.bpm ?? null
   };
-  s.options.emit('tracksEdited', { trackIds: [trackId], albumArt: false });
-  return keepMusicFolderOrganized(s, [trackId]);
+}
+
+/** タグの項目（画面に出す順。Rustの`TagField::ALL`と同じ） */
+const TAG_FIELDS: TagField[] = [
+  'title',
+  'artist',
+  'album',
+  'albumArtist',
+  'genre',
+  'year',
+  'trackNumber',
+  'trackTotal',
+  'discNumber',
+  'discTotal',
+  'composer',
+  'grouping',
+  'bpm',
+  'compilation',
+  'comment',
+  'lyrics',
+  'titleSort',
+  'artistSort',
+  'albumSort',
+  'albumArtistSort',
+  'lyricist',
+  'conductor',
+  'remixer',
+  'label',
+  'originalDate',
+  'copyright',
+  'work',
+  'movement'
+];
+
+/** 残す記録の数（Rustの`tag_history.rs`の`MAX_ENTRIES`と同じ） */
+const MAX_TAG_WRITES = 10;
+
+/** 項目の値（年は、同じタグの項目の月日まで含めて比べる） */
+const valueOf = (tags: Metadata, field: TagField) =>
+  (field === 'year' ? (tags.releaseDate ?? tags.year) : tags[field]) ?? null;
+
+const changedFields = (before: Metadata, after: Metadata): TagField[] =>
+  TAG_FIELDS.filter((field) => valueOf(before, field) !== valueOf(after, field));
+
+/**
+ * タグを書き換え、書き込みの前後の値を記録する（Rustの`tag_history.rs`。値の変わった曲だけ）
+ *
+ * @returns 元に戻すためのID（値の変わった曲がなければnull）
+ */
+function recordTagWrite(
+  s: MockState,
+  kind: TagWriteKind,
+  tracks: Track[],
+  write: () => void
+): string | null {
+  const before = tracks.map((track) => ({
+    trackId: track.id,
+    filePath: track.filePath,
+    before: tagsOf(s, track)
+  }));
+  write();
+  const written = before
+    .map((entry, i) => ({ ...entry, after: tagsOf(s, tracks[i]) }))
+    .filter((entry) => changedFields(entry.before, entry.after).length > 0);
+  if (written.length === 0) return null;
+  const id = crypto.randomUUID();
+  s.tagWrites = [{ id, createdAt: now(), kind, tracks: written }, ...s.tagWrites];
+  s.tagWrites.splice(MAX_TAG_WRITES);
+  return id;
+}
+
+function tagWriteSummary({ id, createdAt, kind, tracks }: MockTagWrite): TagWriteSummary {
+  const changed = new Set(tracks.flatMap((entry) => changedFields(entry.before, entry.after)));
+  return {
+    id,
+    createdAt,
+    kind,
+    trackCount: tracks.length,
+    fields: TAG_FIELDS.filter((field) => changed.has(field)),
+    firstFileName: tracks[0].filePath.slice(tracks[0].filePath.lastIndexOf('/') + 1)
+  };
+}
+
+/**
+ * 記録したタグの書き込みを、元に戻す（Rustの`undo_tag_write`と同じ決まり）
+ *
+ * 今の値が、書き込んだ値と同じ項目だけを戻す。戻せなかった曲・項目は、記録に残す。
+ */
+function undoTagWrite(s: MockState, id: string): TagUndoResult {
+  const entry = s.tagWrites.find((write) => write.id === id);
+  if (!entry) {
+    fail('NOT_FOUND', '元に戻す記録が見つかりません（すでに元に戻したか、古くなって消えています）');
+  }
+  const failures: TagUndoFailure[] = [];
+  const remaining: MockTagWrite['tracks'] = [];
+  const restored: { track: Track; metadata: Metadata }[] = [];
+  for (const written of entry.tracks) {
+    const track = s.tracks.find((t) => t.id === written.trackId);
+    if (!track || track.isMissing) {
+      failures.push({
+        filePath: track?.filePath ?? written.filePath,
+        reason: track ? 'fileMissing' : 'notInLibrary',
+        fields: [],
+        detail: null
+      });
+      remaining.push(written);
+      continue;
+    }
+    const current = tagsOf(s, track);
+    const fields = changedFields(written.before, written.after);
+    const later = fields.filter(
+      (field) =>
+        valueOf(current, field) !== valueOf(written.after, field) &&
+        valueOf(current, field) !== valueOf(written.before, field)
+    );
+    const pick = (from: Metadata, picked: TagField[]): Metadata =>
+      Object.fromEntries(
+        picked
+          .flatMap((field) => (field === 'year' ? (['year', 'releaseDate'] as const) : [field]))
+          .map((field) => [field, from[field] ?? null])
+      );
+    if (later.length > 0) {
+      failures.push({ filePath: track.filePath, reason: 'changed', fields: later, detail: null });
+      remaining.push({
+        ...written,
+        before: pick(written.before, later),
+        after: pick(written.after, later)
+      });
+    }
+    if (later.length < fields.length) {
+      const back = fields.filter((field) => !later.includes(field));
+      restored.push({ track, metadata: { ...current, ...pick(written.before, back) } });
+    }
+  }
+  recordTagWrite(
+    s,
+    'undo',
+    restored.map(({ track }) => track),
+    () => restored.forEach(({ track, metadata }) => replaceMetadata(s, track, metadata))
+  );
+  s.tagWrites = s.tagWrites.flatMap((write) => {
+    if (write.id !== id) return [write];
+    return remaining.length > 0 ? [{ ...write, tracks: remaining }] : [];
+  });
+  return {
+    restoredCount: restored.length,
+    failures,
+    organized: keepMusicFolderOrganized(
+      s,
+      restored.map(({ track }) => track.id)
+    )
+  };
 }
 
 /**
@@ -161,7 +350,8 @@ function applyPartialMetadata(
 ): void {
   const text = (value: string | null | undefined, current: string | null) =>
     value == null ? current : value === '' ? null : value;
-  const { year, trackNumber, discNumber } = metadata;
+  const { trackNumber, discNumber } = metadata;
+  const year = yearOf(metadata);
   const before = JSON.stringify(track);
 
   track.title = text(metadata.title, track.title);
@@ -182,7 +372,7 @@ function applyPartialMetadata(
   // 作曲者・グループ・コメント・BPMは、値のある項目だけを変える（空の値は、項目を空にする。ADR-115）
   track.details = {
     ...track.details,
-    composer: text(metadata.composer, track.details.composer),
+    composer: text(normalizeMultiValue(metadata.composer), track.details.composer),
     grouping: text(metadata.grouping, track.details.grouping),
     comment:
       metadata.comment == null
@@ -204,19 +394,46 @@ function applyPartialMetadata(
 /** ファイルのタグだけにある項目（データベースに保存しない項目）を取り出す */
 function pickFileOnlyTags(metadata: Metadata): Metadata {
   const { composer, trackTotal, discTotal, grouping, bpm, comment, lyrics } = metadata;
-  return { composer, trackTotal, discTotal, grouping, bpm, comment, lyrics };
+  const { releaseDate, originalDate, lyricist, conductor, remixer, label } = metadata;
+  const { copyright, work, movement } = metadata;
+  return {
+    composer: normalizeMultiValue(composer),
+    trackTotal,
+    discTotal,
+    grouping,
+    bpm,
+    comment,
+    lyrics,
+    releaseDate,
+    originalDate,
+    lyricist: normalizeMultiValue(lyricist),
+    conductor: normalizeMultiValue(conductor),
+    remixer: normalizeMultiValue(remixer),
+    label: normalizeMultiValue(label),
+    copyright,
+    work,
+    movement
+  };
 }
 
 function getTrackTags(s: MockState, trackId: string): Metadata {
   validateTrackId(trackId);
   const track = findTrack(s, trackId);
   if (track.isMissing) fail('METADATA', 'ファイルのオープンに失敗しました: No such file');
-  const tags: Metadata = { ...s.fileOnlyTags.get(trackId) };
+  return tagsOf(s, track);
+}
+
+/** 曲のファイルのタグに書かれていることにする値（値のない項目は、キーごとない） */
+function tagsOf(s: MockState, track: Track): Metadata {
+  const tags: Metadata = { ...s.fileOnlyTags.get(track.id) };
   if (track.title !== null) tags.title = track.title;
   if (track.artist !== null) tags.artist = track.artist;
   if (track.album !== null) tags.album = track.album;
   if (track.albumArtist !== null) tags.albumArtist = track.albumArtist;
   if (track.genre !== null) tags.genre = track.genre;
+  // 発売日は、一覧の年に、ファイルだけにある月日を付けたもの（年だけを変えた時は、月日を残す）
+  tags.releaseDate =
+    track.year === null ? null : `${track.year}${tags.releaseDate?.slice(4) ?? ''}`;
   if (track.year !== null) tags.year = track.year;
   if (track.trackNumber !== null) tags.trackNumber = track.trackNumber;
   if (track.discNumber !== null) tags.discNumber = track.discNumber;
@@ -246,6 +463,8 @@ export function metadataHandlers(
   | 'updateTrackMetadata'
   | 'updateMultipleTracksMetadata'
   | 'applyMetadataChanges'
+  | 'getTagWriteHistory'
+  | 'undoTagWrite'
   | 'refreshLibraryMetadata'
 > {
   return {
@@ -274,15 +493,14 @@ export function metadataHandlers(
         return track;
       });
       const timestamp = now();
-      for (const track of targets) applyPartialMetadata(s, track, metadata, timestamp);
+      const undoId = recordTagWrite(s, 'bulk', targets, () => {
+        for (const track of targets) applyPartialMetadata(s, track, metadata, timestamp);
+      });
       s.options.emit('tracksEdited', { trackIds, albumArt: false });
+      const organized = keepMusicFolderOrganized(s, trackIds);
+      if (undoId !== null) s.options.emit('tagsWritten', { undoId, trackCount: targets.length });
       // モックではファイルへの書き込みに失敗しない
-      return {
-        updatedCount: targets.length,
-        failedCount: 0,
-        errors: [],
-        organized: keepMusicFolderOrganized(s, trackIds)
-      };
+      return { updatedCount: targets.length, failedCount: 0, errors: [], organized, undoId };
     },
     applyMetadataChanges: (changes) => {
       if (changes.length === 0) fail('VALIDATION', '変更が指定されていません');
@@ -295,10 +513,10 @@ export function metadataHandlers(
         updatedCount: 0,
         failedCount: 0,
         errors: [],
-        organized: null
+        organized: null,
+        undoId: null
       };
-      const updated: string[] = [];
-      const timestamp = now();
+      const updated: { track: Track; metadata: Metadata }[] = [];
       for (const { trackId, metadata } of changes) {
         const track = s.tracks.find((t) => t.id === trackId);
         // ファイルが見つからない・ライブラリにないトラックは、書き込めなかった曲として数える
@@ -311,13 +529,24 @@ export function metadataHandlers(
           );
           continue;
         }
-        applyPartialMetadata(s, track, metadata, timestamp);
         result.updatedCount++;
-        updated.push(trackId);
+        updated.push({ track, metadata });
       }
-      result.organized = keepMusicFolderOrganized(s, updated);
+      const tracks = updated.map(({ track }) => track);
+      const timestamp = now();
+      result.undoId = recordTagWrite(s, 'tools', tracks, () => {
+        for (const { track, metadata } of updated) {
+          applyPartialMetadata(s, track, metadata, timestamp);
+        }
+      });
+      result.organized = keepMusicFolderOrganized(
+        s,
+        tracks.map((track) => track.id)
+      );
       return result;
     },
+    getTagWriteHistory: () => s.tagWrites.map(tagWriteSummary),
+    undoTagWrite: (id) => undoTagWrite(s, id),
     // 実ファイルを読み直す代わりに、全トラックを更新済みとして扱う
     refreshLibraryMetadata: () => ({
       updatedCount: s.tracks.length,

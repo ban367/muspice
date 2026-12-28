@@ -137,6 +137,19 @@ pub struct TracksEdited {
     pub album_art: bool,
 }
 
+/// 曲の情報の編集画面（別のウィンドウ）で、タグを書き込んだ（ADR-178）
+///
+/// 編集画面は保存すると閉じるため、メインウィンドウが、「元に戻す」の付いた通知を出す。書き込みを
+/// 記録できなかった時（元に戻せない時）は送らない。
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct TagsWritten {
+    /// 元に戻すためのID（`undo_tag_write`に渡す）
+    pub undo_id: String,
+    /// 書き込んだ曲の数
+    pub track_count: u32,
+}
+
 /// 曲の情報の編集画面（別のウィンドウ）を開いた・閉じた（ADR-094）
 ///
 /// 開いている間、メインウィンドウは画面に覆いを重ねて、操作を受け付けない。
@@ -192,8 +205,12 @@ pub enum MenuCommand {
     /// 「アーティストへ移動」: 一覧で最後に選んだ曲の、アーティストの画面を開く（複数のアーティストの曲は、
     /// 最初のアーティスト）
     GoToArtist,
+    /// 「評価」: 一覧で選んでいる曲すべてに、評価を付ける（半分の星の単位。0は評価を外す。ADR-176）
+    SetRating { rating: i32 },
     /// 「ライブラリの再読み込み...」: 確かめてから、すべての曲の情報をファイルから読み込み直す（ADR-128）
     ReloadLibrary,
+    /// 「キーボードショートカット」: 使えるキーの一覧を開く（ADR-184）
+    ShowShortcuts,
 }
 
 /// 設定が保存された（設定ウィンドウでの変更をメインウィンドウに反映する）
@@ -225,17 +242,24 @@ pub enum PlaybackEvent {
     },
     /// 曲が最後まで鳴り終わり、続けて再生する曲がなかった
     Ended { token: u32 },
+    /// 使っていた出力デバイスが外れたため、一時停止した（ADR-179）
+    ///
+    /// 止まった位置は、この直前の`Position`で届く。再開すると、その時に使えるデバイスで、
+    /// 止まった位置から続ける。一時停止中・停止中に外れた時は、届かない。
+    DeviceLost { token: u32 },
     /// 再生を続けられなくなった（ファイルを読めない・出力デバイスを使えないなど）。再生は止まっている
     Failed { token: u32, error: AppError },
 }
 
-/// 再生の操作の要求（メニューバーの「再生」メニューと、OSのメディアキー・コントロールセンターなどから）
+/// 再生の操作の要求（メニューバーの「再生」メニュー・メニューバーとDockのアイコンのメニューと、OSの
+/// メディアキー・コントロールセンター・AppleScriptなどから）
 ///
 /// 再生キューと再生の制御はフロントエンドが持つため、操作はフロントエンド（`Player.svelte`）が
 /// 行う。ウィンドウの中のキー操作と同じ動きになる。
-// `Play`・`Pause`・`Seek`はOSからの操作だけが使い、対応していないOS（macOS以外）では作られない
+// `Play`・`Pause`・`Seek`・`SetVolume`・`PlayPlaylist`・`PlaySmartPlaylist`は、OSからの操作（メディアキー・
+// AppleScriptなど）だけが使い、対応していないOS（macOS以外）では作られない
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Type, Event)]
+#[derive(Debug, Clone, PartialEq, Serialize, Type, Event)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -260,12 +284,31 @@ pub enum PlaybackControl {
     /// 音量を1段階上げる・下げる
     VolumeUp,
     VolumeDown,
+    /// 音量を、指定した値にする
+    SetVolume {
+        /// 音量（0〜100）
+        percent: u8,
+    },
     /// ミュートを切り替える
     ToggleMute,
     /// シャッフルを切り替える
     ToggleShuffle,
     /// リピートを切り替える（オフ → 全曲 → 1曲）
     ToggleRepeat,
+    /// 曲をお気に入りにする・お気に入りから外す
+    SetFavorite {
+        /// 操作した時に再生中だった曲（届くまでに次の曲へ移っても、操作した曲を変える）
+        track_id: String,
+        favorite: bool,
+    },
+    /// プレイリストを再生する（画面の「すべて再生」と同じく、再生中の曲の次に入れて再生する）
+    PlayPlaylist {
+        playlist_id: String,
+    },
+    /// オートプレイリストを再生する（同上）
+    PlaySmartPlaylist {
+        smart_playlist_id: String,
+    },
 }
 
 #[cfg(test)]
@@ -310,6 +353,25 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PlaybackControl::Seek { position: 42.5 }).unwrap(),
             serde_json::json!({ "type": "seek", "position": 42.5 })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::SetFavorite {
+                track_id: "t1".to_string(),
+                favorite: true,
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "setFavorite", "trackId": "t1", "favorite": true })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::SetVolume { percent: 40 }).unwrap(),
+            serde_json::json!({ "type": "setVolume", "percent": 40 })
+        );
+        assert_eq!(
+            serde_json::to_value(PlaybackControl::PlaySmartPlaylist {
+                smart_playlist_id: "s1".to_string(),
+            })
+            .unwrap(),
+            serde_json::json!({ "type": "playSmartPlaylist", "smartPlaylistId": "s1" })
         );
     }
 }

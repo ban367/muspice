@@ -28,6 +28,9 @@ import { showWarning } from './error.svelte.js';
 // リピートモード
 export type RepeatMode = 'off' | 'all' | 'one';
 
+/** 「前へ」で、前のトラックではなく、再生中のトラックの頭へ戻る再生位置（秒。これを超えていれば戻る） */
+const PREVIOUS_RESTART_SECONDS = 3;
+
 class Player {
   /** 現在再生中のトラック */
   currentTrack = $state.raw<Track | null>(null);
@@ -100,6 +103,16 @@ class Player {
     this.repeatMode === 'all' || this.repeatMode === 'one'
       ? this.playQueue.length > 0
       : this.currentTrackIndex > 0
+  );
+
+  /**
+   * 「前へ」を押せるか（前のトラックがあるか、再生中のトラックの頭へ戻れるか）
+   *
+   * キューの先頭のトラックでも、頭へは戻れる（続きから再生した長い曲を、頭から聴き直す時に使う）。
+   */
+  readonly canGoPrevious = $derived(
+    this.hasPreviousTrack ||
+      (this.currentTrack !== null && this.currentTime > PREVIOUS_RESTART_SECONDS)
   );
 
   /**
@@ -336,6 +349,31 @@ export function toggleRepeat(): void {
   player.repeatMode = modes[nextIndex];
 }
 
+/** キー操作・メニューで、音量を1段階変える大きさ */
+export const VOLUME_STEP = 0.1;
+
+/** ミュートを解除した時に戻す音量 */
+let volumeBeforeMute = 1;
+
+/**
+ * 音量を、今の値から変える（0〜1に収める）
+ */
+export function changeVolume(delta: number): void {
+  player.volume = Math.max(0, Math.min(1, player.volume + delta));
+}
+
+/**
+ * ミュートを切り替え
+ */
+export function toggleMute(): void {
+  if (player.volume > 0) {
+    volumeBeforeMute = player.volume;
+    player.volume = 0;
+  } else {
+    player.volume = volumeBeforeMute;
+  }
+}
+
 /** ファイルが見つかるトラックだけを返す（見つからない曲は再生できないため、キューに入れない） */
 function playableTracks(tracks: readonly Track[]): Track[] {
   return tracks.filter((track) => !track.isMissing);
@@ -516,7 +554,7 @@ export function playPreviousTrack(): boolean {
   }
 
   // 3秒以上再生している場合は最初に戻る
-  if (time > 3) {
+  if (time > PREVIOUS_RESTART_SECONDS) {
     player.currentTime = 0;
     return true;
   }

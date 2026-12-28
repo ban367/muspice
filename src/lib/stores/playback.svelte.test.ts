@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTrack as makeSharedTrack } from '#lib/testing/factories.js';
-import type { PlaybackEvent, Track } from '#lib/types/models.js';
+import type { PlaybackEvent, PlaybackTrackInfo, Track } from '#lib/types/models.js';
 import type { QueryClient } from '@tanstack/svelte-query';
 import type { RestoredPlaybackState } from '#lib/bindings.js';
 import { commands } from '#lib/bindings.js';
@@ -28,7 +28,7 @@ vi.mock('#lib/bindings.js', () => ({
   // エラーの文の変換（`toErrorMessage`）が読む、英語でも理由を出す文の一覧
   TRANSLATABLE_ERRORS: {},
   commands: {
-    playbackPlay: vi.fn(async () => ({ duration: 200 })),
+    playbackPlay: vi.fn(async () => ({ duration: 200, position: 0 })),
     playbackSetNext: vi.fn(async () => null),
     playbackPause: vi.fn(async () => null),
     playbackResume: vi.fn(async () => null),
@@ -48,7 +48,10 @@ vi.mock('#lib/bindings.js', () => ({
       originalTrackIds: null,
       currentIndex: null
     })),
-    savePlaybackState: vi.fn(async () => null)
+    savePlaybackState: vi.fn(async () => null),
+    getResumePositions: vi.fn(async () => []),
+    saveResumePosition: vi.fn(async () => null),
+    clearResumePosition: vi.fn(async () => null)
   },
   events: {
     playbackEvent: {
@@ -98,6 +101,7 @@ function lastNext(): [string | null, number] {
 let controller: PlaybackController;
 let gapless: boolean;
 let crossfadeSeconds: number;
+let resumeLongTracks: boolean;
 
 /** 保存してある再生状態（何も指定しなければ、何も再生していなかった状態） */
 function savedState(overrides: Partial<RestoredPlaybackState> = {}): RestoredPlaybackState {
@@ -120,7 +124,8 @@ async function recreateController(): Promise<void> {
   vi.clearAllMocks();
   controller = createPlaybackController({
     gapless: () => gapless,
-    crossfadeSeconds: () => crossfadeSeconds
+    crossfadeSeconds: () => crossfadeSeconds,
+    resumeLongTracks: () => resumeLongTracks
   });
   flushSync();
   await flush();
@@ -142,9 +147,11 @@ beforeEach(async () => {
   equalizer.setEnabled(false);
   gapless = false;
   crossfadeSeconds = 0;
+  resumeLongTracks = true;
   controller = createPlaybackController({
     gapless: () => gapless,
-    crossfadeSeconds: () => crossfadeSeconds
+    crossfadeSeconds: () => crossfadeSeconds,
+    resumeLongTracks: () => resumeLongTracks
   });
   // 状態の監視（$effect）はマイクロタスクで始まるため、ここで反映しておく
   flushSync();
@@ -163,7 +170,7 @@ describe('トラックの再生', () => {
     replaceQueueAndPlay(tracks, 1);
     await flush();
 
-    expect(commands.playbackPlay).toHaveBeenCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenCalledWith('t2', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
     expect(player.duration).toBe(200);
     // 再生を始めただけでは、再生回数に数えない
@@ -171,7 +178,7 @@ describe('トラックの再生', () => {
   });
 
   it('エンジンが曲の長さを返さない場合は、トラックの長さを使う', async () => {
-    vi.mocked(commands.playbackPlay).mockResolvedValueOnce({ duration: null });
+    vi.mocked(commands.playbackPlay).mockResolvedValueOnce({ duration: null, position: 0 });
 
     replaceQueueAndPlay(tracks, 0);
     await flush();
@@ -199,7 +206,7 @@ describe('トラックの再生', () => {
   });
 
   it('続けてトラックを変えた場合は、最後のトラックの結果だけを反映する', async () => {
-    let resolveFirst: (info: { duration: number }) => void = () => {};
+    let resolveFirst: (info: PlaybackTrackInfo) => void = () => {};
     vi.mocked(commands.playbackPlay).mockImplementationOnce(
       () => new Promise((resolve) => (resolveFirst = resolve))
     );
@@ -208,7 +215,7 @@ describe('トラックの再生', () => {
     flushSync();
     replaceQueueAndPlay(tracks, 2);
     await flush();
-    resolveFirst({ duration: 999 });
+    resolveFirst({ duration: 999, position: 0 });
     await flush();
 
     // エンジンは番号の大きい要求を新しい要求として扱う
@@ -241,13 +248,13 @@ describe('トラックの再生', () => {
 
     playNow([makeTrack('x')]);
     await flush();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('x', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('x', expect.any(Number), 0);
 
     emit({ type: 'ended', token: lastPlayToken() });
     await flush();
 
     expect(player.currentTrack?.id).toBe('t2');
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
     expect(player.playQueue.map((entry) => entry.track.id)).toEqual(['t1', 'x', 't2', 't3']);
   });
 
@@ -345,7 +352,7 @@ describe('エンジンからの通知', () => {
     await flush();
 
     expect(player.currentTrack?.id).toBe('t2');
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
   });
 
   it('キューの最後の曲が終わったら、再生を止める（キューと最後の曲は残す）', async () => {
@@ -363,7 +370,7 @@ describe('エンジンからの通知', () => {
 
     // 再生ボタンで、最後の曲を頭から再生する
     await controller.togglePlayPause();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -378,7 +385,7 @@ describe('エンジンからの通知', () => {
 
     expect(player.playQueue.map((entry) => entry.track.id)).toEqual(['t1', 't2', 't3', 'x']);
     expect(player.currentTrack?.id).toBe('x');
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('x', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('x', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -392,7 +399,7 @@ describe('エンジンからの通知', () => {
     await flush();
 
     expect(commands.playbackPlay).toHaveBeenCalledTimes(2);
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -406,7 +413,7 @@ describe('エンジンからの通知', () => {
     await flush();
 
     expect(commands.playbackPlay).toHaveBeenCalledTimes(2);
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t1', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t1', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -441,6 +448,76 @@ describe('エンジンからの通知', () => {
     await controller.togglePlayPause();
     expect(commands.playbackPlay).toHaveBeenCalledTimes(2);
     expect(player.isPlaying).toBe(true);
+  });
+});
+
+describe('使っていた出力デバイスが外れた時', () => {
+  it('一時停止の表示にして1回だけ知らせ、再生ボタンで続きから再開する', async () => {
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+    emit({ type: 'position', token: lastPlayToken(), position: 42 });
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+    await flush();
+
+    expect(player.isPlaying).toBe(false);
+    expect(player.currentTime).toBe(42);
+    expect(player.currentTrack?.id).toBe('t1');
+    expect(notifications.items.map(({ type, message }) => ({ type, message }))).toEqual([
+      { type: 'warning', message: '出力デバイスが外れたため、一時停止しました' }
+    ]);
+    // エンジンは、もう一時停止している
+    expect(commands.playbackPause).not.toHaveBeenCalled();
+    // OSのNow Playing・メニューバーにも、一時停止中として伝える
+    expect(vi.mocked(commands.setNowPlaying).mock.lastCall?.[0]).toMatchObject({
+      trackId: 't1',
+      playing: false,
+      position: 42
+    });
+
+    await controller.togglePlayPause();
+    expect(player.isPlaying).toBe(true);
+    expect(commands.playbackResume).toHaveBeenCalledTimes(1);
+    expect(commands.playbackPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('再生を始めた結果より先に通知が届いても、再生中の表示にしない', async () => {
+    let resolvePlay!: (info: PlaybackTrackInfo) => void;
+    vi.mocked(commands.playbackPlay).mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePlay = resolve))
+    );
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+    resolvePlay({ duration: 200, position: 0 });
+    await flush();
+
+    expect(player.isPlaying).toBe(false);
+    expect(notifications.items).toHaveLength(1);
+
+    // 止まった曲は、エンジンが持っている（再生し直さずに、再開する）
+    await controller.togglePlayPause();
+    expect(commands.playbackResume).toHaveBeenCalledTimes(1);
+
+    // 次の曲は、通常どおり再生中になる
+    controller.next();
+    flushSync();
+    await flush();
+    expect(player.isPlaying).toBe(true);
+  });
+
+  it('前の曲についての通知は無視する', async () => {
+    replaceQueueAndPlay(tracks, 0);
+    await flush();
+    const oldToken = lastPlayToken();
+    controller.next();
+    flushSync();
+    await flush();
+
+    emit({ type: 'deviceLost', token: oldToken });
+
+    expect(player.isPlaying).toBe(true);
+    expect(notifications.items).toHaveLength(0);
   });
 });
 
@@ -719,7 +796,7 @@ describe('ギャップレス再生', () => {
     await flush();
 
     expect(player.currentTrack?.id).toBe('t3');
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number), 0);
   });
 
   it('次の曲の準備に失敗しても、曲の終わりで通常の手順で再生する', async () => {
@@ -734,7 +811,7 @@ describe('ギャップレス再生', () => {
     emit({ type: 'ended', token: lastPlayToken() });
     await flush();
 
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
   });
 });
 
@@ -757,7 +834,7 @@ describe('この曲が終わったら停止', () => {
 
     // 再生ボタンで、次の曲を頭から再生する
     await controller.togglePlayPause();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -776,7 +853,7 @@ describe('この曲が終わったら停止', () => {
     await flush();
 
     expect(commands.playbackPlay).toHaveBeenCalledTimes(2);
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -948,6 +1025,19 @@ describe('スリープタイマー', () => {
     expect(playbackAids.isFadingOut).toBe(false);
   });
 
+  it('音量を下げている途中で出力デバイスが外れたら、音量を戻してタイマーを終える', () => {
+    playbackAids.startSleepTimer(1, false);
+    flushSync();
+    vi.advanceTimersByTime(63_000);
+
+    emit({ type: 'deviceLost', token: lastPlayToken() });
+
+    expect(player.isPlaying).toBe(false);
+    expect(sentVolumes().at(-1)).toBe(0.8);
+    expect(playbackAids.sleepTimer).toBeNull();
+    expect(playbackAids.isFadingOut).toBe(false);
+  });
+
   it('時間が来た時に再生していなければ、何もせずに解除する', async () => {
     await controller.togglePlayPause();
     playbackAids.startSleepTimer(1, false);
@@ -1102,11 +1192,11 @@ describe('操作', () => {
   it('次へ・前へでキューを移動する', async () => {
     controller.next();
     await flush();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t3', expect.any(Number), 0);
 
     controller.previous();
     await flush();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
   });
 
   it('3秒以上再生している場合の「前へ」は、再生中のトラックの頭へ戻る', async () => {
@@ -1285,7 +1375,7 @@ describe('再生状態の復元', () => {
 
     await controller.togglePlayPause();
 
-    expect(commands.playbackPlay).toHaveBeenCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenCalledWith('t2', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -1301,7 +1391,7 @@ describe('再生状態の復元', () => {
     await flush();
 
     expect(commands.playbackPlay).toHaveBeenCalledTimes(1);
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
     expect(player.isPlaying).toBe(true);
   });
 
@@ -1315,7 +1405,7 @@ describe('再生状態の復元', () => {
     await flush();
 
     expect(player.currentTrack?.id).toBe('t2');
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t2', expect.any(Number), 0);
   });
 
   it('シャッフルしていた場合は、シャッフルする前の順も戻す', async () => {
@@ -1371,7 +1461,7 @@ describe('再生状態の復元', () => {
     // 「次へ」で、先頭の曲から再生する
     controller.next();
     await flush();
-    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t1', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenLastCalledWith('t1', expect.any(Number), 0);
   });
 
   it('復元に失敗しても、再生はできる', async () => {
@@ -1381,7 +1471,7 @@ describe('再生状態の復元', () => {
     replaceQueueAndPlay(tracks, 0);
     await flush();
 
-    expect(commands.playbackPlay).toHaveBeenCalledWith('t1', expect.any(Number));
+    expect(commands.playbackPlay).toHaveBeenCalledWith('t1', expect.any(Number), 0);
     expect(notifications.items).toHaveLength(0);
   });
 });
@@ -1489,5 +1579,203 @@ describe('再生状態の保存', () => {
     expect(saves()).toHaveLength(1);
     expect(saves()[0][0].currentIndex).toBe(2);
     expect(saves()[0][1]?.trackIds).toEqual(['t1', 't2', 't3']);
+  });
+});
+
+describe('長い曲の続きから再生', () => {
+  const mix = makeSharedTrack('mix', { duration: 3600 });
+  const book = makeSharedTrack('book', { duration: 1500, format: 'M4B' });
+
+  /** 覚えている位置がある状態で、起動し直す */
+  async function restartWith(trackId: string, position: number, listened = position) {
+    vi.mocked(commands.getResumePositions).mockResolvedValueOnce([{ trackId, position, listened }]);
+    await recreateController();
+  }
+
+  const lastStart = () => {
+    const [trackId, , position] = vi.mocked(commands.playbackPlay).mock.lastCall!;
+    return [trackId, position];
+  };
+
+  beforeEach(() => {
+    gapless = true;
+    vi.mocked(commands.playbackPlay).mockImplementation(async (trackId, _token, position) => ({
+      duration: trackId === 'mix' ? 3600 : trackId === 'book' ? 1500 : 200,
+      position
+    }));
+  });
+
+  it('前に止めた位置から再生する（対象でない曲は頭から）', async () => {
+    await restartWith('mix', 1000);
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    expect(lastStart()).toEqual(['mix', 1000]);
+    expect(player.currentTime).toBe(1000);
+    expect(player.isPlaying).toBe(true);
+
+    replaceQueueAndPlay(tracks, 0);
+    flushSync();
+    await flush();
+    expect(lastStart()).toEqual(['t1', 0]);
+    expect(player.currentTime).toBe(0);
+  });
+
+  it('止めた位置と、一時停止中にシークした位置を覚える', async () => {
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    const token = lastPlayToken();
+    emit({ type: 'position', token, position: 60 });
+    expect(commands.saveResumePosition).not.toHaveBeenCalled();
+
+    await controller.togglePlayPause();
+    emit({ type: 'position', token, position: 61 });
+    expect(commands.saveResumePosition).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trackId: 'mix', position: 61 })
+    );
+
+    controller.seek(2000);
+    emit({ type: 'position', token, position: 2000 });
+    expect(commands.saveResumePosition).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trackId: 'mix', position: 2000 })
+    );
+  });
+
+  it('別の曲へ移って戻ると続きから、「前へ」で頭へ戻すと次も頭から再生する', async () => {
+    replaceQueueAndPlay([mix, tracks[0]], 0);
+    flushSync();
+    await flush();
+    emit({ type: 'position', token: lastPlayToken(), position: 500 });
+    controller.next();
+    flushSync();
+    await flush();
+    expect(commands.saveResumePosition).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trackId: 'mix', position: 500 })
+    );
+    // 途中でやめた長い曲は、スキップに数えない
+    expect(recordSkip).not.toHaveBeenCalled();
+
+    controller.previous();
+    flushSync();
+    await flush();
+    expect(lastStart()).toEqual(['mix', 500]);
+
+    // 再生中の「前へ」は、頭へ戻す
+    emit({ type: 'position', token: lastPlayToken(), position: 505 });
+    controller.previous();
+    expect(commands.playbackSeek).toHaveBeenLastCalledWith(0);
+    expect(commands.clearResumePosition).toHaveBeenLastCalledWith('mix');
+  });
+
+  it('最後まで再生した曲は、次は頭から再生する', async () => {
+    await restartWith('mix', 3000);
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    emit({ type: 'ended', token: lastPlayToken() });
+    expect(commands.clearResumePosition).toHaveBeenCalledWith('mix');
+
+    await controller.togglePlayPause();
+    expect(lastStart()).toEqual(['mix', 0]);
+  });
+
+  it('再生中の長い曲を一覧から選び直しても、頭へ戻さない（止まっていれば再開する）', async () => {
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    emit({ type: 'position', token: lastPlayToken(), position: 500 });
+    playNow([mix]);
+    flushSync();
+    expect(commands.playbackSeek).not.toHaveBeenCalled();
+    expect(commands.playbackResume).not.toHaveBeenCalled();
+
+    await controller.togglePlayPause();
+    playNow([mix]);
+    flushSync();
+    expect(commands.playbackResume).toHaveBeenCalledTimes(1);
+    expect(commands.playbackSeek).not.toHaveBeenCalled();
+    expect(player.isPlaying).toBe(true);
+    expect(commands.playbackPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('次の曲が続きから再生する曲なら、先に伝えず、曲の終わりで途中から再生する', async () => {
+    await restartWith('book', 700);
+    replaceQueueAndPlay([tracks[0], book, mix], 0);
+    flushSync();
+    await flush();
+    expect(commands.playbackSetNext).not.toHaveBeenCalledWith('book', expect.anything());
+
+    emit({ type: 'ended', token: lastPlayToken() });
+    await flush();
+    expect(lastStart()).toEqual(['book', 700]);
+    // 覚えた位置のない曲は、これまでどおり先に伝える
+    expect(lastNext()[0]).toBe('mix');
+  });
+
+  it('1曲リピートでは、続きから再生した曲も、頭から繰り返す', async () => {
+    await restartWith('mix', 1000);
+    player.repeatMode = 'one';
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    const [trackId, token] = lastNext();
+    expect(trackId).toBe('mix');
+
+    emit({ type: 'advanced', token, duration: 3600 });
+    expect(player.currentTime).toBe(0);
+    expect(commands.clearResumePosition).toHaveBeenCalledWith('mix');
+    expect(commands.playbackPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('起動して復元した曲に、続きの位置を出し、再生ボタンでそこから再生する', async () => {
+    vi.mocked(commands.getPlaybackState).mockResolvedValueOnce(
+      savedState({ queue: [mix], currentIndex: 0 })
+    );
+    vi.mocked(commands.getResumePositions).mockResolvedValueOnce([
+      { trackId: 'mix', position: 1200, listened: 1200 }
+    ]);
+    // `recreateController`は、上の返り値も消すため使わない
+    controller.destroy();
+    resetPlayer();
+    controller = createPlaybackController({
+      gapless: () => gapless,
+      resumeLongTracks: () => resumeLongTracks
+    });
+    await flush();
+    flushSync();
+    expect(player.currentTime).toBe(1200);
+    expect(player.duration).toBe(3600);
+    expect(commands.playbackPlay).not.toHaveBeenCalled();
+
+    await controller.togglePlayPause();
+    expect(lastStart()).toEqual(['mix', 1200]);
+  });
+
+  it('覚えた位置から始められなかったら、頭からの表示にする', async () => {
+    await restartWith('mix', 1000);
+    vi.mocked(commands.playbackPlay).mockResolvedValueOnce({ duration: 900, position: 0 });
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    expect(player.currentTime).toBe(0);
+    expect(player.duration).toBe(900);
+  });
+
+  it('設定がオフなら、覚えた位置を使わず、選び直した曲は頭へ戻す', async () => {
+    resumeLongTracks = false;
+    await restartWith('mix', 1000);
+    replaceQueueAndPlay([mix], 0);
+    flushSync();
+    await flush();
+    expect(lastStart()).toEqual(['mix', 0]);
+
+    emit({ type: 'position', token: lastPlayToken(), position: 500 });
+    playNow([mix]);
+    flushSync();
+    expect(commands.playbackSeek).toHaveBeenLastCalledWith(0);
+    controller.destroy();
+    expect(commands.saveResumePosition).not.toHaveBeenCalled();
+    expect(commands.clearResumePosition).not.toHaveBeenCalled();
   });
 });

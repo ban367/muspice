@@ -13,14 +13,14 @@ import { queryKeys } from './keys.js';
 /** `queryKeys.tracks`のクエリが返すデータ（曲の一覧、またはアルバムごとの曲） */
 export type TrackQueryData = Track[] | AlbumGroup[];
 
-function patchTrackList(
-  tracks: Track[],
-  trackIds: ReadonlySet<string>,
-  patch: Partial<Track>
-): Track[] {
+/** 曲のIDごとの、書き換える項目 */
+export type TrackPatches = ReadonlyMap<string, Partial<Track>>;
+
+function patchTrackList(tracks: Track[], patches: TrackPatches): Track[] {
   let patched: Track[] | null = null;
   tracks.forEach((track, index) => {
-    if (!trackIds.has(track.id)) return;
+    const patch = patches.get(track.id);
+    if (!patch) return;
     patched ??= [...tracks];
     patched[index] = { ...track, ...patch };
   });
@@ -32,23 +32,21 @@ function patchTrackList(
  *
  * 対象の曲を含まないデータは、同じ参照のまま返す（表示の更新を起こさない）。
  * @param data - クエリのデータ（未取得ならundefined）
- * @param trackIds - 書き換える曲のID
- * @param patch - 書き換える項目
+ * @param patches - 曲のIDごとの、書き換える項目
  *
  * @internal テストのためにexportしている（アプリでは、このモジュールの中だけで使う）
  */
 export function patchTracksData<T extends TrackQueryData | undefined>(
   data: T,
-  trackIds: ReadonlySet<string>,
-  patch: Partial<Track>
+  patches: TrackPatches
 ): T {
-  if (!data || data.length === 0 || trackIds.size === 0) return data;
+  if (!data || data.length === 0 || patches.size === 0) return data;
 
   if ('tracks' in data[0]) {
     const albums = data as AlbumGroup[];
     let changed = false;
     const patched = albums.map((album) => {
-      const tracks = patchTrackList(album.tracks, trackIds, patch);
+      const tracks = patchTrackList(album.tracks, patches);
       if (tracks === album.tracks) return album;
       changed = true;
       return { ...album, tracks };
@@ -56,7 +54,7 @@ export function patchTracksData<T extends TrackQueryData | undefined>(
     return (changed ? patched : data) as T;
   }
 
-  return patchTrackList(data as Track[], trackIds, patch) as T;
+  return patchTrackList(data as Track[], patches) as T;
 }
 
 /**
@@ -69,9 +67,16 @@ export function patchTracksInCache(
   trackIds: Iterable<string>,
   patch: Partial<Track>
 ): void {
-  const ids = new Set(trackIds);
+  patchEachTrackInCache(queryClient, new Map(Array.from(trackIds, (id) => [id, patch])));
+}
+
+/**
+ * キャッシュにあるすべての曲の一覧の中の曲を、曲ごとに違う値で書き換える
+ * @param patches - 曲のIDごとの、書き換える項目
+ */
+export function patchEachTrackInCache(queryClient: QueryClient, patches: TrackPatches): void {
   queryClient.setQueriesData<TrackQueryData>({ queryKey: queryKeys.tracks.all }, (data) =>
-    patchTracksData(data, ids, patch)
+    patchTracksData(data, patches)
   );
 }
 

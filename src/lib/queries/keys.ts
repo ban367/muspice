@@ -29,6 +29,7 @@ export const queryKeys = {
     artistAlbums: (artist: string) => ['tracks', 'artistAlbums', artist] as const,
     albumArtistAlbums: (artist: string | null) => ['tracks', 'albumArtistAlbums', artist] as const,
     genre: (genre: string) => ['tracks', 'genre', genre] as const,
+    composer: (composer: string) => ['tracks', 'composer', composer] as const,
     playlists: ['tracks', 'playlist'] as const,
     playlist: (playlistId: string) => ['tracks', 'playlist', playlistId] as const,
     /** オートプレイリストの曲（条件に合う曲。ADR-127） */
@@ -37,7 +38,7 @@ export const queryKeys = {
       ['tracks', 'smartPlaylist', smartPlaylistId] as const
   },
 
-  /** アルバム・アーティスト・ジャンルの一覧（名前・曲数・代表の曲。曲は含まない） */
+  /** アルバム・アーティスト・ジャンル・作曲者の一覧（名前・曲数・代表の曲。曲は含まない） */
   albums: {
     list: ['albums', 'list'] as const
   },
@@ -46,6 +47,9 @@ export const queryKeys = {
   },
   genres: {
     list: ['genres', 'list'] as const
+  },
+  composers: {
+    list: ['composers', 'list'] as const
   },
 
   /** ユニーク値一覧（フィルタの選択肢） */
@@ -66,6 +70,9 @@ export const queryKeys = {
     all: ['trackTags'] as const,
     track: (trackId: string) => ['trackTags', trackId] as const
   },
+
+  /** 直近のタグの書き込みの一覧（元に戻すため。ADR-178） */
+  tagWriteHistory: ['tagWriteHistory'] as const,
 
   /** 曲の歌詞（同じ名前の`.lrc`ファイルか、埋め込みの歌詞。ファイルから読む） */
   trackLyrics: {
@@ -114,6 +121,9 @@ export const queryKeys = {
   musicFolder: ['musicFolder'] as const,
   /** ライブラリから削除した曲（ファイルは残して、ライブラリからだけ外した曲） */
   removedTracks: ['removedTracks'] as const,
+
+  /** 自動のバックアップの、追加の保存先の状態 */
+  backupFolder: ['backupFolder'] as const,
 
   /** 転送先デバイス（SDカードなどのフォルダ） */
   syncDevices: ['syncDevices'] as const,

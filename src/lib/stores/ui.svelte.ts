@@ -77,7 +77,7 @@ function defaultColumnWidth(column: WidthColumn): number {
 export type DisplayMode = 'grid' | 'list';
 
 /** グリッド表示とリスト表示を切り替えられる画面 */
-export type DisplayModePage = 'songs' | 'albums' | 'artists' | 'genres';
+export type DisplayModePage = 'songs' | 'albums' | 'artists' | 'genres' | 'composers';
 
 /** 画面ごとの表示モード */
 export type DisplayModes = Record<DisplayModePage, DisplayMode>;
@@ -87,7 +87,9 @@ const DEFAULT_DISPLAY_MODES: DisplayModes = {
   songs: 'list',
   albums: 'list',
   artists: 'list',
-  genres: 'grid'
+  genres: 'grid',
+  // 作曲者は数が多く、名前で探すため、リストで始める
+  composers: 'list'
 };
 
 const loadJson = readStoredJson;
@@ -169,6 +171,9 @@ class UiState {
 
   /** Aboutダイアログの開閉 */
   isAboutDialogOpen = $state(false);
+
+  /** キーボードショートカットの一覧の開閉 */
+  isShortcutsDialogOpen = $state(false);
 
   /** Now Playingの画面（再生中の曲を大きく表示し、歌詞を出す）を開いているか */
   isNowPlayingOpen = $state(false);

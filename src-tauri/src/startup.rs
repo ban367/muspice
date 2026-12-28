@@ -62,10 +62,13 @@ impl StartupNotices {
 
     /// 預かっている知らせを取り出す（取り出した分は、手放す）
     pub fn take(&self) -> Vec<StartupNotice> {
-        self.0
+        let mut notices = self
+            .0
             .lock()
-            .map(|mut notices| std::mem::take(&mut *notices))
-            .unwrap_or_default()
+            // ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは、知らせだけ。
+            // ADR-158）
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *notices)
     }
 }
 

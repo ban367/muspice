@@ -8,11 +8,34 @@
 
 /** 修飾キー（文字列での順） */
 const MODIFIERS = [
-  { name: 'shift', label: 'Shift', pressed: (event: KeyboardEventLike) => event.shiftKey },
-  { name: 'control', label: 'Control', pressed: (event: KeyboardEventLike) => event.ctrlKey },
-  { name: 'alt', label: 'Option', pressed: (event: KeyboardEventLike) => event.altKey },
-  { name: 'super', label: 'Command', pressed: (event: KeyboardEventLike) => event.metaKey }
+  {
+    name: 'shift',
+    label: 'Shift',
+    symbol: '⇧',
+    pressed: (event: KeyboardEventLike) => event.shiftKey
+  },
+  {
+    name: 'control',
+    label: 'Control',
+    symbol: '⌃',
+    pressed: (event: KeyboardEventLike) => event.ctrlKey
+  },
+  {
+    name: 'alt',
+    label: 'Option',
+    symbol: '⌥',
+    pressed: (event: KeyboardEventLike) => event.altKey
+  },
+  {
+    name: 'super',
+    label: 'Command',
+    symbol: '⌘',
+    pressed: (event: KeyboardEventLike) => event.metaKey
+  }
 ] as const;
+
+/** 修飾キーの名前（割り当ての文字列の中の名前） */
+export type ModifierName = (typeof MODIFIERS)[number]['name'];
 
 /** 表示の順（macOSの⌃⌥⇧⌘の順） */
 const DISPLAY_ORDER = ['control', 'alt', 'shift', 'super'] as const;
@@ -46,7 +69,7 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 /** キーの表示名（使えないキーはnull） */
-function keyLabel(code: string): string | null {
+export function keyLabel(code: string): string | null {
   const letter = /^Key([A-Z])$/.exec(code);
   if (letter) return letter[1];
   const digit = /^Digit([0-9])$/.exec(code);
@@ -96,6 +119,22 @@ export function shortcutKeyNames(shortcut: string): string[] {
     (name) => MODIFIERS.find((modifier) => modifier.name === name)?.label ?? name
   );
   return [...names, label];
+}
+
+/** 修飾キーを、記号にする（macOSの⌃⌥⇧⌘の順） */
+export function modifierSymbols(modifiers: readonly ModifierName[]): string[] {
+  return DISPLAY_ORDER.filter((name) => modifiers.includes(name)).map(
+    (name) => MODIFIERS.find((modifier) => modifier.name === name)?.symbol ?? name
+  );
+}
+
+/** 割り当ての文字列を、記号とキーの名前にする（例: `['⌃', '⌥', 'P']`。読めなければ空） */
+export function shortcutKeySymbols(shortcut: string): string[] {
+  const parts = shortcut.split('+');
+  const label = keyLabel(parts.pop() ?? '');
+  if (label === null) return [];
+  const names = parts.map((part) => part.toLowerCase());
+  return [...modifierSymbols(DISPLAY_ORDER.filter((name) => names.includes(name))), label];
 }
 
 /** ほかのアプリの操作と重なりにくくするのに要る、修飾キー（Control・Option・Command）の数 */

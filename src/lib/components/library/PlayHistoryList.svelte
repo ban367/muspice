@@ -5,11 +5,14 @@
   - 行は履歴の1件ごとに見分ける（選択・キー操作は、曲ではなく行が単位）
   - 再生・キューへの追加・プレイリストへの追加などは、選んだ行の曲（重複なし）を対象にする
   - 最後に選んだ行の曲を、右サイドバーの曲情報パネルに出す
+  - 選んだ行の履歴は、右クリックのメニューかDeleteキーで消せる（その分の再生回数も減る。ADR-183）
   - 見出しと曲の行は同じ高さにする（VirtualListは、行の高さがすべて同じとして扱う）
 -->
 <script lang="ts">
+  import { useQueryClient } from '@tanstack/svelte-query';
   import { idSetOf, indexById, setOf } from '#lib/utils/collections.js';
   import { player, playNow } from '#lib/stores/player.svelte.js';
+  import { deletePlayHistory } from '#lib/queries/tracks.js';
   import { followSelectedTrack } from '#lib/stores/ui.svelte.js';
   import { formatDateWithWeekday, formatDuration, formatTime } from '#lib/utils/format.js';
   import type { PlayHistoryEntry, Track } from '#lib/types/models.js';
@@ -30,14 +33,25 @@
   interface Props {
     /** 再生履歴（新しい順。未取得ならnull） */
     entries: PlayHistoryEntry[] | null;
-    /** 全曲の一覧（未取得ならnull） */
+    /** 全曲の一覧（未取得ならnull。検索・フィルタで絞り込んだ時は、その曲の履歴だけを出す） */
     tracks: Track[] | null;
+    /** 検索かフィルタで絞り込んでいるか（合う曲がない時の文を変える） */
+    isNarrowed?: boolean;
     isLoading?: boolean;
     isError?: boolean;
     error?: Error | null;
   }
 
-  let { entries, tracks, isLoading = false, isError = false, error = null }: Props = $props();
+  let {
+    entries,
+    tracks,
+    isNarrowed = false,
+    isLoading = false,
+    isError = false,
+    error = null
+  }: Props = $props();
+
+  const queryClient = useQueryClient();
 
   // 行の高さ（見出しと曲の行で同じにする）
   const ROW_HEIGHT = 36;
@@ -53,8 +67,9 @@
 
   // 行の選択（クリック・キーボード）。見出しは選択の対象にしない
   const selection = new TrackSelection(() => playRows);
+  const selectedRows = $derived(playRows.filter((row) => selection.has(row.id)));
   /** 選択中の行の曲（重複なし・表示順） */
-  const selectedTracks = $derived(distinctTracks(playRows.filter((row) => selection.has(row.id))));
+  const selectedTracks = $derived(distinctTracks(selectedRows));
   const selectedTrackIds = $derived(idSetOf(selectedTracks));
 
   // 選んでいる行の曲を、曲情報パネルに出す
@@ -89,8 +104,27 @@
     if (row) playNow([row.track]);
   }
 
-  /** 一覧のキーボード操作（矢印キーで選択を移す・Enterで再生する） */
+  /** 選択中の行の履歴を消す（通知の「元に戻す」で戻せる。失敗はトースト通知する） */
+  function deleteSelected() {
+    const entryIds = selectedRows.map((row) => row.entryId);
+    if (entryIds.length === 0) return;
+    selection.clear();
+    void deletePlayHistory(queryClient, entryIds);
+  }
+
+  /** 一覧のキーボード操作（矢印キーで選択を移す・Enterで再生する・Deleteで履歴を消す） */
   function handleListKeydown(event: KeyboardEvent) {
+    if (
+      (event.key === 'Delete' || event.key === 'Backspace') &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      selectedRows.length > 0
+    ) {
+      event.preventDefault();
+      deleteSelected();
+      return;
+    }
     handleTrackListKeydown(event, selection, {
       onActivate: playRow,
       // 移動先の行は描画されていないことがあるため、一覧の中の位置でスクロールする
@@ -204,8 +238,10 @@
     {:else}
       <div class="empty-state">
         <Icon name="clock" class="w-16 h-16 text-text-dimmed/50 mb-4" />
-        <p>{m.library.noPlayHistory}</p>
-        <p class="text-sm text-text-dimmed">{m.library.noPlayHistoryHint}</p>
+        <p>{isNarrowed ? m.library.noMatches : m.library.noPlayHistory}</p>
+        <p class="text-sm text-text-dimmed">
+          {isNarrowed ? m.library.noMatchesInListHint : m.library.noPlayHistoryHint}
+        </p>
       </div>
     {/if}
   </div>
@@ -220,6 +256,8 @@
     {selectedTrackIds}
     onClose={() => (contextMenu = null)}
     onDeleteClose={() => selection.clear()}
+    onRemoveFromList={deleteSelected}
+    removeFromListLabel={m.library.deleteFromPlayHistory}
   />
 {/if}
 

@@ -31,6 +31,7 @@ export const en: Messages = {
     unknownArtist: 'Unknown Artist',
     unknownAlbum: 'Unknown Album',
     unknownGenre: 'Unknown Genre',
+    unknownComposer: 'Unknown Composer',
     fileMissing: 'File not found',
     more: 'More',
     play: 'Play',
@@ -84,7 +85,16 @@ export const en: Messages = {
     titleSort: 'Sort Title',
     artistSort: 'Sort Artist',
     albumArtistSort: 'Sort Album Artist',
-    albumSort: 'Sort Album'
+    albumSort: 'Sort Album',
+    releaseDate: 'Year / Date',
+    originalDate: 'Original Release Date',
+    lyricist: 'Lyricist',
+    conductor: 'Conductor',
+    remixer: 'Remixer',
+    label: 'Label',
+    copyright: 'Copyright',
+    work: 'Work',
+    movement: 'Movement'
   },
 
   format: {
@@ -160,6 +170,8 @@ export const en: Messages = {
       imageNotJpegOrPng: 'Choose a JPEG or PNG image.',
       imageTooLarge: 'The image is too large.',
       yearOutOfRange: 'The year must be between 1000 and 9999.',
+      dateInvalid:
+        'Enter a date as a year, a year and month, or a full date, such as 1999, 1999-05 or 1999-05-03.',
       bpmOutOfRange: 'BPM must be between 1 and 999.',
       ratingInvalid: 'The rating must be between 0 and 5 stars, in steps of 0.5.',
       musicFolderNotRemovable:
@@ -174,6 +186,10 @@ export const en: Messages = {
         'A folder is waiting for you to choose how to import it (reference or copy). Choose or cancel first, then import.',
       libraryXmlNoTracks:
         'This file has no tracks that can be imported. Choose a library XML file in the iTunes format.',
+      backupFolderInAppData:
+        "A folder inside the app data folder can't be used as the additional backup folder.",
+      backupFolderMissing:
+        'The additional backup folder is not found. Check the connection to the drive.',
       locateFileInLibrary: 'The chosen file is already in the library as another track.',
       locateFileUnsupported: 'The chosen file is not a supported music file.',
       locateFileAlreadyFound: "This track's file has already been found.",
@@ -204,8 +220,12 @@ export const en: Messages = {
     fetchAlbums: 'Loading albums',
     fetchArtists: 'Loading artists',
     fetchGenres: 'Loading genres',
+    fetchComposers: 'Loading composers',
     setFavorite: 'Updating favorites',
     setRating: 'Setting rating',
+    resetPlayCounts: 'Resetting play counts',
+    deletePlayHistory: 'Deleting play history',
+    restorePlays: 'Restoring the plays',
     deleteTracks: 'Deleting tracks',
     deleteTracksAndFiles: 'Deleting tracks and files',
     reloadLibrary: 'Reloading the library',
@@ -213,6 +233,7 @@ export const en: Messages = {
     musicAnalysis: 'Analyzing tracks',
     convert: 'Converting',
     showInFolder: 'Showing the file',
+    copyTracks: 'Copying the tracks',
     fetchPlaylists: 'Loading playlists',
     fetchSmartPlaylists: 'Loading auto playlists',
     createSmartPlaylist: 'Creating auto playlist',
@@ -236,6 +257,7 @@ export const en: Messages = {
     importM3u: 'Importing playlists',
     importLibraryXml: 'Importing the library XML',
     exportLibrary: 'Exporting the library',
+    undoTagWrite: 'Undoing the tag changes',
     exportM3u: 'Exporting the playlist',
     fetchAlbumArtInfo: 'Loading the album art details',
     loadSettings: 'Loading settings',
@@ -256,6 +278,10 @@ export const en: Messages = {
     exportLibraryBackup: 'Saving the backup',
     planLibraryRestore: 'Checking the backup',
     restoreLibraryBackup: 'Restoring from the backup',
+    fetchBackupFolder: 'Loading the additional backup folder',
+    chooseBackupFolder: 'Choosing the additional backup folder',
+    clearBackupFolder: 'Removing the additional backup folder',
+    showBackupFolder: 'Showing the additional backup folder',
     removeMissingTracks: 'Removing missing tracks',
     locateTrackFile: 'Locating the file',
     findMissingTracksInFolder: 'Searching for missing tracks',
@@ -285,6 +311,12 @@ export const en: Messages = {
     cueTracksSkipped: (count) =>
       `Skipped ${plural(count, 'cue sheet track', 'cue sheet tracks')}, which this action does not support`,
     tracksAlreadyInPlaylist: (name) => `Already in "${name}"`,
+    playCountsReset: (count) => `Reset the play count of ${plural(count, 'track', 'tracks')}`,
+    playHistoryDeleted: (count) =>
+      `Deleted ${plural(count, 'play', 'plays')} from the history and lowered the play counts to match`,
+    playHistoryCleared: (count) =>
+      `Deleted the whole play history (${plural(count, 'play', 'plays')})`,
+    playsRestored: 'Restored the plays',
     tracksRemovedFromPlaylist: (count) =>
       `Removed ${plural(count, 'track', 'tracks')} from the playlist`,
     tracksRestoredToPlaylist: (count) =>
@@ -314,7 +346,15 @@ export const en: Messages = {
         : `Deleted ${count} tracks and moved their files to the Trash`,
     tracksPartiallyDeleted: (deleted, failed) =>
       `Deleted ${plural(deleted, 'track', 'tracks')} (${failed} could not be deleted)`,
-    allTracksDeleteFailed: 'Failed to delete all of the tracks'
+    allTracksDeleteFailed: 'Failed to delete all of the tracks',
+    tracksRated: (count) => `Changed the rating of ${plural(count, 'track', 'tracks')}`,
+    tracksPartiallyRated: (rated, failed) =>
+      `Changed the rating of ${plural(rated, 'track', 'tracks')} (${failed} could not be changed)`,
+    allTracksRatingFailed: 'Failed to change the rating',
+    tracksCopied: (count) => `Copied ${plural(count, 'track', 'tracks')}`,
+    tracksPartiallyCopied: (copied, missing) =>
+      `Copied ${plural(copied, 'track', 'tracks')} (only the names of ${missing} missing)`,
+    onlyTrackNamesCopied: 'Copied only the names because the files are missing'
   },
 
   validation: {
@@ -322,6 +362,8 @@ export const en: Messages = {
       `${field} must be ${maxLength} characters or fewer (currently ${length})`,
     numberOutOfRange: (field, min, max) =>
       `${field} must be a whole number between ${min} and ${max}`,
+    dateInvalid: (field) =>
+      `${field} must be a year, a year and month, or a full date, such as 1999, 1999-05 or 1999-05-03`,
     playlistNameRequired: 'Enter a playlist name',
     playlistNameTooLong: 'The playlist name must be 100 characters or fewer',
     playlistNameInvalid: 'The playlist name contains characters that cannot be used',
@@ -372,7 +414,9 @@ export const en: Messages = {
     mute: 'Mute',
     unmuteTitle: 'Unmute (M)',
     unmute: 'Unmute',
-    volume: 'Volume'
+    volume: 'Volume',
+    volumeTitle: 'Volume (⌘↑ / ⌘↓)',
+    outputDeviceLost: 'Paused because the output device was disconnected'
   },
 
   sidebar: {
@@ -383,6 +427,7 @@ export const en: Messages = {
     artists: 'Artists',
     genres: 'Genres',
     expandGenres: 'Expand genres',
+    composers: 'Composers',
     library: 'Library',
     favorites: 'Favorites',
     playHistory: 'Play History',
@@ -485,7 +530,9 @@ export const en: Messages = {
   miniPlayer: {
     title: 'Mini Player',
     enter: 'Switch to the mini player',
+    enterTitle: 'Switch to the mini player (⇧⌘M)',
     exit: 'Return to the full window',
+    exitTitle: 'Return to the full window (⇧⌘M)',
     alwaysOnTop: 'Always on top',
     switchFailed: 'Switching the mini player'
   },
@@ -596,7 +643,7 @@ export const en: Messages = {
     loadingTracks: 'Loading songs...',
     noTracks: 'The songs to edit were not found. They may have been removed from the library',
     bulkHint:
-      'Empty fields are left unchanged. Fill in only the fields you want to change. The title (and its sort name), track number and lyrics are edited one track at a time.',
+      'Empty fields are left unchanged. Fill in only the fields you want to change. The title (and its sort name), track number, lyrics and movement are edited one track at a time.',
     bulkPartiallyFailed: (updated, failed) =>
       `Updated ${plural(updated, 'track', 'tracks')} (${failed} could not be written to the file)`,
     bulkAllFailed: (reason) => `Could not write to the files: ${reason}`,
@@ -605,12 +652,17 @@ export const en: Messages = {
     artistPlaceholder: 'Artist',
     albumPlaceholder: 'Album',
     genrePlaceholder: 'Genre',
-    multiValueHint: 'Separate multiple artists or genres with ";" (for example: Rock; Pop).',
-    yearPlaceholder: 'e.g. 2023',
+    multiValueHint:
+      'Separate multiple artists, genres or composers with ";" (for example: Rock; Pop).',
+    detailsMultiValueHint: 'Separate multiple lyricists, conductors, remixers or labels with ";".',
+    releaseDatePlaceholder: 'e.g. 2023-04-05',
+    originalDatePlaceholder: 'e.g. 1987 or 1987-06-05',
+    workHeading: 'Work (classical music, etc.)',
     writesToFile: 'Changes are written to the tags of the music files',
     /** タブ */
     tabs: {
       tags: 'Tags',
+      details: 'Details',
       sort: 'Sorting',
       lyrics: 'Lyrics',
       albumArt: 'Album Art',
@@ -805,7 +857,12 @@ export const en: Messages = {
   },
   tagTools: {
     title: (count) => `Tag Tools (${plural(count, 'track', 'tracks')})`,
-    tabs: { fileName: 'From File Name', renumber: 'Renumber', replace: 'Find & Replace' },
+    tabs: {
+      fileName: 'From File Name',
+      renumber: 'Renumber',
+      replace: 'Find & Replace',
+      history: 'Recent Changes'
+    },
     pattern: 'Pattern',
     patternPreset: 'Examples',
     patternHint:
@@ -856,6 +913,36 @@ export const en: Messages = {
       numberOutOfRange: 'Track numbers must be between 1 and 999',
       noFields: 'Choose at least one field',
       tooLong: 'A value would be too long after the change'
+    }
+  },
+
+  tagUndo: {
+    hint: 'You can undo the last 10 tag changes (track edits, multi-track edits, and Tag Tools). Fields changed again afterwards are left as they are. Rating and album art changes cannot be undone.',
+    empty: 'No tag changes yet',
+    kinds: {
+      single: 'Track edit',
+      bulk: 'Multi-track edit',
+      tools: 'Tag Tools',
+      undo: 'Undo'
+    },
+    tracks: (firstFileName, count) =>
+      count > 1
+        ? `${firstFileName} and ${plural(count - 1, 'more track', 'more tracks')}`
+        : firstFileName,
+    fields: (names) => names.join(', '),
+    undoWrite: (date) => `Undo the changes made on ${date}`,
+    running: 'Undoing the tag changes...',
+    restored: (count) => `Restored the tags of ${plural(count, 'track', 'tracks')}`,
+    resultTitle: 'Undo Result',
+    partiallyRestored: (count) =>
+      `Restored the tags of ${plural(count, 'track', 'tracks')}. The following could not be restored (they stay in Recent Changes, so you can try again later).`,
+    noneRestored:
+      'The tags could not be restored (they stay in Recent Changes, so you can try again later).',
+    reasons: {
+      changed: (fields) => `Changed again afterwards, so left as is (${fields.join(', ')})`,
+      notInLibrary: 'The track is not in the library',
+      fileMissing: 'File not found',
+      writeFailed: (reason) => `Could not write to the file: ${reason}`
     }
   },
 
@@ -916,7 +1003,7 @@ export const en: Messages = {
     description:
       'Imports play counts, last played dates, dates added and favorites, which are not stored in file tags, from the library XML (iTunes format) written by MusicBee or iTunes / Music. Tracks are matched by the file name and the names of the folders above it, so import the tracks into the library first',
     rules:
-      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding)',
+      'Play and skip counts take the larger value, the last played date the newer one and the date added the older one (importing again never keeps adding; play counts you have reset go back to those in the XML)',
     musicBeeHint:
       'In MusicBee, enable the option to export the library as an iTunes-formatted XML file in the Library preferences; the XML is created next to the library file',
     includePlaylists: 'Also import playlists (a number is added to the name when it is taken)',
@@ -941,12 +1028,18 @@ export const en: Messages = {
     fileOrganize: 'Organize Files...',
     loudnessScan: 'Analyze Loudness...',
     convert: 'Convert Format...',
+    copy: 'Copy',
     showInFolder: 'Show in Folder',
     locateFile: 'Locate File...',
     locateUnavailableForCue:
       'A file location can\'t be set for a cue sheet track. Relink it with "Search in Folder..." on the Missing Songs page.',
     goToAlbum: 'Go to Album',
     goToArtist: 'Go to Artist',
+    goToComposer: 'Go to Composer',
+    noRating: 'None',
+    /** 再生回数・スキップ回数・最後に再生した日時を、一度も再生していない状態に戻す */
+    resetPlayCounts: 'Reset Play Count',
+    ratingResultTitle: 'Rating Result',
     deleteEllipsis: 'Delete...',
     addToPlaylist: 'Add to Playlist',
     noPlaylists: 'No playlists',
@@ -1079,6 +1172,57 @@ export const en: Messages = {
       `Could not register the global shortcuts (${actions}). Another app is using them. You can assign different keys under General in Settings`
   },
 
+  shortcuts: {
+    title: 'Keyboard Shortcuts',
+    note: 'Playback keys are not available while typing',
+    groups: {
+      playback: 'Playback',
+      navigation: 'Navigation and Search',
+      list: 'Song Lists',
+      editing: 'Playlists and Editing',
+      window: 'Window'
+    },
+    items: {
+      toggle: 'Play / Pause',
+      previous: 'Previous track',
+      next: 'Next track',
+      volumeUp: 'Increase volume',
+      volumeDown: 'Decrease volume',
+      toggleMute: 'Toggle mute',
+      toggleShuffle: 'Toggle shuffle',
+      toggleRepeat: 'Toggle repeat',
+      find: 'Go to the search field',
+      revealCurrentTrack: 'Show the current track in the list',
+      closeNowPlaying: 'Close Now Playing',
+      expandTree: 'Expand / collapse an item in the folder and year lists',
+      moveSelection: 'Move the selection (← → in grid view and similar)',
+      moveToEnds: 'Go to the first / last song',
+      extendSelection: 'Extend the selection',
+      selectAll: 'Select all',
+      copyTracks: 'Copy the selected songs (files and names)',
+      activate: 'Play the selected song / open the item',
+      removeFromList: 'Remove from the playlist, the queue or the play history',
+      showInFinder: 'Show in Finder',
+      rate: 'Rate (0 clears the rating, 1–5 set the stars)',
+      newPlaylist: 'New playlist',
+      newSmartPlaylist: 'New auto playlist',
+      importFolder: 'Import a folder',
+      importFiles: 'Import files',
+      editTrackInfo: 'Edit song info',
+      editAdjacentTrack: 'Go to the previous / next song in the editor',
+      toggleSidebar: 'Show / hide the sidebar',
+      toggleMiniPlayer: 'Toggle the mini player',
+      toggleFullscreen: 'Toggle full screen',
+      settings: 'Open Settings',
+      showShortcuts: 'Show keyboard shortcuts'
+    },
+    or: '/',
+    rangeTo: '–',
+    globalGroup: 'While Using Other Apps (Global Shortcuts)',
+    globalDisabled: 'Turned off. You can turn them on under General in Settings',
+    globalNone: 'No keys assigned. You can assign them under General in Settings'
+  },
+
   about: {
     title: 'About Muspice',
     version: (version) => `Version ${version}`,
@@ -1104,20 +1248,25 @@ export const en: Messages = {
     albums: 'Albums',
     artists: 'Artists',
     genres: 'Genres',
+    composers: 'Composers',
     songCount: (count) => plural(count, 'song', 'songs'),
     albumCount: (count) => plural(count, 'album', 'albums'),
     artistCount: (count) => plural(count, 'artist', 'artists'),
     genreCount: (count) => plural(count, 'genre', 'genres'),
+    composerCount: (count) => plural(count, 'composer', 'composers'),
     albumSummary: (count) => plural(count, 'album', 'albums'),
     artistSummary: (count) => plural(count, 'artist', 'artists'),
     genreSummary: (count) => plural(count, 'genre', 'genres'),
+    composerSummary: (count) => plural(count, 'composer', 'composers'),
     searchSongs: 'Search songs...',
+    searchInList: 'Search this list...',
     recentlyAdded: 'Recently Added',
     selectFolder: 'Select a folder',
     selectYear: 'Select a decade or a year',
     decade: (decade) => `${decade}s`,
     unknownYear: 'Unknown year',
     columnBrowser: 'Column Browser',
+    browserColumnsHint: 'Right-click to choose the columns to show',
     browserAll: (count) => `All (${count})`,
     filters: {
       button: 'Filter',
@@ -1131,11 +1280,21 @@ export const en: Messages = {
     },
     noMatches: 'No songs match',
     noMatchesHint: 'Change the search, the filters or the column browser selection',
+    noMatchesInListHint: 'Change the search or the filters',
     clearFilters: 'Clear Filters',
     filteredCount: (count, total) => `${count} of ${plural(total, 'song', 'songs')}`,
+    albumSort: {
+      title: 'Sort Albums By',
+      name: 'Name',
+      ascending: 'Ascending',
+      descending: 'Descending',
+      current: (field, descending) =>
+        `Album order: ${field} (${descending ? 'descending' : 'ascending'})`
+    },
     searchAlbums: 'Search albums...',
     searchArtists: 'Search artists...',
     searchGenres: 'Search genres...',
+    searchComposers: 'Search composers...',
     search: 'Search...',
     clearSearch: 'Clear search',
     selectAlbumArtist: 'Select an album artist',
@@ -1153,15 +1312,21 @@ export const en: Messages = {
     noArtistsHint: 'Import music to add artists',
     noGenres: 'No genres',
     noGenresHint: 'Import music to add genres',
+    noComposers: 'No songs have a composer',
+    noComposersHint: 'You can enter composers in the track editor',
     playAlbum: 'Play album',
     playArtist: 'Play artist',
     playGenre: 'Play genre',
+    playComposer: 'Play songs by this composer',
     albumsAndTracks: (albums, tracks) =>
       `${plural(albums, 'album', 'albums')} · ${plural(tracks, 'track', 'tracks')}`,
     stars: (count) => plural(count, 'star', 'stars'),
     genreList: 'Genres',
     noTracksInGenre: 'No songs in this genre',
     noTracksInGenreHint: 'Select another genre',
+    composerList: 'Composers',
+    noTracksByComposer: 'No songs by this composer',
+    noTracksByComposerHint: 'Select another composer',
     noMostPlayed: 'No most played songs yet',
     noMostPlayedHint: 'A play is counted once you listen to half of a song or 4 minutes',
     duplicates: 'Duplicates',
@@ -1198,7 +1363,12 @@ export const en: Messages = {
     today: 'Today',
     yesterday: 'Yesterday',
     /** 再生履歴の、再生した時刻の列 */
-    playedAt: 'Time'
+    playedAt: 'Time',
+    /** 選んだ再生履歴を消す（右クリックのメニュー） */
+    deleteFromPlayHistory: 'Delete from Play History',
+    clearPlayHistory: 'Delete All History...',
+    clearPlayHistoryConfirm: (count: number) =>
+      `Delete the whole play history (${count} ${count === 1 ? 'play' : 'plays'})? This cannot be undone. Play counts and last played dates are not changed.`
   },
 
   playlists: {
@@ -1268,8 +1438,19 @@ export const en: Messages = {
     ruleOp: 'Comparison',
     ruleValue: 'Value',
     ruleValueTo: 'Upper value',
+    ruleDateFrom: 'First day of the range',
+    ruleDateTo: 'Last day of the range',
     addRule: 'Add Rule',
     removeRule: 'Remove rule',
+    addGroup: 'Add Group',
+    addGroupTitle: 'Add a group of rules (each group can match all or any of its rules)',
+    removeGroup: 'Remove group',
+    group: 'Group of rules',
+    groupMatchModes: {
+      all: 'Matching all of these rules',
+      any: 'Matching any of these rules'
+    },
+    dateRangeHint: 'A date range can have only one date (on or after it, or on or before it).',
     noRules: 'With no rules, every track in the library matches.',
     textHint: 'Case, character width, and hiragana/katakana differences are ignored.',
     limit: 'Limit the number of tracks',
@@ -1308,15 +1489,22 @@ export const en: Messages = {
         isNot: 'is not',
         atLeast: 'is at least',
         atMost: 'is at most',
-        between: 'is between'
+        between: 'is between',
+        isEmpty: 'is empty',
+        isNotEmpty: 'is not empty'
       },
       date: {
         inLast: 'is in the last N days',
         notInLast: 'is not in the last N days',
+        between: 'is in the date range',
         isEmpty: 'is empty (never played)',
         isNotEmpty: 'is not empty'
       },
       favorite: {
+        is: 'is true',
+        isNot: 'is false'
+      },
+      compilation: {
         is: 'is true',
         isNot: 'is false'
       },
@@ -1360,7 +1548,9 @@ export const en: Messages = {
         isNot: (value: string) => `not ${value}`,
         atLeast: (value: string) => `${value} or more`,
         atMost: (value: string) => `${value} or less`,
-        between: (value: string, valueTo: string) => `${value} to ${valueTo}`
+        between: (value: string, valueTo: string) => `${value} to ${valueTo}`,
+        isEmpty: () => 'none',
+        isNotEmpty: () => 'any'
       },
       date: {
         inLast: (days: number) => `in the last ${plural(days, 'day', 'days')}`,
@@ -1368,7 +1558,16 @@ export const en: Messages = {
         isEmpty: () => 'none',
         isNotEmpty: () => 'any'
       },
+      dateRange: (from: string | null, to: string | null) =>
+        to === null
+          ? `on or after ${from}`
+          : from === null
+            ? `on or before ${to}`
+            : `${from} to ${to}`,
       favorite: (value: boolean) => (value ? 'Favorite' : 'Not a favorite'),
+      compilation: (value: boolean) => (value ? 'Compilation' : 'Not a compilation'),
+      group: (rules: string[], matchMode: 'all' | 'any') =>
+        rules.join(matchMode === 'all' ? ' and ' : ' or '),
       inMusicFolder: (value: boolean) =>
         value ? 'In the music folder' : 'Outside the music folder',
       key: {
@@ -1396,6 +1595,9 @@ export const en: Messages = {
       ratingInvalid: 'Choose a rating from 0 to 5 stars',
       rangeInvalid: 'Enter the range from the smaller value to the larger value',
       daysInvalid: 'Enter a number of days from 1 to 36500',
+      dateRequired: 'Enter the first or the last day of the range',
+      dateInvalid: 'Enter valid dates for the range (from the year 1900 to 2999)',
+      dateRangeInvalid: 'The first day of the range must not be after the last day',
       limitInvalid: 'Enter a limit from 1 to 100000',
       tooManyRules: 'Too many rules (up to 50)',
       playlistRequired: 'Choose a playlist for the rule',
@@ -1480,6 +1682,9 @@ export const en: Messages = {
     outputDeviceDisconnected: 'Disconnected device',
     outputDeviceHint:
       'The device that plays the sound. While the selected device is disconnected, the system default device is used. Changing it during playback continues from the same position.',
+    resumeLongTracks: 'Resume long tracks where you left off',
+    resumeLongTracksHint:
+      'Songs of 20 minutes or longer and audiobooks (.m4b) start from where you stopped. Once you reach the end, they start from the beginning again. To go back to the beginning at any time, press Previous.',
     autoSync: 'Automatic updates',
     watchFolders: 'Watch folders for changes',
     watchFoldersHint:
@@ -1625,6 +1830,28 @@ export const en: Messages = {
     autoBackup: 'Back up automatically',
     autoBackupHint: (keep) =>
       `Makes a backup in the app data folder once a day and keeps the newest ${keep}. "Restore from Backup..." opens this folder.`,
+    folderTitle: 'Additional folder for automatic backups',
+    folderHint: (keep) =>
+      `Also makes the automatic backups in the folder you choose. With an external drive or a NAS, the library data survives a failure of this Mac's disk. The newest ${keep} backups made on this Mac are kept, and other files are never deleted.`,
+    folderNotSet: 'Not chosen',
+    folderPick: 'Choose Folder...',
+    folderChange: 'Change Folder...',
+    folderShow: 'Show in Finder',
+    folderClear: 'Remove',
+    folderCleared: 'Removed the additional folder (the backups in it are kept)',
+    folderRunning: 'Making a backup...',
+    folderLastBackup: (at) => `Last backup: ${at}`,
+    folderNoBackup: 'No backup has been made in this folder yet',
+    folderDisabled: 'No backups are made while "Back up automatically" is off',
+    folderFailure: (reason, since) =>
+      `${reason} (no backups since ${since}; trying again every hour)`,
+    folderProblems: {
+      notFound: 'The folder is not found. Check the connection to the drive or network',
+      notWritable: 'The folder cannot be written to. Check its permissions',
+      noSpace: 'There is not enough free space',
+      notResponding: 'The folder is not responding. Check the connection to the drive or network',
+      other: 'The backup could not be made. The details are in the log'
+    },
     restoreTitle: 'Restore from Backup',
     restoreFile: 'File',
     restoreCreatedAt: 'Created',

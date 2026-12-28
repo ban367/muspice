@@ -43,7 +43,7 @@ pub struct NowPlayingUpdate {
     pub speed: f64,
 }
 
-/// OSへ渡す、再生中の曲
+/// OSと、スクリプト（`scripting`）へ渡す、再生中の曲
 // macOS以外では渡す先がなく、読まれない
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone)]
@@ -60,6 +60,43 @@ pub struct NowPlaying {
     pub speed: f64,
     /// アルバムアート（同じ曲の間は、同じ`Arc`を渡す）
     pub artwork: Option<Arc<EmbeddedPicture>>,
+}
+
+impl NowPlaying {
+    /// プレーヤーバーの状態と、ライブラリの曲の情報から組み立てる（アルバムアートは含めない）
+    pub fn new(update: &NowPlayingUpdate, track: &Track) -> Self {
+        // 曲の長さは、再生エンジンがファイルから読んだ値を優先する（ライブラリの値は秒単位）
+        let duration = update
+            .duration
+            .filter(|duration| duration.is_finite() && *duration > 0.0)
+            .or_else(|| {
+                track
+                    .duration
+                    .filter(|duration| *duration > 0)
+                    .map(f64::from)
+            });
+        let position = if update.position.is_finite() {
+            update.position.max(0.0)
+        } else {
+            0.0
+        };
+
+        Self {
+            // プレーヤーバーと同じく、タイトルがなければファイル名を出す
+            title: non_empty(&track.title).unwrap_or_else(|| track.file_name.clone()),
+            artist: non_empty(&track.artist),
+            album: non_empty(&track.album),
+            duration,
+            position: duration.map_or(position, |duration| position.min(duration)),
+            playing: update.playing,
+            speed: if update.speed.is_finite() && update.speed > 0.0 {
+                update.speed
+            } else {
+                1.0
+            },
+            artwork: None,
+        }
+    }
 }
 
 /// OSごとの実装
@@ -208,36 +245,9 @@ impl MediaControls {
             }
         };
 
-        // 曲の長さは、再生エンジンがファイルから読んだ値を優先する（ライブラリの値は秒単位）
-        let duration = update
-            .duration
-            .filter(|duration| duration.is_finite() && *duration > 0.0)
-            .or_else(|| {
-                track
-                    .duration
-                    .filter(|duration| *duration > 0)
-                    .map(f64::from)
-            });
-        let position = if update.position.is_finite() {
-            update.position.max(0.0)
-        } else {
-            0.0
-        };
-
         self.backend.set_now_playing(Some(NowPlaying {
-            // プレーヤーバーと同じく、タイトルがなければファイル名を出す
-            title: non_empty(&track.title).unwrap_or_else(|| track.file_name.clone()),
-            artist: non_empty(&track.artist),
-            album: non_empty(&track.album),
-            duration,
-            position: duration.map_or(position, |duration| position.min(duration)),
-            playing: update.playing,
-            speed: if update.speed.is_finite() && update.speed > 0.0 {
-                update.speed
-            } else {
-                1.0
-            },
             artwork: picture,
+            ..NowPlaying::new(update, track)
         }));
     }
 

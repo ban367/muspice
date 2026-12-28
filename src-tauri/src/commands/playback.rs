@@ -6,18 +6,35 @@
 
 use super::run_blocking;
 use crate::error::{AppError, AppResult};
-use crate::media_controls::{MediaControls, NowPlayingUpdate};
+use crate::events::PlaybackControl;
+use crate::media_controls::{MediaControls, NowPlaying, NowPlayingUpdate};
 use crate::playback::{
     AlbumPosition, MAX_SPEED, MIN_SPEED, OutputDevice, PlayRequest, PlaybackEngine,
     PlaybackTrackInfo, TrackRegion,
 };
+use crate::scripting::Scripting;
 use crate::state::AppState;
 use crate::validation::validate_track_id;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
 
+/// 再生位置（秒）として受け入れられる値か確かめる
+fn validate_position(position: f64) -> AppResult<()> {
+    if !position.is_finite() || position < 0.0 {
+        return Err(AppError::Validation(
+            "再生位置が正しくありません".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// トラックIDから、再生するファイルと、音量の正規化・クロスフェードの判断に使う値を決める
-fn play_request(state: &AppState, track_id: &str, token: u32) -> AppResult<PlayRequest> {
+fn play_request(
+    state: &AppState,
+    track_id: &str,
+    token: u32,
+    start_seconds: f64,
+) -> AppResult<PlayRequest> {
     validate_track_id(track_id)?;
     let track = state.with_db(|db| crate::repository::find_track_by_id(db, track_id))?;
     let album = track
@@ -45,23 +62,28 @@ fn play_request(state: &AppState, track_id: &str, token: u32) -> AppResult<PlayR
         token,
         path,
         region,
+        start_seconds,
         replay_gain: track.replay_gain,
         album,
     })
 }
 
-/// トラックを頭から再生する（再生中の曲は止める）
+/// トラックを再生する（再生中の曲は止める）
 ///
+/// `position`は、再生を始める位置（秒。0で頭から。長い曲の続きから再生する時に使う）。曲の長さを超える
+/// 位置・移動できない位置では、頭から再生する（実際に始めた位置を返す）。
 /// `token`は、フロントエンドが再生ごとに振る番号。この曲についての`PlaybackEvent`に付いて返る。
 #[tauri::command]
 pub async fn playback_play(
     track_id: String,
     token: u32,
+    position: f64,
     app: AppHandle,
 ) -> AppResult<PlaybackTrackInfo> {
+    validate_position(position)?;
     // ファイルを開く・出力デバイスを開くのに時間がかかる場合があるため、別スレッドで待つ
     run_blocking(move || {
-        let request = play_request(&app.state::<AppState>(), &track_id, token)?;
+        let request = play_request(&app.state::<AppState>(), &track_id, token, position)?;
         app.state::<PlaybackEngine>().play(request)
     })
     .await
@@ -79,7 +101,7 @@ pub async fn playback_set_next(
 ) -> AppResult<()> {
     run_blocking(move || {
         let request = track_id
-            .map(|track_id| play_request(&app.state::<AppState>(), &track_id, token))
+            .map(|track_id| play_request(&app.state::<AppState>(), &track_id, token, 0.0))
             .transpose()?;
         app.state::<PlaybackEngine>().set_next(request)
     })
@@ -101,21 +123,35 @@ pub async fn playback_resume(engine: State<'_, PlaybackEngine>) -> AppResult<()>
 /// 再生中の曲の、指定した位置（秒）へ移動する
 #[tauri::command]
 pub async fn playback_seek(position: f64, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
-    if !position.is_finite() || position < 0.0 {
-        return Err(AppError::Validation(
-            "再生位置が正しくありません".to_string(),
-        ));
-    }
+    validate_position(position)?;
     engine.seek(position)
 }
 
 /// 音量（0.0〜1.0）を設定する
 #[tauri::command]
-pub async fn playback_set_volume(volume: f32, engine: State<'_, PlaybackEngine>) -> AppResult<()> {
+pub async fn playback_set_volume(
+    volume: f32,
+    engine: State<'_, PlaybackEngine>,
+    scripting: State<'_, Scripting>,
+) -> AppResult<()> {
     if !volume.is_finite() {
         return Err(AppError::Validation("音量が正しくありません".to_string()));
     }
+    // スクリプトから読まれた時に、今の音量を答える
+    scripting.set_volume(volume);
     engine.set_volume(volume)
+}
+
+/// フロントエンドが再生の操作（`PlaybackControl`）を受け取れるようになったことを伝え、それまでに
+/// スクリプトから届いて預かっている操作を受け取る（届いた順。受け取った分は手放す）
+///
+/// スクリプトは、アプリが起動していなくても、OSがアプリを起動して命令を渡してくる（ADR-186）。
+/// フロントエンドは、通知を聞き始めて、前回の再生状態を復元した後に、1回呼ぶ。
+#[tauri::command]
+pub async fn take_pending_playback_controls(
+    scripting: State<'_, Scripting>,
+) -> AppResult<Vec<PlaybackControl>> {
+    Ok(scripting.take_pending())
 }
 
 /// 再生速度（倍。0.5〜2.0）を設定する（音程は変えない。再生中の音にすぐに効く）
@@ -194,7 +230,8 @@ pub async fn set_now_playing(update: Option<NowPlayingUpdate>, app: AppHandle) -
     .await
 }
 
-/// 再生中の曲を、メニューバーのアイコンのメニューへ反映し、曲が変わっていたら通知する
+/// 再生中の曲を、メニューバーとDockのアイコンのメニュー・スクリプトへの答えへ反映し、曲が変わっていたら
+/// 通知する
 ///
 /// OSのNow Playing（macOSだけ）とは別に、どのOSでも行う。曲の情報を読めない場合（ライブラリから
 /// 外した曲など）は、再生している曲がないものとして扱う。
@@ -207,15 +244,22 @@ fn announce_now_playing(app: &AppHandle, update: Option<&NowPlayingUpdate>) {
     });
     let playing = update.is_some_and(|update| update.playing);
 
+    app.state::<Scripting>().set_now_playing(
+        update
+            .zip(track.as_ref())
+            .map(|(update, track)| (track, NowPlaying::new(update, track))),
+    );
     crate::tray::set_now_playing(
         app,
         track.as_ref().map(|track| crate::tray::TrayNowPlaying {
+            track_id: track.id.clone(),
             title: track
                 .title
                 .clone()
                 .unwrap_or_else(|| track.file_name.clone()),
             artist: track.artist.clone(),
             playing,
+            favorite: track.is_favorite,
         }),
     );
 

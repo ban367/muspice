@@ -308,13 +308,39 @@ fn raw_mp4_rate(ilst: Option<&Ilst>) -> Option<u8> {
     })
 }
 
+/// ファイルを読めなかった理由
+#[derive(Debug)]
+pub enum ReadError {
+    /// 解釈できない（壊れているなど）
+    Parse(FileParseError),
+    /// DRMで保護されている（再生できない。`.m4b`のオーディオブックなどにある）
+    Protected,
+}
+
+impl From<FileParseError> for ReadError {
+    fn from(error: FileParseError) -> Self {
+        Self::Parse(error)
+    }
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Parse(error) => error.fmt(f),
+            Self::Protected => f.write_str("DRMで保護されたファイルには対応していません"),
+        }
+    }
+}
+
 /// ID3v2・MP4のファイルを読み、汎用タグの評価を、loftyが丸める前の値で置き換えて返す
+///
+/// MP4は、DRMで保護されていれば読まない（音声の情報を読む時に分かる。タグだけを読む時は確かめない）。
 pub fn read_file<R: Read + Seek>(
     reader: &mut R,
     file_type: FileType,
     options: ParseOptions,
-) -> Result<TaggedFile, FileParseError> {
-    reader.rewind()?;
+) -> Result<TaggedFile, ReadError> {
+    reader.rewind().map_err(FileParseError::from)?;
     let mut popms = Vec::new();
     let mut mp4_rate = None;
     let mut tagged_file: TaggedFile = match file_type {
@@ -340,6 +366,9 @@ pub fn read_file<R: Read + Seek>(
         }
         FileType::Mp4 => {
             let file = Mp4File::read_from(reader, options)?;
+            if file.properties().is_drm_protected() {
+                return Err(ReadError::Protected);
+            }
             mp4_rate = raw_mp4_rate(file.ilst());
             file.into()
         }

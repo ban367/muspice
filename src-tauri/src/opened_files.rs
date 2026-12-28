@@ -26,7 +26,7 @@ use serde::Serialize;
 use specta::Type;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
@@ -43,6 +43,13 @@ pub struct OpenedFiles {
 /// 起動の準備が済む前に開かれたファイル
 static EARLY_PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// `EARLY_PATHS`を読み書きする（ロックを持ったままパニックしたスレッドがあっても、続ける。ADR-158）
+fn early_paths() -> MutexGuard<'static, Vec<PathBuf>> {
+    EARLY_PATHS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// 開かれたファイルの預かり場所
 #[derive(Default)]
 pub struct OpenedFilesState {
@@ -50,19 +57,23 @@ pub struct OpenedFilesState {
 }
 
 impl OpenedFilesState {
-    /// 預かっている分を取り出す（取り出した分は、手放す）
-    pub fn take(&self) -> OpenedFiles {
+    /// ロックを持ったままパニックしたスレッドがあっても、続ける（持っているのは、足していく曲と
+    /// エラーだけ。黙って何もしないと、開いたファイルが再生されずに消える。ADR-158）
+    fn lock(&self) -> MutexGuard<'_, OpenedFiles> {
         self.pending
             .lock()
-            .map(|mut pending| std::mem::take(&mut *pending))
-            .unwrap_or_default()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// 預かっている分を取り出す（取り出した分は、手放す）
+    pub fn take(&self) -> OpenedFiles {
+        std::mem::take(&mut *self.lock())
     }
 
     fn add(&self, tracks: Vec<Track>, errors: Vec<String>) {
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.tracks.extend(tracks);
-            pending.errors.extend(errors);
-        }
+        let mut pending = self.lock();
+        pending.tracks.extend(tracks);
+        pending.errors.extend(errors);
     }
 }
 
@@ -71,10 +82,7 @@ impl OpenedFilesState {
 /// - 準備が済む前に届いていたファイル（macOS。`RunEvent::Opened`）
 /// - 起動時の引数のファイル（ファイルの関連付けから起動された時、Windows・Linuxでは引数で渡される）
 pub fn open_startup_paths(app: &AppHandle) {
-    let mut paths = EARLY_PATHS
-        .lock()
-        .map(|mut early| std::mem::take(&mut *early))
-        .unwrap_or_default();
+    let mut paths = std::mem::take(&mut *early_paths());
     paths.extend(audio_file_arguments(
         std::env::args_os().skip(1).map(PathBuf::from),
     ));
@@ -95,9 +103,7 @@ fn audio_file_arguments(arguments: impl Iterator<Item = PathBuf>) -> Vec<PathBuf
 pub fn open_paths(app: &AppHandle, paths: Vec<PathBuf>) {
     // 起動の準備が済む前に届いた分は、取っておく（`open_startup_paths`が開く）
     if app.try_state::<OpenedFilesState>().is_none() {
-        if let Ok(mut early) = EARLY_PATHS.lock() {
-            early.extend(paths);
-        }
+        early_paths().extend(paths);
         return;
     }
     if paths.is_empty() {
@@ -232,6 +238,7 @@ fn import_opened(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::poison;
 
     #[test]
     fn test_take_returns_pending_files_once() {
@@ -245,6 +252,21 @@ mod tests {
         assert_eq!(taken.errors.len(), 2);
         // 取り出した分は、残らない
         assert!(is_empty(state.take()));
+    }
+
+    /// ロックを持ったままパニックしたスレッドがあっても、預かった分を失わず、足せる
+    #[test]
+    fn test_pending_files_survive_a_poisoned_lock() {
+        let state = OpenedFilesState::default();
+        state.add(Vec::new(), vec!["a.flac: 読めません".to_string()]);
+        poison(&state.pending);
+
+        state.add(Vec::new(), vec!["b.flac: 読めません".to_string()]);
+        assert_eq!(
+            state.take().errors,
+            ["a.flac: 読めません", "b.flac: 読めません"]
+        );
+        assert!(state.take().errors.is_empty());
     }
 
     /// 音楽ファイルでもフォルダでもないものは、開けなかったものとして知らせる

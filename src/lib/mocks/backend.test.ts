@@ -712,10 +712,31 @@ describe('コマンドの対応付け', () => {
 
   it('複数の引数を宣言順のとおり位置引数として受け取る', async () => {
     const trackId = mockTrackId(2);
-    await commands.setRating(trackId, 3);
+    await commands.setRating([trackId], 3);
 
     const tracks = await commands.getAllTracks();
     expect(tracks.find((track) => track.id === trackId)?.rating).toBe(3);
+  });
+
+  it('評価は、付けられない曲の理由を返して、残りの曲に付ける', async () => {
+    const missing = (await commands.getAllTracks()).find((track) => track.isMissing)!;
+    const result = await commands.setRating(
+      [mockTrackId(1), missing.id, mockTrackId(999), mockTrackId(2), mockTrackId(1)],
+      8
+    );
+
+    // 同じ曲を2回渡しても、1曲として数える
+    expect(result.updatedTrackIds).toEqual([mockTrackId(1), mockTrackId(2)]);
+    expect(result.failedTracks.map(({ trackId, error }) => [trackId, error.code])).toEqual([
+      [missing.id, 'NOT_FOUND'],
+      [mockTrackId(999), 'NOT_FOUND']
+    ]);
+    const ratings = new Map((await commands.getAllTracks()).map((t) => [t.id, t.rating]));
+    expect(ratings.get(mockTrackId(1))).toBe(8);
+    expect(ratings.get(mockTrackId(2))).toBe(8);
+    expect(ratings.get(missing.id)).toBe(missing.rating);
+
+    await expect(commands.setRating([], 8)).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('戻り値は複製され、書き換えてもバックエンドの状態に影響しない', async () => {
@@ -751,7 +772,7 @@ describe('大量のトラック', () => {
 
 describe('エラー', () => {
   it('Rust側と同じ{ code, message }形式でrejectする', async () => {
-    await expect(commands.setRating(mockTrackId(1), 11)).rejects.toEqual({
+    await expect(commands.setRating([mockTrackId(1)], 11)).rejects.toEqual({
       code: 'VALIDATION',
       message: '評価は、星0から5までを0.5刻みで指定してください'
     });
@@ -759,6 +780,28 @@ describe('エラー', () => {
       code: 'VALIDATION'
     });
     await expect(commands.setFavorite([mockTrackId(999)], true)).rejects.toMatchObject({
+      code: 'NOT_FOUND'
+    });
+  });
+});
+
+describe('曲のコピー', () => {
+  it('見つからない曲を数え、ライブラリにない曲は飛ばす', async () => {
+    const tracks = await commands.getAllTracks();
+    const missing = tracks.find((track) => track.isMissing)!;
+    const found = tracks.filter((track) => !track.isMissing).slice(0, 2);
+    const ids = [...found, missing].map((track) => track.id);
+    await expect(commands.copyTracks([...ids, mockTrackId(999)])).resolves.toEqual({
+      copiedCount: 2,
+      missingCount: 1
+    });
+    await expect(commands.copyTracks([mockTrackId(999)])).rejects.toMatchObject({
+      code: 'NOT_FOUND'
+    });
+
+    // 外へのドラッグ（コピーと同じ曲。入れるファイルはコンソールに出す）
+    await expect(commands.attachFilesToDrag(ids)).resolves.toBeNull();
+    await expect(commands.attachFilesToDrag([mockTrackId(999)])).rejects.toMatchObject({
       code: 'NOT_FOUND'
     });
   });
@@ -893,6 +936,21 @@ describe('トラック', () => {
     ).not.toContain('City Nights Collection');
     // アルバムの曲の一覧には、まとめたアーティストの読みを含めない（Rustの`AlbumGroup`と同じ）
     expect(various[0]).not.toHaveProperty('artistSortName');
+    expect(various[0]).not.toHaveProperty('year');
+    expect(various[0]).not.toHaveProperty('addedAt');
+  });
+
+  it('アルバムの一覧は、最も多い年と、最も新しい曲の追加した日時を持つ', async () => {
+    const tracks = (await commands.getAllTracks()).filter((t) => t.album === 'Blue Horizon');
+    const album = (await commands.getAlbums()).find((a) => a.name === 'Blue Horizon');
+
+    expect(album?.year).toBe(2021);
+    expect(album?.addedAt).toBe(
+      tracks
+        .map((t) => t.createdAt)
+        .sort()
+        .at(-1)
+    );
   });
 
   it('アーティストのアルバムでは、アルバム未設定のトラックを「不明なアルバム」にまとめる', async () => {
@@ -969,6 +1027,24 @@ describe('トラック', () => {
       expect(genre.trackCount).toBe(tracks.length);
       expect(genre.representativeTrackId).toBe(tracks[0].id);
       expect(tracks.every((track) => track.genre === genre.name)).toBe(true);
+    }
+  });
+
+  it('作曲者の一覧と曲（複数の作曲者は、それぞれに入る。作曲者のない曲は、入らない）', async () => {
+    const [first, second] = [mockTrackId(1), mockTrackId(2)];
+    await commands.updateMultipleTracksMetadata([first], { composer: 'Lennon;McCartney' });
+    await commands.updateMultipleTracksMetadata([second], { composer: 'McCartney' });
+
+    const track = (await commands.getAllTracks()).find((t) => t.id === first)!;
+    expect(track.details.composer).toBe('Lennon; McCartney');
+    const composers = await commands.getComposers();
+    expect(composers.find((composer) => composer.name === 'Lennon')?.trackCount).toBe(1);
+    expect(composers.find((composer) => composer.name === 'McCartney')?.trackCount).toBe(2);
+    expect(composers.map((composer) => composer.name)).not.toContain('Lennon; McCartney');
+    for (const composer of composers) {
+      const tracks = await commands.getComposerTracks(composer.name);
+      expect(composer.trackCount).toBe(tracks.length);
+      expect(composer.representativeTrackId).toBe(tracks[0].id);
     }
   });
 
@@ -1052,6 +1128,54 @@ describe('再生統計', () => {
     const times = history.map((entry) => Date.parse(entry.playedAt));
     expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(new Set(history.map((entry) => entry.trackId)).size).toBeLessThan(history.length);
+  });
+
+  it('再生回数をリセットし、元に戻せる（その間の再生は残る）', async () => {
+    const statsOf = async (id: string) => {
+      const track = (await commands.getAllTracks()).find((t) => t.id === id)!;
+      return [track.playCount, track.skipCount, track.lastPlayedAt];
+    };
+    const history = await commands.getPlayHistory();
+    const { trackId } = history[0];
+    const [playCount, skipCount] = await statsOf(trackId);
+
+    const removed = await commands.resetPlayCounts([trackId, trackId]);
+    expect(removed.changes).toHaveLength(1);
+    expect(await statsOf(trackId)).toEqual([0, 0, null]);
+    // 再生履歴は残る
+    expect(await commands.getPlayHistory()).toEqual(history);
+    // もう一度リセットしても、変わる曲はない
+    expect((await commands.resetPlayCounts([trackId])).changes).toEqual([]);
+
+    const { lastPlayedAt } = await commands.incrementPlayCount(trackId);
+    await commands.restorePlays(removed);
+    expect(await statsOf(trackId)).toEqual([Number(playCount) + 1, skipCount, lastPlayedAt]);
+  });
+
+  it('再生履歴を消すと、その分の再生回数が減り、元に戻せる', async () => {
+    const history = await commands.getPlayHistory();
+    const { trackId } = history[0];
+    const plays = history.filter((entry) => entry.trackId === trackId);
+    const before = (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+
+    const removed = await commands.deletePlayHistory([plays[0].id]);
+    expect(removed.entries).toEqual([plays[0]]);
+    const after = (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+    expect(after.playCount).toBe(before.playCount - 1);
+    expect(await commands.getPlayHistory()).toHaveLength(history.length - 1);
+
+    await commands.restorePlays(removed);
+    expect(await commands.getPlayHistory()).toEqual(history);
+    expect((await commands.getAllTracks()).find((t) => t.id === trackId)).toEqual(before);
+  });
+
+  it('再生履歴をすべて消しても、再生回数は変わらない', async () => {
+    const tracks = await commands.getAllTracks();
+    const count = (await commands.getPlayHistory()).length;
+
+    expect(await commands.clearPlayHistory()).toBe(count);
+    expect(await commands.getPlayHistory()).toEqual([]);
+    expect(await commands.getAllTracks()).toEqual(tracks);
   });
 
   it('スキップ回数を数える（再生回数・再生履歴は変えない）', async () => {
@@ -1142,6 +1266,35 @@ describe('曲のタグ（編集画面）', () => {
     expect((await commands.getTrackTags(ids[1])).compilation).toBe(true);
     await commands.updateMultipleTracksMetadata(ids, { compilation: false });
     expect((await commands.getTrackTags(ids[1])).compilation).toBeUndefined();
+  });
+
+  it('発売日と年は、同じ項目として扱う（年だけを変えた時は、月日を残す。元に戻せる）', async () => {
+    await commands.updateTrackMetadata(trackId, {
+      title: '曲',
+      year: 2020,
+      releaseDate: '1999-05-03',
+      lyricist: '作詞者'
+    });
+    const listed = async () => (await commands.getAllTracks()).find((t) => t.id === trackId)!;
+    expect((await listed()).year).toBe(1999);
+
+    await commands.updateMultipleTracksMetadata([trackId], { year: 2001 });
+    expect(await commands.getTrackTags(trackId)).toMatchObject({
+      year: 2001,
+      releaseDate: '2001-05-03',
+      lyricist: '作詞者'
+    });
+    const [latest] = await commands.getTagWriteHistory();
+    expect(latest.fields).toEqual(['year']);
+    await commands.undoTagWrite(latest.id);
+    expect(await commands.getTrackTags(trackId)).toMatchObject({
+      year: 1999,
+      releaseDate: '1999-05-03'
+    });
+
+    await expect(
+      commands.updateTrackMetadata(trackId, { title: '曲', originalDate: '1999-13' })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('アルバムアーティストのないコンピレーションは「Various Artists」のアルバムにまとめる', async () => {
@@ -1265,7 +1418,7 @@ describe('プレイリスト', () => {
     );
 
     // 評価を変えると、次に開いた時の曲が変わる
-    await commands.setRating(tracks[0].id, 1);
+    await commands.setRating([tracks[0].id], 1);
     const after = await commands.getSmartPlaylistTracks(smart.id);
     expect(after.map((track) => track.id)).not.toContain(tracks[0].id);
 
@@ -1330,7 +1483,7 @@ describe('プレイリスト', () => {
     expect(saved.name).toBe('高評価（保存）');
     expect(saved.tracks.map((entry) => entry.trackId)).toEqual(tracks.map((track) => track.id));
 
-    await commands.setRating(tracks[0].id, 1);
+    await commands.setRating([tracks[0].id], 1);
     const stored = (await commands.getPlaylists()).find((p) => p.id === saved.id)!;
     expect(stored.tracks.map((entry) => entry.trackId)).toContain(tracks[0].id);
 
@@ -1382,6 +1535,33 @@ describe('プレイリスト', () => {
         rejected
       );
     }
+    // まとまりの中の条件でも、同じように断る（ADR-181）
+    const group = (...rules: SmartRules['rules']): SmartRules =>
+      all([
+        { kind: 'favorite', value: true },
+        { kind: 'group', matchMode: 'any', rules }
+      ]);
+    for (const rules of [
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: excluded.id }),
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: nested.id }),
+      group({ kind: 'playlist', op: 'is', playlistId: mockPlaylistId(99) })
+    ]) {
+      await expect(commands.updateSmartPlaylist(excluded.id, '車用', rules)).rejects.toMatchObject(
+        rejected
+      );
+    }
+    // 条件にした先の、まとまりの中の条件も辿る
+    const grouped = await commands.createSmartPlaylist(
+      'まとまり',
+      group({ kind: 'smartPlaylist', op: 'is', playlistId: excluded.id })
+    );
+    await expect(
+      commands.updateSmartPlaylist(
+        excluded.id,
+        '車用',
+        all([{ kind: 'smartPlaylist', op: 'is', playlistId: grouped.id }])
+      )
+    ).rejects.toMatchObject(rejected);
     await expect(
       commands.createSmartPlaylist(
         '消したもの',
@@ -1723,7 +1903,13 @@ describe('曲ごとのメタデータの変更（タグの一括ツール）', (
       { trackId: second.id, metadata: { artist: 'AOI SORA' } }
     ]);
 
-    expect(result).toEqual({ updatedCount: 2, failedCount: 0, errors: [], organized: null });
+    expect(result).toEqual({
+      updatedCount: 2,
+      failedCount: 0,
+      errors: [],
+      organized: null,
+      undoId: expect.any(String)
+    });
     const updated = await commands.getAllTracks();
     const updatedFirst = updated.find((t) => t.id === first.id)!;
     expect(updatedFirst).toMatchObject({
@@ -1782,6 +1968,102 @@ describe('曲ごとのメタデータの変更（タグの一括ツール）', (
     ).rejects.toMatchObject({ code: 'VALIDATION' });
 
     expect((await commands.getAllTracks())[0].title).toBe(track.title);
+  });
+});
+
+describe('タグの書き込みの記録と、元に戻す操作（ADR-178）', () => {
+  const trackById = async (id: string) =>
+    (await commands.getAllTracks()).find((track) => track.id === id)!;
+  const presentTracks = async () =>
+    (await commands.getAllTracks()).filter((track) => !track.isMissing && track.cue === null);
+
+  it('書き込みを新しい順に返し、元に戻すと前の値になる（値のなかった項目は、空に戻る）', async () => {
+    const [first, second] = await presentTracks();
+    const tagsBefore = await commands.getTrackTags(first.id);
+    expect(await commands.getTagWriteHistory()).toEqual([]);
+
+    await commands.updateTrackMetadata(first.id, { ...tagsBefore, title: '1回目' });
+    const { undoId } = await commands.applyMetadataChanges([
+      { trackId: first.id, metadata: { title: '2回目', trackTotal: 30 } },
+      { trackId: second.id, metadata: { title: '2回目' } }
+    ]);
+
+    const history = await commands.getTagWriteHistory();
+    expect(history.map(({ kind, trackCount, fields }) => ({ kind, trackCount, fields }))).toEqual([
+      { kind: 'tools', trackCount: 2, fields: ['title', 'trackTotal'] },
+      { kind: 'single', trackCount: 1, fields: ['title'] }
+    ]);
+    expect(history[0]).toMatchObject({ id: undoId, firstFileName: first.fileName });
+
+    expect(await commands.undoTagWrite(undoId!)).toEqual({
+      restoredCount: 2,
+      failures: [],
+      organized: null
+    });
+    expect((await trackById(first.id)).title).toBe('1回目');
+    expect((await trackById(second.id)).title).toBe(second.title);
+    expect((await commands.getTrackTags(first.id)).trackTotal).toBe(tagsBefore.trackTotal);
+
+    // 戻した記録は消え、戻した操作の記録が残る（それを戻すと、やり直しになる）
+    await expect(commands.undoTagWrite(undoId!)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const [undone, single] = await commands.getTagWriteHistory();
+    expect(undone.kind).toBe('undo');
+    await commands.undoTagWrite(undone.id);
+    expect((await trackById(second.id)).title).toBe('2回目');
+    expect(single.kind).toBe('single');
+  });
+
+  it('後から変わった項目と、見つからない曲は戻さず、記録に残す', async () => {
+    const [changed, removed] = await presentTracks();
+    const { undoId } = await commands.updateMultipleTracksMetadata([changed.id, removed.id], {
+      album: '新しいアルバム',
+      genre: '新しいジャンル'
+    });
+    await commands.applyMetadataChanges([{ trackId: changed.id, metadata: { genre: '後から' } }]);
+    await commands.deleteTracksCommand([removed.id]);
+
+    const result = await commands.undoTagWrite(undoId!);
+
+    expect(result.restoredCount).toBe(1);
+    expect(result.failures).toEqual([
+      { filePath: changed.filePath, reason: 'changed', fields: ['genre'], detail: null },
+      { filePath: removed.filePath, reason: 'notInLibrary', fields: [], detail: null }
+    ]);
+    expect(await trackById(changed.id)).toMatchObject({ album: changed.album, genre: '後から' });
+    const remaining = (await commands.getTagWriteHistory()).find((write) => write.id === undoId)!;
+    expect(remaining).toMatchObject({ kind: 'bulk', trackCount: 2 });
+  });
+
+  it('直近の10回分だけを残し、値が変わらない書き込みは記録しない', async () => {
+    const [track] = await presentTracks();
+    for (let i = 0; i < 12; i++) {
+      await commands.applyMetadataChanges([{ trackId: track.id, metadata: { title: `T${i}` } }]);
+    }
+    expect(await commands.getTagWriteHistory()).toHaveLength(10);
+
+    const same = await commands.applyMetadataChanges([
+      { trackId: track.id, metadata: { title: 'T11' } }
+    ]);
+    expect(same).toMatchObject({ updatedCount: 1, undoId: null });
+    expect((await commands.getTagWriteHistory())[0].id).not.toBeNull();
+  });
+
+  it('編集画面での書き込みは、メインウィンドウへ知らせる（一括ツールでは知らせない）', async () => {
+    const [first, second] = await presentTracks();
+    const written = () => events.filter((e) => e.event === 'tags-written').map((e) => e.payload);
+
+    await commands.applyMetadataChanges([{ trackId: first.id, metadata: { title: 'A' } }]);
+    expect(written()).toEqual([]);
+
+    const { undoId } = await commands.updateMultipleTracksMetadata([first.id, second.id], {
+      album: 'B'
+    });
+    await commands.updateTrackMetadata(first.id, { title: 'C' });
+    const [single] = await commands.getTagWriteHistory();
+    expect(written()).toEqual([
+      { undoId, trackCount: 2 },
+      { undoId: single.id, trackCount: 1 }
+    ]);
   });
 });
 
@@ -1854,7 +2136,8 @@ describe('アルバムアート', () => {
       updatedCount: ids.length,
       failedCount: 0,
       errors: [],
-      organized: null
+      organized: null,
+      undoId: null
     });
     const info = await commands.getAlbumArtInfo(ids[0]);
     expect(info).toMatchObject({ source: 'embedded', fileName: null, mimeType: 'image/png' });
@@ -1879,7 +2162,13 @@ describe('アルバムアート', () => {
 
     const result = await commands.removeAlbumArt([folder.id, embedded.id]);
 
-    expect(result).toEqual({ updatedCount: 2, failedCount: 0, errors: [], organized: null });
+    expect(result).toEqual({
+      updatedCount: 2,
+      failedCount: 0,
+      errors: [],
+      organized: null,
+      undoId: null
+    });
     expect(backend.albumArtUrl(folder.id)).toBe(folderUrl);
     expect(await commands.getAlbumArtInfo(embedded.id)).toBeNull();
     expect(backend.albumArtUrl(embedded.id)).toBeNull();
@@ -1891,7 +2180,8 @@ describe('アルバムアート', () => {
       updatedCount: 0,
       failedCount: 0,
       errors: [],
-      organized: null
+      organized: null,
+      undoId: null
     });
   });
 
@@ -1954,7 +2244,7 @@ describe('曲の情報の編集画面', () => {
   });
 
   it('タグ・アルバムアートを書き換えると、ほかのウィンドウへ知らせる', async () => {
-    const [first, second] = await commands.getAllTracks();
+    const [first, second] = (await commands.getAllTracks()).filter((track) => !track.isMissing);
     events.length = 0;
 
     await commands.updateTrackMetadata(first.id, { title: first.title ?? 'x' });
@@ -2832,6 +3122,53 @@ describe('ライブラリのデータのバックアップ', () => {
   });
 });
 
+describe('自動のバックアップの追加の保存先', () => {
+  const none = { folder: null, lastBackupAt: null, isRunning: false, failure: null };
+
+  it('選ぶとすぐに作り始め、作れた日時を返す。解除すると、選んでいない状態に戻る', async () => {
+    await expect(commands.getBackupFolder()).resolves.toEqual(none);
+    await expect(commands.showBackupFolder()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: true
+    });
+    const status = await commands.getBackupFolder();
+    expect(status).toMatchObject({ isRunning: false, failure: null });
+    expect(status.lastBackupAt).not.toBeNull();
+    await expect(commands.showBackupFolder()).resolves.toBeNull();
+
+    // 選ばずに閉じたら、変えない
+    backend.setBackupFolder({ path: null });
+    await expect(commands.chooseBackupFolder()).resolves.toBeNull();
+    await expect(commands.getBackupFolder()).resolves.toEqual(status);
+
+    await expect(commands.clearBackupFolder()).resolves.toEqual(none);
+  });
+
+  it('作れない間は理由を返し、作れたら消える', async () => {
+    backend.setBackupFolder({ problem: 'notFound' });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({
+      lastBackupAt: null,
+      failure: { problem: 'notFound' }
+    });
+
+    backend.setBackupFolder({ problem: null });
+    await commands.chooseBackupFolder();
+    await expect(commands.getBackupFolder()).resolves.toMatchObject({ failure: null });
+  });
+
+  it('自動のバックアップがオフなら、選んでも作らない', async () => {
+    await commands.saveSettings({ ...(await commands.getSettings()), autoBackup: false });
+    await expect(commands.chooseBackupFolder()).resolves.toMatchObject({
+      folder: '/Volumes/Backup/Muspice',
+      isRunning: false,
+      lastBackupAt: null
+    });
+  });
+});
+
 describe('ライブラリフォルダの場所の変更', () => {
   const folderAt = async (path: string) =>
     (await commands.getLibraryFolders()).folders.find((f) => f.path === path);
@@ -3415,8 +3752,9 @@ describe('再生エンジン', () => {
     vi.useFakeTimers();
     const track = (await commands.getAllTracks()).find((t) => !t.isMissing && t.duration)!;
 
-    await expect(commands.playbackPlay(track.id, 1)).resolves.toEqual({
-      duration: track.duration
+    await expect(commands.playbackPlay(track.id, 1, 0)).resolves.toEqual({
+      duration: track.duration,
+      position: 0
     });
     await commands.playbackSeek(track.duration! - 1);
     vi.advanceTimersByTime(1500);
@@ -3426,13 +3764,29 @@ describe('再生エンジン', () => {
     expect(payloads.at(-1)).toEqual({ type: 'ended', token: 1 });
   });
 
+  it('指定した位置から再生する（曲の長さを超える位置では、頭から）', async () => {
+    const track = (await commands.getAllTracks()).find((t) => t.format === 'M4B')!;
+    await expect(commands.playbackPlay(track.id, 1, 600)).resolves.toMatchObject({ position: 600 });
+    await commands.playbackPause();
+    const last = events.filter((e) => e.event === 'playback-event').at(-1)!.payload;
+    expect(last).toMatchObject({ type: 'position', token: 1 });
+    expect((last as { position: number }).position).toBeGreaterThanOrEqual(600);
+
+    await expect(commands.playbackPlay(track.id, 2, track.duration!)).resolves.toMatchObject({
+      position: 0
+    });
+    await expect(commands.playbackPlay(track.id, 3, -1)).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+  });
+
   it('見つからない曲・不正な値はエラーになる', async () => {
     const missing = (await commands.getAllTracks()).find((t) => t.isMissing)!;
 
-    await expect(commands.playbackPlay(missing.id, 1)).rejects.toMatchObject({
+    await expect(commands.playbackPlay(missing.id, 1, 0)).rejects.toMatchObject({
       code: 'NOT_FOUND'
     });
-    await expect(commands.playbackPlay('not-a-uuid', 2)).rejects.toMatchObject({
+    await expect(commands.playbackPlay('not-a-uuid', 2, 0)).rejects.toMatchObject({
       code: 'VALIDATION'
     });
     await expect(commands.playbackSeek(-1)).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -3621,6 +3975,43 @@ describe('再生状態の保存と復元', () => {
     await expect(
       commands.savePlaybackState(cursor, { trackIds: ['x'], originalTrackIds: null })
     ).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+});
+
+describe('続きから再生する位置', () => {
+  it('曲ごとに保存・消去でき、保存先を渡すと作り直した後も残る', async () => {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value)
+    };
+    const at = (n: number, position: number) => ({
+      trackId: mockTrackId(n),
+      position,
+      listened: position
+    });
+    const first = createMockBackend({ emit: () => {}, storage });
+    for (const position of [at(1, 100), at(2, 200), at(3, 300), at(1, 150)]) {
+      await first.invoke('save_resume_position', { position });
+    }
+    await first.invoke('clear_resume_position', { trackId: mockTrackId(2) });
+
+    const second = createMockBackend({ emit: () => {}, storage });
+    await expect(second.invoke('get_resume_positions')).resolves.toEqual([at(3, 300), at(1, 150)]);
+  });
+
+  it('正しくない値は保存しない', async () => {
+    const position = { trackId: mockTrackId(1), position: 10, listened: 10 };
+    for (const invalid of [
+      { ...position, trackId: 'x' },
+      { ...position, position: -1 },
+      { ...position, listened: Number.NaN }
+    ]) {
+      await expect(commands.saveResumePosition(invalid)).rejects.toMatchObject({
+        code: 'VALIDATION'
+      });
+    }
+    await expect(commands.getResumePositions()).resolves.toEqual([]);
   });
 });
 

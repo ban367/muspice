@@ -72,8 +72,9 @@ export interface ReplayGain {
   albumPeak: number | null;
 }
 
-// 曲のタグ（編集画面で扱う項目）。DBに保存するのは、title・artist・album・albumArtist・genre・
-// year・trackNumber・discNumberと、並び順に使う値（〜Sort）だけで、そのほかはファイルのタグだけにある。
+// 曲のタグ（編集画面で扱う項目）。トラック・ディスクの総数（trackTotal・discTotal）・歌詞（lyrics）と、
+// 発売日（releaseDate）・「詳細」の項目（lyricist以下。ADR-185）は、ファイルのタグだけにあり、そのほかは
+// DBの`tracks`にも保存する（ADR-115）。
 // タグにない項目は、Rustからはnull（`None`）で届く。Rustへ送る時は、省いてもnullでもよい（`bindings.ts`の`T?: … | null`）
 export interface Metadata {
   title?: string | null;
@@ -81,6 +82,7 @@ export interface Metadata {
   album?: string | null;
   genre?: string | null;
   year?: number | null;
+  releaseDate?: string | null; // 発売日（1999・1999-05・1999-05-03。yearと同じタグの項目。ADR-185）
   trackNumber?: number | null;
   discNumber?: number | null;
   albumArtist?: string | null;
@@ -96,6 +98,14 @@ export interface Metadata {
   artistSort?: string | null;
   albumSort?: string | null;
   albumArtistSort?: string | null;
+  lyricist?: string | null; // 作詞者（指揮者・リミキサー・レーベルも、`;`で区切ると複数の値）
+  conductor?: string | null; // 指揮者
+  remixer?: string | null; // リミキサー
+  label?: string | null; // レーベル
+  originalDate?: string | null; // オリジナルの発売日（形はreleaseDateと同じ）
+  copyright?: string | null; // 著作権
+  work?: string | null; // 作品名
+  movement?: string | null; // 楽章名
 }
 
 export interface Playlist {
@@ -181,7 +191,7 @@ export interface SmartPlaylist {
 - `playlist_tracks(playlist_id)`・`playlist_tracks(track_id)` にインデックス（`track_id`は、曲を削除する時に外部キーがその曲の行を探すため。主キーの`(playlist_id, track_id)`は使えない）
 - `play_history(track_id)`・`play_history(played_at)` にインデックス
 - `playlist_tracks`, `play_history` は `tracks` / `playlists` への外部キー（`ON DELETE CASCADE`）
-- `tracks.format`は、拡張子の大文字（`MP3`・`FLAC`・`M4A`など）。同じ形式の別の拡張子と略称は、一般的なプレーヤーの表記にそろえる（`.aif`・`.aiff`は`AIFF`、`.wv`は`WavPack`。`library::FORMAT_RENAMES`）
+- `tracks.format`は、拡張子の大文字（`MP3`・`FLAC`・`M4A`など）。同じ形式の別の拡張子と略称は、一般的なプレーヤーの表記にそろえる（`.aif`・`.aiff`は`AIFF`、`.wv`は`WavPack`。`library::FORMAT_RENAMES`）。オーディオブックの`.m4b`は、`.m4a`と分けて`M4B`にする（続きから再生する曲を見分けるため。ADR-188）
 - アプリが必ず値を入れる列（`tracks`の`file_size`・`format`・`is_favorite`・`rating`・`play_count`・`skip_count`・`compilation`・`created_at`・`updated_at`、主キーの列など）は`NOT NULL`にする。読む側（`repository::TRACK_COLUMNS`など）で`COALESCE`を使ってNULLを補わない
 - 外部キーは、DBを開く時（`db::setup_connection`）に`PRAGMA foreign_keys = ON`で有効にする。SQLiteの既定は無効で、接続ごとの設定のため、同梱のSQLiteのビルドの既定値に頼らない。テストの接続も同じ関数を通す（`db::open_in_memory`）
 - `playlists.folder_id` は `playlist_folders` を指すが、外部キーにはしない。フォルダを削除する時に、中のプレイリストの `folder_id` をNULLにする（プレイリストは消さない）
@@ -206,13 +216,14 @@ export interface SmartPlaylist {
 ### 一覧の取得
 
 - 一覧・検索・フィルタ・お気に入りに件数の上限はない。全曲の一覧（`get_all_tracks`）はライブラリの全曲を1回で返し、フロントは見えている行だけを描画する（ADR-021）
-- アルバム・アーティスト・ジャンルは、一覧（名前・曲数・合計の長さ・代表の曲）と曲を分けて返す。一覧は曲を含まず、曲はそのアルバムなどの分だけを取得する
+- アルバム・アーティスト・ジャンル・作曲者は、一覧（名前・曲数・合計の長さ・代表の曲）と曲を分けて返す。一覧は曲を含まず、曲はそのアルバムなどの分だけを取得する
 - アルバムは「アルバムアーティスト（なければ曲のアーティスト）＋アルバム名」でまとめる。同じ名前でもアーティストが違うアルバムは別のアルバムになり、アルバムアーティストが同じ曲は、曲ごとのアーティストが違っても1つのアルバムになる（コンピレーション・フィーチャリング）。アーティストの一覧も、アルバムアーティスト（なければ曲のアーティスト）でまとめる（ADR-022）
   - コンピレーションの印があり、アルバムアーティストのない曲は、アルバムアーティストを「Various Artists」（表示の言語によらず固定。`models::VARIOUS_ARTISTS`）としてまとめる（ADR-093）。アーティストの一覧・詳細でも「Various Artists」に入り、曲のアーティストには入らない。並び順に使う値は、曲のアーティストの読みを使わない（名前で並べる）。印があっても、アルバムアーティストのある曲はアルバムアーティストでまとめる
 - アルバムの中の曲の並びは、ディスク番号（ない場合は1） → トラック番号 → タイトルの順（`ALBUM_TRACK_ORDER`）
-- 名前の順の並び（アルバム・アーティスト・ジャンルの一覧、アーティストのアルバム、ジャンルの曲、曲の一覧のタイトル・アーティスト・アルバムでの並び替え）は、並び順に使う値（ソート用のタグ）があればその値で、なければ表示用の名前で並べる（ADR-036）
+- 名前の順の並び（アルバム・アーティスト・ジャンル・作曲者の一覧、アーティストのアルバム、ジャンル・作曲者の曲、曲の一覧のタイトル・アーティスト・アルバムでの並び替え）は、並び順に使う値（ソート用のタグ）があればその値で、なければ表示用の名前で並べる（ADR-036。ジャンル・作曲者は読みを持たないため、名前で並べる）
   - 比較は、フロントエンドが言語に合わせて行う（`#lib/utils/nameSort`の`Intl.Collator('ja')`。五十音順。ひらがなとカタカナ・大文字と小文字・全角と半角の違いは、ほかが同じ時の順にだけ使う）。先頭の冠詞（The など）は無視しない
   - 一覧（`AlbumSummary`・`ArtistSummary`・`AlbumGroup`）は、並び順に使う値を`sortName`で返す。アルバムは、アルバムの曲の`album_sort`のうち最初に見つかったもの。アーティストは、まとめたアーティストの読み（アルバムアーティストでまとめた曲は`album_artist_sort`、なければ曲のアーティストが同じ名前の時の`artist_sort`。曲のアーティストでまとめた曲は`artist_sort`）のうち最初に見つかったもの。アルバムの一覧は、まとめたアーティストの読みも同じ規則で`artistSortName`に返す（アルバムの画面のリスト表示で、アルバムアーティストを並べる。ADR-076）
+  - アルバムの一覧は、並べ替えに使う年（`year`）と追加した日時（`addedAt`）も返す（ADR-177）。年は、アルバムの曲の年のうち最も多いもの（同じ数なら古い方。年のある曲がなければnull）。追加した日時は、アルバムの曲の`created_at`のうち最も新しいもの（「最近追加した曲」と同じ）。`AlbumGroup`には含めず、フロントエンドが曲から同じ規則で求める（`#lib/utils/albumArtists`の`albumYear`・`albumAddedAt`。アルバムのない曲のまとまりは、年がないものとして扱う）
   - コマンドが返す一覧の順は、Rust側で正規化（NFKC → 小文字 → カタカナをひらがなに）した値の文字コード順（代表の曲を選ぶ時の順でもある）。画面に出す順は、フロントエンドが上の比較で並べ直したもの
 
 ### 検索
@@ -221,7 +232,7 @@ export interface SmartPlaylist {
 - 大文字と小文字・全角と半角・ひらがなとカタカナの違いは同じとみなす（索引に入れる文字列と検索語を、同じ規則で正規化する。表示するタグの内容は変えない）
 - すべての語が3文字以上なら、全文検索の索引（`tracks_fts MATCH`。語ごとのフレーズをANDでつなぐ）で探す。3文字未満の語がある場合は、trigramの索引では探せないため、`tracks_fts`の文字列を`LIKE`で走査する（ADR-003）
 - 検索語の記号（`%`・`_`・二重引用符・`AND`などの演算子）は、文字として探す
-- フロントの一覧の絞り込み（アルバム・アーティスト・ジャンル）とモックの検索は、`#lib/utils/searchText`で同じ規則にする
+- フロントの一覧の絞り込み（アルバム・アーティスト・ジャンルと、プレイリストなどの曲の一覧の中。ADR-187）とモックの検索は、`#lib/utils/searchText`で同じ規則にする
 
 ## Tauriコマンド仕様
 
@@ -229,20 +240,22 @@ export interface SmartPlaylist {
 
 ### ライブラリ取得・検索
 
-| コマンド                           | 引数                                      | 戻り値            | 備考                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------------------- | ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `get_all_tracks`                   | なし                                      | `Track[]`         | 全曲。作成日時降順                                                                                                                                                                                                                                                                                                                                                                   |
-| `search_tracks`                    | `query: string`                           | `Track[]`         | 部分一致の検索（「検索」を参照）。作成日時降順                                                                                                                                                                                                                                                                                                                                       |
-| `get_unique_artists/albums/genres` | なし                                      | `string[]`        | フィルタ候補用（アーティスト・ジャンルは、複数ある曲のそれぞれの値）                                                                                                                                                                                                                                                                                                                 |
-| `get_albums`                       | なし                                      | `AlbumSummary[]`  | アルバムの一覧（名前の順。「一覧の取得」を参照）。`artist`は、アルバムをまとめたアーティスト（アルバムアーティスト。なければ曲のアーティスト）。代表の曲は、アルバムの最初の曲                                                                                                                                                                                                       |
-| `get_album_tracks`                 | `album: string`, `artist: string \| null` | `Track[]`         | アルバムの曲（ディスク番号 → トラック番号 → タイトル）。`artist`には`AlbumSummary`の`artist`を渡す                                                                                                                                                                                                                                                                                   |
-| `get_artists`                      | なし                                      | `ArtistSummary[]` | アーティストの一覧（アルバムアーティストでまとめる。アルバムアーティストがなく、曲のアーティストが複数ある曲は、それぞれのアーティストに入る。名前の順）。代表の曲は、名前の順で最初のアルバムの最初の曲                                                                                                                                                                             |
-| `get_artist_albums`                | `artist: string`                          | `AlbumGroup[]`    | アルバムアーティスト（なければ、曲のアーティストのどれか）が一致する曲を、アルバムごとに返す（アルバム名順。曲ごとのアーティストが違う曲も含む）。アルバムは「アルバム名＋まとめるアーティスト」で分け、`artist`は、そのアルバムをまとめるアーティスト（複数のアーティストの曲のアルバムでは`A; B`の形。`get_album_tracks`に渡す値）。アルバムのない曲は「不明なアルバム」にまとめる |
-| `get_album_artist_albums`          | `artist: string \| null`                  | `AlbumGroup[]`    | アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）が一致するアルバムと曲（アルバム名順。アルバムの画面のリスト表示）。`get_artist_albums`と違い、複数のアーティストの曲を分けず、アルバムのない曲は含めない（どのアルバムも、`get_albums`の1件と同じまとまりで1回だけ入る）。`null`は、アルバムアーティストも曲のアーティストもないアルバム                                  |
-| `get_genres`                       | なし                                      | `GenreSummary[]`  | ジャンルの一覧（名前順。ジャンルが複数ある曲は、それぞれのジャンルに入る）。代表の曲は、ジャンルの最初の曲                                                                                                                                                                                                                                                                           |
-| `get_genre_tracks`                 | `genre: string`                           | `Track[]`         | ジャンルの曲（ジャンルが複数ある曲は、そのどれかが一致する曲。アルバムをまとめるアーティスト → アルバム → アルバムの中の並び）                                                                                                                                                                                                                                                       |
+| コマンド                           | 引数                                      | 戻り値              | 備考                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `get_all_tracks`                   | なし                                      | `Track[]`           | 全曲。作成日時降順                                                                                                                                                                                                                                                                                                                                                                   |
+| `search_tracks`                    | `query: string`                           | `Track[]`           | 部分一致の検索（「検索」を参照）。作成日時降順                                                                                                                                                                                                                                                                                                                                       |
+| `get_unique_artists/albums/genres` | なし                                      | `string[]`          | フィルタ候補用（アーティスト・ジャンルは、複数ある曲のそれぞれの値）                                                                                                                                                                                                                                                                                                                 |
+| `get_albums`                       | なし                                      | `AlbumSummary[]`    | アルバムの一覧（名前の順。「一覧の取得」を参照）。`artist`は、アルバムをまとめたアーティスト（アルバムアーティスト。なければ曲のアーティスト）。代表の曲は、アルバムの最初の曲                                                                                                                                                                                                       |
+| `get_album_tracks`                 | `album: string`, `artist: string \| null` | `Track[]`           | アルバムの曲（ディスク番号 → トラック番号 → タイトル）。`artist`には`AlbumSummary`の`artist`を渡す                                                                                                                                                                                                                                                                                   |
+| `get_artists`                      | なし                                      | `ArtistSummary[]`   | アーティストの一覧（アルバムアーティストでまとめる。アルバムアーティストがなく、曲のアーティストが複数ある曲は、それぞれのアーティストに入る。名前の順）。代表の曲は、名前の順で最初のアルバムの最初の曲                                                                                                                                                                             |
+| `get_artist_albums`                | `artist: string`                          | `AlbumGroup[]`      | アルバムアーティスト（なければ、曲のアーティストのどれか）が一致する曲を、アルバムごとに返す（アルバム名順。曲ごとのアーティストが違う曲も含む）。アルバムは「アルバム名＋まとめるアーティスト」で分け、`artist`は、そのアルバムをまとめるアーティスト（複数のアーティストの曲のアルバムでは`A; B`の形。`get_album_tracks`に渡す値）。アルバムのない曲は「不明なアルバム」にまとめる |
+| `get_album_artist_albums`          | `artist: string \| null`                  | `AlbumGroup[]`      | アルバムをまとめたアーティスト（`AlbumSummary`の`artist`）が一致するアルバムと曲（アルバム名順。アルバムの画面のリスト表示）。`get_artist_albums`と違い、複数のアーティストの曲を分けず、アルバムのない曲は含めない（どのアルバムも、`get_albums`の1件と同じまとまりで1回だけ入る）。`null`は、アルバムアーティストも曲のアーティストもないアルバム                                  |
+| `get_genres`                       | なし                                      | `TagValueSummary[]` | ジャンルの一覧（名前順。ジャンルが複数ある曲は、それぞれのジャンルに入る）。代表の曲は、ジャンルの最初の曲                                                                                                                                                                                                                                                                           |
+| `get_genre_tracks`                 | `genre: string`                           | `Track[]`           | ジャンルの曲（ジャンルが複数ある曲は、そのどれかが一致する曲。アルバムをまとめるアーティスト → アルバム → アルバムの中の並び）                                                                                                                                                                                                                                                       |
+| `get_composers`                    | なし                                      | `TagValueSummary[]` | 作曲者の一覧（名前順。作曲者が複数ある曲は、それぞれの作曲者に入る。作曲者のない曲は入らない）。代表の曲は、作曲者の最初の曲（ADR-189）                                                                                                                                                                                                                                              |
+| `get_composer_tracks`              | `composer: string`                        | `Track[]`           | 作曲者の曲（作曲者が複数ある曲は、そのどれかが一致する曲。並びは`get_genre_tracks`と同じ）                                                                                                                                                                                                                                                                                           |
 
-一覧（`AlbumSummary`・`ArtistSummary`・`GenreSummary`）は`name`・`trackCount`・`totalDuration`・`representativeTrackId`（アルバムアートの取得に使う）を持ち、曲は含まない（アルバムは`artist`・`sortName`・`artistSortName`、アーティストは`albumCount`と`sortName`も持つ）。見つからないアルバムなどの曲は、空の一覧を返す。
+一覧（`AlbumSummary`・`ArtistSummary`・`TagValueSummary`（ジャンル・作曲者））は`name`・`trackCount`・`totalDuration`・`representativeTrackId`（アルバムアートの取得に使う）を持ち、曲は含まない（アルバムは`artist`・`sortName`・`artistSortName`・`year`・`addedAt`、アーティストは`albumCount`と`sortName`も持つ）。見つからないアルバムなどの曲は、空の一覧を返す。
 
 アルバムは名前だけでは決まらないため、フロントは`name`と`artist`の組（`#lib/utils/albumKey`の`albumKey`）で識別する。
 
@@ -281,7 +294,7 @@ export interface SmartPlaylist {
   - 同じドラッグの内容は、1回だけ使う（ペーストボードの版で見分ける。2回目は`VALIDATION`）
   - フォルダは`import_folder`と同じく、ライブラリフォルダとして記録する
   - macOS以外では`VALIDATION`（ファイルを選ぶインポートを使う）
-- 開かれたファイル（`opened_files.rs`）: Finderの「このアプリで開く」・Dockのアイコンへのドロップ（macOS。`RunEvent::Opened`）と、起動時の引数（Windows・Linux）で渡された音楽ファイルを、Rust側がインポートし（登録済みはスキップ。設定に従って音楽フォルダへコピーし、コピー先の曲を再生する。フォルダは、取り込み方を選ぶ画面を出せないため参照する）、その曲を預かって`TracksOpened`を送る。フロント（`openedFiles.ts`）は、起動した時と`TracksOpened`が届いた時に`take_opened_files`を呼び、受け取った曲を再生キューにして再生する
+- 開かれたファイル（`opened_files.rs`）: Finderの「このアプリで開く」・Dockのアイコンへのドロップ（macOS。`RunEvent::Opened`）と、起動時の引数（Windows・Linux）で渡された音楽ファイルを、Rust側がインポートし（登録済みはスキップ。設定に従って音楽フォルダへコピーし、コピー先の曲を再生する。フォルダは、取り込み方を選ぶ画面を出せないため参照する）、その曲を預かって`TracksOpened`を送る。フロント（`openedFiles.ts`）は、起動した時と`TracksOpened`が届いた時に`take_opened_files`を呼び、受け取った曲を再生中の曲の次に入れて再生する（`playNow`。キューのほかの曲は残す）
   - `OpenedFiles`: `{ tracks: Track[], errors: string[] }`（`tracks`は開かれた順。`errors`は、開けなかったファイルの内容で、フロントが通知する）
   - アプリが起動していない状態で開かれたファイルは、起動の準備が済む前にOSから届くため、取っておいて、準備が済んでから開く
   - ファイルの関連付けは`tauri.conf.json`の`bundle.fileAssociations`に書く（対応する拡張子。役割は`Viewer`、順位は`Alternate`で、既定のアプリにはならない）。macOSでは、システムが種類（UTI）を宣言している形式は種類で、そうでない形式（Ogg・Opus・WavPack・APE）は拡張子で宣言する。Linuxのmimeの種類は`tauri.linux.conf.json`に書く（共通の設定に`mimeType`を書くと、Tauriが、macOSで「すべての音声」として宣言してしまうため）
@@ -301,7 +314,7 @@ export interface SmartPlaylist {
   - 利用者が選んだファイルは、取り込む: ファイルを選ぶ・ドロップ・「このアプリで開く」で渡したファイルは、削除した曲でも登録する。曲を登録した場所は、記録から外す（`repository::insert_track`・`relink_track`・`relink_track_to_file`が`removed_tracks::forget_path`を呼ぶ。登録済みの曲の場所は、記録に残さない）
   - 戻す: 設定の「ライブラリ」に、削除した曲の数と一覧（`RemovedTracksDialog`）を出す。「戻す」「すべて戻す」は、記録のIDで`restore_removed_tracks`を呼ぶ（WebViewからパスを受け取らない）
   - 記録しない削除: ファイルも消す削除（ファイルが残るCUEシートの曲だけは記録する）、見つからない曲を外す、ライブラリフォルダの削除で曲も外す、音楽フォルダの変更での置き換え
-  - 表を足しただけのため、DBの表の作りの版（`DB_SCHEMA_VERSION`）は上げていない（前の版のアプリは、この表を見ないだけで、DBを読み書きできる）
+  - この表を足した時は、DBの表の作りの版（`DB_SCHEMA_VERSION`）を上げなかった。今は、表を足すだけでも上げる（下の「表の作りの版」。ADR-129）
 - 曲とファイルの削除（`delete_tracks_with_files_command`。`library::delete_tracks_with_files`。ADR-061）
   - 全体を、スキャンのロック（`lock_library_scan`）の中で行う（パスを求めてから消すまでの間に、ファイルの整理が同じ曲を移すと、移した先のファイルがライブラリの外に残るため）
   - DBのロックの中でファイルのパスを求め（見つからないトラックは飛ばす）、ロックの外でファイルを消し、ファイルを消せた曲の行を1つの短いトランザクションで削除する。遅いドライブでも、ファイルを消している間、ほかのコマンドとアルバムアートの表示（`albumart://`）を止めない
@@ -330,7 +343,7 @@ export interface SmartPlaylist {
 | `remove_excluded_tracks`           | `exclusionId`               | `number`                           | 読み込まないフォルダの中にある曲を、ライブラリから外す（ファイルには触れない）。外した曲数を返す                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `remove_library_folder_exclusion`  | `exclusionId`               | `RescanResult \| null`             | 読み込まないフォルダを一覧から外し、ライブラリフォルダを再スキャンする（`rescan_library_folder`と同じ。`LibraryScanProgress`を送る）。フォルダが見つからない場合は、再スキャンせずに`null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-再スキャン・削除でライブラリの曲が変わると`LibraryChanged`イベントを送る（音楽フォルダのライブラリフォルダを削除した場合は、曲を外さなくても送る）。
+再スキャン・削除でライブラリの曲が変わると`LibraryChanged`イベントを送る（曲が変わらなければ送らない）。音楽フォルダのライブラリフォルダは削除できない（`VALIDATION`。ADR-139）。
 
 読み込まないフォルダのパスは、WebViewから受け取らない（足す時はRust側のダイアログで選び、外す時はIDで指定する）。設定の「ライブラリ」は、フォルダごとに読み込まないフォルダを一覧にし、足したフォルダの中にライブラリの曲があれば、ライブラリから外すか残すかを確かめる（ライブラリフォルダの削除と同じく、ファイルは消さない）。
 
@@ -346,7 +359,7 @@ export interface SmartPlaylist {
 
 #### 音楽フォルダ（`commands/music_folder.rs`）
 
-ライブラリフォルダの1つに「音楽フォルダ」（新しい曲を置く宛先）の印を付ける（ADR-068）。設定しなくてもよく、その場合は今の動作のまま。ほかのライブラリフォルダは、今どおりその場の参照。音楽フォルダの書式は設定（`musicFolderTemplate`）に持つ。取り込む曲は、設定に従って音楽フォルダへコピーする（上の「音楽フォルダへのコピー」。ADR-069）。すでにある曲は、ファイルの整理で音楽フォルダへ集められる（下の「ファイルの整理」。ADR-070）。設定`keepMusicFolderOrganized`がオンなら、タグを保存した音楽フォルダの曲を、書式どおりの場所へ移し直す（下の「メタデータ編集」。ADR-071）。
+ライブラリフォルダの1つに「音楽フォルダ」（新しい曲を置く宛先）の印を付ける（ADR-068）。音楽フォルダがなければ、起動時に既定の音楽フォルダを用意する（ADR-139。用意できなかった場合だけ、音楽フォルダのない状態になる）。ほかのライブラリフォルダの曲は、その場で参照する。音楽フォルダの書式は設定（`musicFolderTemplate`）に持つ。取り込む曲は、設定に従って音楽フォルダへコピーする（上の「音楽フォルダへのコピー」。ADR-069）。すでにある曲は、ファイルの整理で音楽フォルダへ集められる（下の「ファイルの整理」。ADR-070）。設定`keepMusicFolderOrganized`がオンなら、タグを保存した音楽フォルダの曲を、書式どおりの場所へ移し直す（下の「メタデータ編集」。ADR-071）。
 
 | コマンド                        | 引数                        | 戻り値                      | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------- | --------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -385,7 +398,7 @@ export interface SmartPlaylist {
 
 - 起動時: どちらかが有効なら、起動の5秒後に全フォルダを再スキャンする
 - 定期: 設定した間隔ごとに全フォルダを再スキャンする（あわせて監視するフォルダを更新する）
-- 監視: ファイルの変更の通知を3秒まとめ、変更のあったパスを含むフォルダだけを再スキャンする。対象は音楽ファイル・今あるフォルダ・なくなったパスのうちライブラリの曲を含むもの（なくなった一時ファイル・画像などでは再スキャンしない）。アプリのデータ（DB・ログなど）のフォルダの中の変更と、読み飛ばす場所（隠しフォルダ・ゴミ箱・パッケージ・そのフォルダの読み込まないフォルダ）の中の変更は無視する（ミュージックなど、ほかのアプリが書き込み続けるフォルダで、再スキャンを繰り返さないため）
+- 監視: ファイルの変更の通知を3秒まとめ、変更のあったパスを含むフォルダだけを再スキャンする。OSが変更を取りこぼしたかもしれない時（`DebouncedEventBatch::Rescan`）は、どのパスが変わったか分からないため、すべてのライブラリフォルダと、ライブラリフォルダの外の曲を再スキャンする（ADR-171）。対象は音楽ファイル・今あるフォルダ・なくなったパスのうちライブラリの曲を含むもの（なくなった一時ファイル・画像などでは再スキャンしない）。アプリのデータ（DB・ログなど）のフォルダの中の変更と、読み飛ばす場所（隠しフォルダ・ゴミ箱・パッケージ・そのフォルダの読み込まないフォルダ）の中の変更は無視する（ミュージックなど、ほかのアプリが書き込み続けるフォルダで、再スキャンを繰り返さないため）
 - アプリ自身が書いた変更（タグ・評価・アルバムアート・音量の解析の書き込み、ファイルの整理の移動、音楽フォルダへのコピー、形式の変換の置き換え、ファイルごとの削除）の通知も無視する（`own_writes.rs`）。書いた所（DBへの記録まで済ませる所）で、ファイルと書いた直後の大きさ・更新日時（消したファイルは、ないこと）を記録し、通知が届いた時に、ファイルが記録のままなら無視する。記録の後にほかのアプリが書き換えた場合は、無視しない。記録は60秒で消す。書き出すだけで登録しないファイル（形式の変換の書き出し）は記録しない（監視の再スキャンで取り込まれる）
   - 今あるフォルダの通知は、その下（中のフォルダを含む）の曲のファイル（音楽ファイル・CUEシート）がすべて記録のままなら無視する（ファイルの整理・音楽フォルダへのコピーが作ったフォルダ。ADR-132）。曲ではないファイル（画像・歌詞）は見ない。記録のない曲・読めない所・シンボリックリンクが1つでもあれば、再スキャンする
   - 再スキャンは、変更のあったパスの下だけでなく、フォルダ全体を対象にする（移動・改名されたファイルを、見つからない曲と対応付けるため。移動元と移動先の通知が、別々にまとまることがある）
@@ -409,7 +422,7 @@ export interface SmartPlaylist {
 - 再生: `playback_play`・`playback_set_next`は、`cue.source`を開いて`cue.start`〜`cue.end`だけを再生する（`TrackRegion`。下の「再生エンジン」）。Now Playingのアートワークも音声ファイルから読む
 - ファイルを書き換える操作は、CUEシートの曲を含むと`VALIDATION`（`commands::reject_cue_tracks`・`repository::ensure_no_cue_tracks`）: `update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`・`open_track_editor`・`set_album_art`・`remove_album_art`・`plan_conversion`・`convert_tracks`・`start_loudness_scan`・`plan_file_organize`・`organize_files`。フロントの右クリックのメニュー（曲の情報の編集・タグの一括ツール・ファイルの整理・形式の変換・音量の解析。アルバムのメニューの曲の情報の編集も）と、メニューバーの「曲の情報を編集」は、選んだ曲からCUEシートの曲を除いて実行し、除いた曲数を通知する（`#lib/utils/cueTracks`の`rewritableTracks`・`notifyCueTracksSkipped`。1曲混ざっただけで、選択の全部に使えなくしない。ADR-152）。選んだ曲がすべてCUEシートの曲の時は、項目を無効にして、メニューに理由（「CUEシートの曲では使えません」）を出す。右サイドバーの編集のボタンは無効にし、ツールチップに理由を出す。見つからない曲の「ファイルの場所」は、どの入口（右クリックのメニュー・メニューバーの「ファイルの場所を開く」・右サイドバーのパスの横のボタン）でも、場所を指定するダイアログになる（見つからないCUEシートの曲は、項目・ボタンは無効、メニューバーからは理由を通知する。`#lib/utils/trackActions`。ADR-154）。一覧の形式の列・曲の情報のパネルは、CUEシートの曲の形式に印を付ける（「FLAC（CUE）」。`trackCellText`）。曲の情報の編集画面で前後の曲へ移る時（`move_track_editor`）は、CUEシートの曲を飛ばす
 - 評価（`set_rating`）は、DBだけに記録する（タグには書かない。再スキャンで読み直しても変えない）
-- 対象から外すもの: デバイスへの転送・曲の解析（テンポ・キー）・音量の解析のまだの曲の数・タグの値の候補（`get_track_tag_values`）・歌詞（`get_track_lyrics`は`null`）・ライブラリのXMLとプレイリストのM3Uの書き出し（ほかのアプリが読めるファイルがない。CSVには、ライブラリの一覧として仮想のパスのまま書く）
+- 対象から外すもの: デバイスへの転送・曲の解析（テンポ・キー）・音量の解析のまだの曲の数・歌詞（`get_track_lyrics`は`null`）・ライブラリのXMLとプレイリストのM3Uの書き出し（ほかのアプリが読めるファイルがない。CSVには、ライブラリの一覧として仮想のパスのまま書く）
 - アルバムアート（`get_album_art`）は、音声ファイルから読む。「Finderで表示」（`show_in_folder`）は、CUEシートを選ぶ
 - 「ファイルも削除」（`delete_tracks_with_files_command`）は、仮想のパスにファイルがないため、ライブラリから外すだけ（CUEシートと音声ファイルは残る）。ファイルが残るため、削除した曲として記録する（再スキャンで戻らない。ADR-141）。削除の画面は、CUEシートの曲だけを選んだ時は「ライブラリから削除」だけを出し、混ざっている時は、CUEシートの曲のファイルは消さないことを書く
 - 一覧の合計の大きさ（`trackTotals`）は、同じ音声ファイルを1回だけ数える
@@ -541,7 +554,7 @@ export interface SmartPlaylist {
 | `get_global_shortcuts` | なし                     | `GlobalShortcutInfo[]` | すべての操作の、グローバルホットキーの割り当てと、OSに登録できているか（`{ action, keys: string[], shortcut: string \| null, registered: boolean }`。`keys`は表示用の名前（`Control`・`Option`・`P`など。割り当てがなければ空）、`shortcut`は割り当ての文字列）。保存した設定`globalShortcuts`がオフの間・割り当てのない操作は`registered: false`。オンでも、ほかのアプリが使っている組み合わせは登録できないことがある。設定を保存して割り当てが変わると、登録し直す（ADR-122） |
 | `set_mini_player`      | `enabled`, `alwaysOnTop` | `void`                 | メインウィンドウを、ミニプレーヤーの大きさ（420×150）と通常の大きさで切り替える（画面の切り替えはフロントエンドが行う）。ミニプレーヤーの間は、大きさを変えられず、`alwaysOnTop`なら常に手前に表示する。ミニプレーヤーの間に`enabled: true`で呼ぶと、`alwaysOnTop`だけを変える。小さくする前の大きさ・位置は`mini-player.json`にも記録し、ミニプレーヤーのまま終了した場合は、次の起動時に元へ戻す                                                                               |
 
-`Settings`: `{ language: 'ja' \| 'en', startupPage: 'lastOpened' \| 'songs', theme: 'dark' \| 'light' \| 'system', accentColor: string, volumeNormalizationEnabled: boolean, volumeNormalization: 'track' \| 'album' \| 'auto', normalizationPreampDb: number, normalizationUntaggedPreampDb: number, normalizationPreventClipping: boolean, gaplessPlayback: boolean, crossfadeEnabled: boolean, crossfadeSeconds: number, crossfadeSkipAlbumTracks: boolean, crossfeedEnabled: boolean, crossfeedLevel: 'weak' \| 'medium' \| 'strong', outputDeviceId: string \| null, watchLibraryFolders: boolean, libraryScanIntervalMinutes: number, hiddenSidebarItems: SidebarItem[], autoDj: boolean, autoDjPlaylistId: string \| null, aiShuffleMode: 'similar' \| 'frequentlyPlayed' \| 'rarelyPlayed', stayInMenuBar: boolean, globalShortcuts: boolean, globalShortcutKeys: { action, shortcut }[], notifyTrackChange: boolean, musicFolderTemplate: string, copyToMusicFolder: boolean, keepMusicFolderOrganized: boolean, autoBackup: boolean }`（`SidebarItem`は`'songs' \| 'albums' \| 'artists' \| 'genres' \| 'folders' \| 'years' \| 'favorites' \| 'recentlyAdded' \| 'playHistory' \| 'mostPlayed' \| 'duplicates'`。`hiddenSidebarItems`は、サイドバーに出さない項目。ファイルを読む時は、知らない項目と重複を除く）。`autoDj`はAuto DJ（再生キューの最後の曲になったら、曲を足して再生を続ける）、`autoDjPlaylistId`は曲を選ぶプレイリスト（`null`はライブラリ全体。UUIDの形だけを確かめ、プレイリストがあるかどうかは確かめない）。`aiShuffleMode`はAIシャッフルの選び方（既定は`similar`。設定画面の「AI機能」。ADR-104）。`stayInMenuBar`はメニューバー（トレイ）への常駐（アイコンを出し、ウィンドウを閉じても再生を続ける）、`globalShortcuts`はグローバルホットキー、`globalShortcutKeys`はその割り当て（操作（`toggle`・`next`・`previous`・`volumeUp`・`volumeDown`・`toggleMute`）ごとに1つまで。`shortcut`は`control+alt+KeyP`の形（修飾キーは`shift`・`control`・`alt`・`super`、キーは`KeyboardEvent.code`の名前）。Control・Alt・Superのどれかを含まない組み合わせ・同じ操作・同じ組み合わせの重なりは`VALIDATION`。既定は再生 / 一時停止・次の曲・前の曲の3つ。ADR-122）、`notifyTrackChange`は曲が変わった時のOSの通知（ADR-046）。`volumeNormalizationEnabled`は音量の正規化（リプレイゲイン）のオン・オフ、`volumeNormalization`は補正に使うゲインの単位（オフの間も覚える。ADR-108）。`normalizationPreampDb`は、音量の正規化のプリアンプ（dB。ゲインのある曲の音量を、まとめて上げ下げする。-12〜12の整数。ADR-053）。`volumeNormalization`の`auto`は、シャッフルモードの間はトラック単位、それ以外はアルバム単位。`normalizationUntaggedPreampDb`は、ゲインのタグがない曲にかける音量の変化（dB。-12〜12の整数）、`normalizationPreventClipping`は、ピークがフルスケールを超えない倍率に抑えるか（ADR-100）。`musicFolderTemplate`は音楽フォルダの書式（音楽フォルダへ曲を置く時の、フォルダとファイルの名前の付け方。ファイルの整理と同じ書き方。保存する時に解釈できなければ`VALIDATION`。ファイルを読む時に解釈できなければ、この項目だけ既定に戻す。ADR-068）。`copyToMusicFolder`は、取り込む曲を音楽フォルダへコピーするか（音楽フォルダが未設定の時は効かない。フォルダの取り込みは、参照かコピーかを毎回選ぶ。ADR-069）。`keepMusicFolderOrganized`は、このアプリでタグを保存した音楽フォルダの曲を、書式どおりの場所へ移し直すか（ADR-071。ほかのアプリがパスで参照していると見つからなくなるため、既定はオフ）。`autoBackup`は、ライブラリのデータを1日に1回、アプリのデータのフォルダへ自動でバックアップするか（下の「バックアップと復元」。ADR-073）。既定値は`ja`・`lastOpened`・`dark`・`#3b82f6`・`false`・`auto`・`0`・`0`・`true`・`true`・`false`・`5`・`true`・`false`・`medium`・`null`・`true`・`0`・`[]`・`false`・`null`・`similar`・`false`・`false`・既定の3つの割り当て・`false`・`%albumartist%/%album%/[%disc%-]%track% %title%`（ディスク番号がないと、2枚組の同じ番号の曲が衝突するため。1枚もののアルバムでも、ディスク番号のタグがあれば`1-01`になる）・`true`・`false`・`true`。`crossfadeSeconds`は1〜12（整数。オフは`crossfadeEnabled`で表し、オフの間も秒数を覚える。ADR-099）、`crossfadeSkipAlbumTracks`は、同じアルバムの続きの曲ではクロスフェードせずに切れ目なく続けるか（ADR-101）、`crossfeedEnabled`・`crossfeedLevel`は、クロスフィードのオン・オフと強さ（オフの間も強さを覚える。ADR-102）、`libraryScanIntervalMinutes`は0（しない）・15・30・60・360のいずれか、`outputDeviceId`は`get_output_devices`が返すID（`null`はOSの既定のデバイス。空文字・512バイトを超える値は不可）で、それ以外は`VALIDATION`。`outputDeviceId`のデバイスが接続されていない間は、既定のデバイスで再生する（設定は変えない）。知らない項目（今はない項目・新しい版が足した項目）は無視する。`crossfadeEnabled`のないファイル（秒数の0がオフだった版）は、`crossfadeSeconds`が1以上ならオン、0ならオフ（秒数は既定）として読む。`volumeNormalizationEnabled`のないファイル（単位の`off`がオフだった版）は、`volumeNormalization`が読める単位ならオン、`off`ならオフ（単位は既定）として読む。リプレイゲイン（`volumeNormalizationEnabled`・`volumeNormalization`・`normalizationPreampDb`・`normalizationUntaggedPreampDb`・`normalizationPreventClipping`）・`gaplessPlayback`・クロスフェード・クロスフィードは、右サイドバーのサウンドのパネルで変え、変えた時点で保存する（設定ウィンドウには項目がない。ADR-099）。ファイルにない項目は既定値で補う（項目を追加しても古いファイルを読める）。読めない値（新しい版が保存した選択肢（`"theme": "oled"`など）・範囲の外の値）は、その項目だけを既定値に戻す（設定の全体を既定値に戻さない）。`settings.json`は、一時ファイルに書いてディスクへ書き出してから置き換える（停電・強制終了の直後に空のファイルが残らない。`atomic_file::replace_file`。再生状態の`playback-state.json`・デバイスの管理ファイルも同じ）。
+`Settings`: `{ language: 'ja' \| 'en', startupPage: 'lastOpened' \| 'songs', theme: 'dark' \| 'light' \| 'system', accentColor: string, volumeNormalizationEnabled: boolean, volumeNormalization: 'track' \| 'album' \| 'auto', normalizationPreampDb: number, normalizationUntaggedPreampDb: number, normalizationPreventClipping: boolean, gaplessPlayback: boolean, resumeLongTracks: boolean, crossfadeEnabled: boolean, crossfadeSeconds: number, crossfadeSkipAlbumTracks: boolean, crossfeedEnabled: boolean, crossfeedLevel: 'weak' \| 'medium' \| 'strong', outputDeviceId: string \| null, watchLibraryFolders: boolean, libraryScanIntervalMinutes: number, hiddenSidebarItems: SidebarItem[], autoDj: boolean, autoDjPlaylistId: string \| null, aiShuffleMode: 'similar' \| 'frequentlyPlayed' \| 'rarelyPlayed', stayInMenuBar: boolean, globalShortcuts: boolean, globalShortcutKeys: { action, shortcut }[], notifyTrackChange: boolean, musicFolderTemplate: string, copyToMusicFolder: boolean, keepMusicFolderOrganized: boolean, autoBackup: boolean }`（`SidebarItem`は`'songs' \| 'albums' \| 'artists' \| 'genres' \| 'composers' \| 'folders' \| 'years' \| 'favorites' \| 'recentlyAdded' \| 'playHistory' \| 'mostPlayed' \| 'duplicates'`。`hiddenSidebarItems`は、サイドバーに出さない項目。ファイルを読む時は、知らない項目と重複を除く）。`autoDj`はAuto DJ（再生キューの最後の曲になったら、曲を足して再生を続ける）、`autoDjPlaylistId`は曲を選ぶプレイリスト（`null`はライブラリ全体。UUIDの形だけを確かめ、プレイリストがあるかどうかは確かめない）。`aiShuffleMode`はAIシャッフルの選び方（既定は`similar`。設定画面の「AI機能」。ADR-104）。`stayInMenuBar`はメニューバー（トレイ）への常駐（アイコンを出し、ウィンドウを閉じても再生を続ける）、`globalShortcuts`はグローバルホットキー、`globalShortcutKeys`はその割り当て（操作（`toggle`・`next`・`previous`・`volumeUp`・`volumeDown`・`toggleMute`）ごとに1つまで。`shortcut`は`control+alt+KeyP`の形（修飾キーは`shift`・`control`・`alt`・`super`、キーは`KeyboardEvent.code`の名前）。Control・Alt・Superのどれかを含まない組み合わせ・同じ操作・同じ組み合わせの重なりは`VALIDATION`。既定は再生 / 一時停止・次の曲・前の曲の3つ。ADR-122）、`notifyTrackChange`は曲が変わった時のOSの通知（ADR-046）。`resumeLongTracks`は、長い曲（20分以上の曲と`.m4b`）を前に止めた位置から再生するか（既定はオン。設定画面の「再生」。ADR-188）。`volumeNormalizationEnabled`は音量の正規化（リプレイゲイン）のオン・オフ、`volumeNormalization`は補正に使うゲインの単位（オフの間も覚える。ADR-108）。`normalizationPreampDb`は、音量の正規化のプリアンプ（dB。ゲインのある曲の音量を、まとめて上げ下げする。-12〜12の整数。ADR-053）。`volumeNormalization`の`auto`は、シャッフルモードの間はトラック単位、それ以外はアルバム単位。`normalizationUntaggedPreampDb`は、ゲインのタグがない曲にかける音量の変化（dB。-12〜12の整数）、`normalizationPreventClipping`は、ピークがフルスケールを超えない倍率に抑えるか（ADR-100）。`musicFolderTemplate`は音楽フォルダの書式（音楽フォルダへ曲を置く時の、フォルダとファイルの名前の付け方。ファイルの整理と同じ書き方。保存する時に解釈できなければ`VALIDATION`。ファイルを読む時に解釈できなければ、この項目だけ既定に戻す。ADR-068）。`copyToMusicFolder`は、取り込む曲を音楽フォルダへコピーするか（音楽フォルダが未設定の時は効かない。フォルダの取り込みは、参照かコピーかを毎回選ぶ。ADR-069）。`keepMusicFolderOrganized`は、このアプリでタグを保存した音楽フォルダの曲を、書式どおりの場所へ移し直すか（ADR-071。ほかのアプリがパスで参照していると見つからなくなるため、既定はオフ）。`autoBackup`は、ライブラリのデータを1日に1回、アプリのデータのフォルダへ自動でバックアップするか（下の「バックアップと復元」。ADR-073）。既定値は`ja`・`lastOpened`・`dark`・`#3b82f6`・`false`・`auto`・`0`・`0`・`true`・`true`・`false`・`5`・`true`・`false`・`medium`・`null`・`true`・`0`・`[]`・`false`・`null`・`similar`・`false`・`false`・既定の3つの割り当て・`false`・`%albumartist%/%album%/[%disc%-]%track% %title%`（ディスク番号がないと、2枚組の同じ番号の曲が衝突するため。1枚もののアルバムでも、ディスク番号のタグがあれば`1-01`になる）・`true`・`false`・`true`。`crossfadeSeconds`は1〜12（整数。オフは`crossfadeEnabled`で表し、オフの間も秒数を覚える。ADR-099）、`crossfadeSkipAlbumTracks`は、同じアルバムの続きの曲ではクロスフェードせずに切れ目なく続けるか（ADR-101）、`crossfeedEnabled`・`crossfeedLevel`は、クロスフィードのオン・オフと強さ（オフの間も強さを覚える。ADR-102）、`libraryScanIntervalMinutes`は0（しない）・15・30・60・360のいずれか、`outputDeviceId`は`get_output_devices`が返すID（`null`はOSの既定のデバイス。空文字・512バイトを超える値は不可）で、それ以外は`VALIDATION`。`outputDeviceId`のデバイスが接続されていない間は、既定のデバイスで再生する（設定は変えない）。知らない項目（今はない項目・新しい版が足した項目）は無視する。リプレイゲイン（`volumeNormalizationEnabled`・`volumeNormalization`・`normalizationPreampDb`・`normalizationUntaggedPreampDb`・`normalizationPreventClipping`）・`gaplessPlayback`・クロスフェード・クロスフィードは、右サイドバーのサウンドのパネルで変え、変えた時点で保存する（設定ウィンドウには項目がない。ADR-099）。ファイルにない項目は既定値で補う（項目を追加しても古いファイルを読める）。読めない値（新しい版が保存した選択肢（`"theme": "oled"`など）・範囲の外の値）は、その項目だけを既定値に戻す（設定の全体を既定値に戻さない）。`settings.json`は、一時ファイルに書いてディスクへ書き出してから置き換える（停電・強制終了の直後に空のファイルが残らない。`atomic_file::replace_file`。再生状態の`playback-state.json`・デバイスの管理ファイルも同じ）。
 
 ### 起動時のDBの開き方と知らせ（`startup.rs`）
 
@@ -579,6 +592,28 @@ export interface SmartPlaylist {
 - 別のMacで復元した場合などで、ライブラリフォルダが見つからない時は、設定の「ライブラリ」の「場所を変更...」で付け替える（上の「ライブラリフォルダの場所の付け替え」）
 - 自動のバックアップ（設定`autoBackup`。既定はオン）: 起動の1分後と、その後1時間ごとに確かめ、その日（ローカル時刻）の自動のバックアップがなければ、`backups/auto-日時.muspicebackup`を作り、新しい7件（`AUTO_BACKUP_KEEP`）を残す。曲もプレイリストもないライブラリでは作らない
 
+#### 自動のバックアップの追加の保存先（`backup_folder.rs`・`commands/backup.rs`）
+
+利用者が選んだフォルダ（外付けドライブ・NASなど）にも、自動のバックアップを作る（ADR-180）。既定は、選んでいない（`backups/`だけに作る）。
+
+| コマンド               | 引数 | 戻り値                       | 備考                                                                                                                                                                                               |
+| ---------------------- | ---- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_backup_folder`    | なし | `BackupFolderStatus`         | 今の状態。フォルダには触れず、記録から返す                                                                                                                                                         |
+| `choose_backup_folder` | なし | `BackupFolderStatus \| null` | Rust側のダイアログ（呼び出したウィンドウの上）で選び、すぐに作り始める（終わるのは待たない。`autoBackup`がオフなら作らない）。アプリのデータのフォルダの中は`VALIDATION`。選ばなかった場合は`null` |
+| `clear_backup_folder`  | なし | `BackupFolderStatus`         | 解除する。フォルダにあるバックアップは消さない                                                                                                                                                     |
+| `show_backup_folder`   | なし | `void`                       | Finderで開く。選んでいない・フォルダが見つからない場合は`NOT_FOUND`                                                                                                                                |
+
+`BackupFolderStatus`: `{ folder: string | null, lastBackupAt: string | null, isRunning, failure: { problem, since } | null }`。`problem`は`notFound`（フォルダが見つからない）・`notWritable`（書き込めない）・`noSpace`（空き容量が足りない）・`notResponding`（応答しない）・`other`。`since`は、続けて失敗した最初の日時。
+
+- 記録は、アプリデータの`backup-folder.json`に持つ（フォルダ・Macを見分ける値・最後に作れた日時・最後に写した手元のバックアップ・失敗）。`settings.json`とバックアップには含めない。読めない値の項目は、ないものとして扱う
+- 自動のバックアップの確認（1時間ごとと、フォルダを選んだ時）の最後に、`backups/`のいちばん新しい自動のバックアップを写す。DBには触れない。写し終えたものは記録し、次のバックアップができるまで、フォルダに触れない
+- 写すのは、専用のスレッド（`backup-folder`）で行い、終わるのを待たない。30分（`UNRESPONSIVE_AFTER`）たっても終わらなければ、`notResponding`として記録し、重ねて始めない。フォルダを変えた・解除した時は、写している途中のものをやめる
+- ファイル名は`Muspice-auto-<Macを見分ける値>-<日時>.muspicebackup`。Macを見分ける値は、ランダムな12桁の16進数（`backup-folder.json`に持つ。OSが返すMacの値が記録と違えば、作り直す）
+- 写す前に、`backups/`の一時ファイル（`.folder-copy-*.partial`）で`PRAGMA quick_check`を通し、`backup_meta`に`kind`（`auto`）と`machine_id`を足す。形式の版は変えない。追加の保存先では`.<ファイル名>.<ID>.partial`に書き、ディスクへ書き出してから名前を変える。途中で終わったものは、次に写す時に消す（このMacの名前のものだけ）
+- 写した後、新しい7件を残して古いものを消す。数えて消すのは、名前と、中の`kind`・`machine_id`の両方が、このMacのものと確かめられたファイルだけ。手動のバックアップ・別のMacの分・読めないファイルは残す
+- フォルダがなければ、作らずに`notFound`にする（外れたドライブの場所に、フォルダを作らない）。失敗したら、次の確認の時（1時間後）にやり直す。続けて7日（`OVERDUE_AFTER`）作れていなければ、OSの通知で1回だけ知らせる
+- 復元は、「バックアップから復元...」で、追加の保存先のファイルを選ぶ
+
 ### カスタムプロトコル
 
 | URL                                                                                | 応答                                                                                                                                                                                                                                                                                                                                                                                                                                            | 備考                                                                                                                                                                                                                        |
@@ -604,6 +639,7 @@ export interface SmartPlaylist {
 | `OpenImportDialog`      | なし                                                                           | メニュー「フォルダをインポート...」（⌘O）                                                                                                                                                                                                     |
 | `ImportFilesRequested`  | なし                                                                           | メニュー「ファイルをインポート...」（⇧⌘O）                                                                                                                                                                                                    |
 | `TracksEdited`          | `{ trackIds, albumArt }`                                                       | `update_track_metadata`・`update_multiple_tracks_metadata`（書き込めた曲）・`set_album_art`・`remove_album_art`（書き換えた曲。`albumArt: true`）。メインウィンドウが曲の一覧・タグを取り直し、アルバムアートなら表示中の画像を読み直す       |
+| `TagsWritten`           | `{ undoId, trackCount }`                                                       | `update_track_metadata`・`update_multiple_tracks_metadata`（書き込みを記録できた時）。メインウィンドウが、「元に戻す」の付いた通知を出す（編集画面を開いている間は、閉じてから。ADR-178）                                                     |
 | `TrackEditorChanged`    | `{ open }`                                                                     | `open_track_editor`（開いた時）と、編集画面のウィンドウを閉じた時                                                                                                                                                                             |
 | `ClearPlayQueue`        | なし                                                                           | `confirm_music_folder_change`でライブラリを置き換えた時。メインウィンドウが再生キューをクリアする（再生中の曲も止める。キューの「クリア」と同じ）                                                                                             |
 | `TracksOpened`          | なし                                                                           | 「このアプリで開く」などで開かれたファイルのインポートが済んだ時（曲は`take_opened_files`で受け取る）                                                                                                                                         |
@@ -612,7 +648,7 @@ export interface SmartPlaylist {
 | `MenuCommand`           | `{ type }`                                                                     | メニューの、メインウィンドウで行う操作（下の「メニューバー」を参照）                                                                                                                                                                          |
 | `SettingsChanged`       | `Settings`                                                                     | `save_settings`                                                                                                                                                                                                                               |
 | `PlaybackEvent`         | 下の「再生エンジン」を参照                                                     | 再生エンジン（再生位置・曲の切り替わり・終了・失敗）                                                                                                                                                                                          |
-| `PlaybackControl`       | 下の「メディアキー・Now Playingと、再生メニュー」を参照                        | メニューバーの「再生」メニュー、OSのメディアキー・コントロールセンターなど、メニューバーのアイコンのメニュー、グローバルホットキー                                                                                                            |
+| `PlaybackControl`       | 下の「メディアキー・Now Playingと、再生メニュー」を参照                        | メニューバーの「再生」メニュー、OSのメディアキー・コントロールセンターなど、メニューバーのアイコンのメニュー、Dockのアイコンのメニュー、グローバルホットキー、AppleScript                                                                     |
 
 #### メニューバー（`menu.rs`。ADR-109）
 
@@ -623,19 +659,22 @@ export interface SmartPlaylist {
 | Muspice    | Muspice について・設定...（⌘,）・サービス・Muspice を隠す（⌘H）・ほかを隠す（⌥⌘H）・すべてを表示・Muspice を終了（⌘Q）                                                                     |
 | ファイル   | 新規プレイリスト...（⌘N）・新規オートプレイリスト...（⌥⌘N）・フォルダをインポート...（⌘O）・ファイルをインポート...（⇧⌘O）・ライブラリの再読み込み...（ADR-128）・ウインドウを閉じる（⌘W） |
 | 編集       | 取り消す・やり直す・カット・コピー・ペースト・すべてを選択・検索（⌘F）                                                                                                                     |
-| 曲         | 曲の情報を編集...（⌘I）・ファイルの場所を開く（⇧⌘R）・アルバムへ移動・アーティストへ移動（ADR-110）                                                                                        |
+| 曲         | 曲の情報を編集...（⌘I）・ファイルの場所を開く（⇧⌘R）・評価（なし（⌥⌘0）・星1〜5（⌥⌘1〜5）。ADR-176）・アルバムへ移動・アーティストへ移動（ADR-110）                                        |
 | 表示       | フルスクリーン切替（⌃⌘F）・サイドバーを表示/隠す（⌘\）・ミニプレーヤー（⇧⌘M）                                                                                                              |
 | 再生       | 再生 / 一時停止・次の曲・前の曲・音量・ミュート・シャッフル・リピート（キーなし。`PlaybackControl`）                                                                                       |
 | ウインドウ | しまう（⌘M）・拡大/縮小・すべてを手前に移動（OSがウインドウの一覧を足す。`WINDOW_SUBMENU_ID`）                                                                                             |
-| ヘルプ     | Muspice について・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                                                                       |
+| ヘルプ     | Muspice について・キーボードショートカット（⌘/。ADR-184）・GitHub を開く・ログのフォルダを開く（OSが項目の検索の欄を足す。`HELP_SUBMENU_ID`）                                              |
 
-- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）
+- `MenuCommand`（`{ type: 'newPlaylist' | 'newSmartPlaylist' | 'find' | 'editTrackInfo' | 'showInFinder' | 'goToAlbum' | 'goToArtist' | 'reloadLibrary' | 'showShortcuts' }`と、`{ type: 'setRating', rating }`）は、メインウィンドウで行う操作。Rust側は、曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し（ADR-094）、ほかの時はメインウィンドウを前面に出してから送る（隠している・最小化している・設定のウィンドウが前面にある時も）。評価（`setRating`）だけは、メインウィンドウを前面にしていない時は送らない（ADR-176）
 - メインウィンドウでダイアログを開く・表示を切り替える項目（「フォルダをインポート...」「ファイルをインポート...」「Muspice について」「ミニプレーヤー」。イベントは`OpenImportDialog`・`ImportFilesRequested`・`ShowAboutDialog`・`ToggleMiniPlayer`）も、`MenuCommand`と同じ決まりで送る（`menu::send_to_main_window`: 曲の情報の編集画面を開いている間は送らずに編集画面を前面に出し、ほかの時はメインウィンドウを前面に出してから送る。メニューバーに常駐して隠している間に選んでも、見えない所でダイアログを開かない）。フロントエンドは、ダイアログを開いている間は受け付けない（`menuCommands`の`isMenuBlocked`。開いているダイアログの上に、別のダイアログを重ねない。ADR-156）
-- フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索は、ミニプレーヤーの間は通常の表示に戻してから行う
+- フロントエンド（`stores/menuCommands.ts`）は、ダイアログ（`<dialog open>`）を開いている間は何もしない（メニューのキーは、入力欄にフォーカスがあってもメニューが受け取るため）。新規プレイリスト・新規オートプレイリスト・検索・キーボードショートカットは、ミニプレーヤーの間は通常の表示に戻してから行う
   - 新規プレイリスト: サイドバーの「+」と同じく、名前の入力を開く（サイドバーのプレイリストの一覧が受け持つ）
-  - 検索: 表示中の画面の一覧の検索欄（`LibraryHeader`の入力欄）へ移り、文字を選ぶ。検索欄のない画面では、曲の画面を開いてから移る。Now Playingの画面は閉じる
+  - 検索: 表示中の画面の一覧の検索欄（`SearchBox`）へ移り、文字を選ぶ。検索欄のない画面（プレイリストの一覧・デバイス、フォルダ・年を選ぶ前のフォルダ別・年代別）では、曲の画面を開いてから移る。Now Playingの画面は閉じる
   - ライブラリの再読み込み: 確かめてから、すべての曲の情報をファイルから読み込み直す（`refresh_library_metadata`。メインウィンドウのレイアウトが受け持ち、`stores/libraryReload.ts`が行う）。始めた時と終わった時にトーストで知らせ、終わったら曲の一覧のキャッシュを取り直させる。確かめている間・読み込んでいる間に選んでも、始め直さない（読み込んでいる間は、読み込み中であることを知らせる。ADR-128）
+  - キーボードショートカット: 使えるキーの一覧のダイアログを開く（`ShortcutsDialog`）。メニューの項目のキーは、`menu.rs`の表を書き出した定数`MENU_SHORTCUTS`（項目のIDとキーの対応）から出す（ADR-184）
   - 曲の情報を編集・ファイルの場所を開く・アルバムへ移動・アーティストへ移動: 一覧で選んでいる曲（`followSelectedTrack`で一覧が出している曲。`ui.selectedTrack`の`tracks`）が対象で、右クリックのメニューと同じ動き（編集画面は選んでいる曲を一覧の順で、ほかは最後に選んだ曲。複数のアーティストの曲は、最初のアーティストへ移る）。選んでいない・ミニプレーヤーの間は何もしない
+  - 評価: 一覧で選んでいる曲すべてに付ける（右クリックのメニューの「評価」と同じ。`#lib/utils/trackActions`の`rateTracks`）。確かめる画面を挟まずにファイルへ書くため、ほかの項目の決まりに加えて、入力欄にフォーカスがある時と、Now Playingの画面を一覧に重ねている間も何もしない（ADR-176）
+- 「編集」の「コピー」（⌘C）は、OSが用意する項目のまま使う。文字を選んでいる時・入力欄にフォーカスがある時・ダイアログを開いている間は文字のコピーで、ほかの時は、選んでいる曲のファイルと曲名をコピーする（`stores/trackCopy.ts`が、ページの`copy`のイベントで受け取る。ADR-190）。右サイドバーの再生キュー・アルバム情報の一覧にフォーカスがある時は、その一覧で選んでいる曲が対象（`copySource`）。Now Playingの画面を重ねている間と、ミニプレーヤーの間は、画面の一覧の曲はコピーしない。右クリックのメニュー（曲と、アルバム・アーティスト・ジャンル・作曲者）の「コピー」も同じ動き
 - 「再生」メニューにキーを割り当てないのは、ウィンドウの中のキー操作（Space・Sなど）と同じキーをメニューに割り当てると、入力欄への入力中にもメニューが受け取るため。メインウィンドウで行う操作のキーは、どれも⌘付きで、入力欄で使うキーと重ならない
 
 ### メタデータ編集
@@ -644,7 +683,7 @@ export interface SmartPlaylist {
 
 - ファイルへの書き込み（タグ・評価・アルバムアート・ラウドネス）は、元のファイルを同じフォルダの一時ファイル（`.muspice-<ID>.<拡張子>`。元の名前は含めない（名前の長さの上限に近い曲でも作れるように）。ライブラリの走査とフォルダの監視は、`.`で始まる名前を読み飛ばす）へ写し、写しに書いてディスクへ書き出してから、`rename`で置き換える（`metadata::write_atomically`。ADR-074）。書いている途中でアプリが落ちる・ディスクが一杯になっても、元のファイルは壊れない。途中で失敗した場合は一時ファイルを消す。シンボリックリンクの曲は、リンクの先のファイルを置き換える
 - タグは、形式の既定のタグ（MP3・WAV・AIFF・AACはID3v2、FLAC・OggはVorbisコメント、WavPack・APEはAPEv2、M4AはMP4）に書き、ファイルにあるほかの書き込めるタグ（MP3のID3v1・APEv2、WAVのRIFF INFO、AIFFのテキストチャンク、WavPack・APEのID3v1）へも同じ内容を写す（`metadata::mirror_primary_tag`。ADR-075）。ほかのタグは、そのタグに書ける項目だけで作り直し、ファイルになかった種類のタグは作らない。複数の値を書く決まりがないタグ（ID3v2.3・ID3v1・RIFF INFO・AIFFのテキストチャンク）には、アーティスト・ジャンルを`; `でつないだ1つの値で書く
-- ID3v2は、ファイルにあったタグの版で書く（v2.3・v2.2はv2.3、なかった場合はv2.4）。v2.3にないフレーム（並び順の`TSOT`・`TSOP`・`TSOA`など）があるタグは、v2.3で書くと消えるため、v2.4で書く（ADR-075）
+- ID3v2は、ファイルにあったタグの版で書く（v2.3・v2.2はv2.3、なかった場合はv2.4）。v2.3にないフレーム（並び順の`TSOT`・`TSOP`・`TSOA`など）があるタグと、v2.3で書けない日付（月のあるオリジナルの発売日・日のない年月の発売日）があるタグは、v2.3で書くと消えるため、v2.4で書く（ADR-075・ADR-185）
 - 同じ曲のファイルへ書く処理（編集・評価・アルバムアート・ラウドネスの解析・ファイルへのタグの書き出し・ファイルの整理・ファイルごとの削除・形式の変換の置き換え）は、曲ごとの印（`AppState::lock_track_file`）で1つずつ行う。あとから始めた処理は、前の処理が終わるのを待ってから、ファイルを読み直して書く（両方の変更が残る）。場所は、待った後にDBから読む
 
 | コマンド                          | 引数                             | 戻り値                        | 備考                                                                                                                                                                                                                                                                                                                                                                   |
@@ -654,9 +693,12 @@ export interface SmartPlaylist {
 | `update_track_metadata`           | `trackId`, `metadata`            | `KeepOrganizedResult \| null` | ファイルのタグとDBを更新する。編集画面のすべての項目を反映し、値のない項目はタグからも取り除く。下の「音楽フォルダを整理された状態に保つ」の結果を返す（移し直さない場合は`null`）                                                                                                                                                                                     |
 | `update_multiple_tracks_metadata` | `trackIds`, `metadata`           | `BulkUpdateResult`            | 値がある項目だけを、各トラックのファイルのタグとDBに反映する。書き込めなかったトラックはDBも変えず、理由を結果に入れて残りを続ける                                                                                                                                                                                                                                     |
 | `apply_metadata_changes`          | `changes: TrackMetadataChange[]` | `BulkUpdateResult`            | 曲ごとに違う値を、各トラックのファイルのタグとDBに反映する（タグの一括ツール）。扱いは`update_multiple_tracks_metadata`と同じ。1件でも不正な入力があれば、何も書き込まない                                                                                                                                                                                             |
+| `get_tag_write_history`           | なし                             | `TagWriteSummary[]`           | タグの書き込みの記録（新しい順。直近の10回。ADR-178）                                                                                                                                                                                                                                                                                                                  |
+| `undo_tag_write`                  | `id`                             | `TagUndoResult`               | 記録したタグの書き込みを、元に戻す（下の「タグの書き込みを元に戻す」）。記録がない・読めない時は`NOT_FOUND`                                                                                                                                                                                                                                                            |
 
-- 編集画面の項目のうち、DBに保存するのは一覧・検索・並び替え・まとめ方に使う項目（タイトル・アーティスト・アルバム・アルバムアーティスト・ジャンル・年・トラック番号・ディスク番号と、それぞれの読み（並び順に使う値）、コンピレーションの印（ADR-093）、作曲者・グループ・コメント・BPM（ADR-115））だけ。トラック / ディスクの総数・歌詞は、ファイルのタグだけにあり、編集画面を開く時に`get_track_tags`で読む（ADR-034）。コメントは、空白だけの値をないものとして記録する
+- 編集画面の項目のうち、DBに保存するのは一覧・検索・並び替え・まとめ方に使う項目（タイトル・アーティスト・アルバム・アルバムアーティスト・ジャンル・年・トラック番号・ディスク番号と、それぞれの読み（並び順に使う値）、コンピレーションの印（ADR-093）、作曲者・グループ・コメント・BPM（ADR-115））だけ。トラック / ディスクの総数・歌詞・発売日の月日・「詳細」の項目（作詞者・指揮者・リミキサー・レーベル・オリジナルの発売日・著作権・作品名・楽章名。ADR-185）は、ファイルのタグだけにあり、編集画面を開く時に`get_track_tags`で読む（ADR-034）。コメントは、空白だけの値をないものとして記録する
 - `update_track_metadata`（1曲の編集）は、渡した`Metadata`でタグの項目をすべて置き換える。`update_multiple_tracks_metadata`（一括編集）は、値のある項目だけを変える（`compilation: false`は、印を取り除く）
+- 年（`year`）と発売日（`releaseDate`）は、タグの同じ項目（ID3v2の`TDRC`・MP4の`©day`・Vorbisコメントの`DATE`・APEv2タグの`Year`）で、発売日は月日まで含む値（ADR-185）。発売日があれば、年よりも優先し、DBの年もその年にする。年だけを渡すと、タグの月日を残して年だけを変える（一括編集で年だけを入れた時）。発売日・オリジナルの発売日が、今の値と同じ日付なら、タグを変えない（時刻を残す）
 
 - `update_track_metadata`・`update_multiple_tracks_metadata`は、書き込めた曲を`TracksEdited`で知らせる（編集画面は別のウィンドウのため、メインウィンドウの一覧へ反映する）
 
@@ -669,10 +711,10 @@ export interface SmartPlaylist {
 | `get_track_editor_position` | なし                   | `{ index, count } \| null` | 編集している曲の、預かった並びでの位置（0から数える）。並びを預かっていなければ`null`（ADR-119）                                                                                                                                                                                                                                   |
 | `move_track_editor`         | `offset`               | `boolean`                  | 編集する曲を、預かった並びの前（負）・後ろの曲にする（ライブラリから外された曲は飛ばす）。移ったら`true`（編集画面は曲を取り直す）、並びの端では`false`。前の曲で選んで使わなかった画像は捨てる（ADR-119）                                                                                                                         |
 
-- 編集画面は、メインウィンドウを親にした別のウィンドウ（720×680。最小560×480。最小化・最大化なし）。タイトルは曲数に合わせる（「曲の情報」・「3曲の情報」）。メインウィンドウと一緒に動き、メインウィンドウより手前に出る
+- 編集画面は、メインウィンドウを親にした別のウィンドウ（初めは720×680で、変えた大きさ・位置を覚える。最小560×480。最小化・最大化なし）。タイトルは曲数に合わせる（「曲の情報」・「3曲の情報」）。メインウィンドウと一緒に動き、メインウィンドウより手前に出る
 - 開いている間は、メインウィンドウを操作させない: 開いた時と閉じた時に`TrackEditorChanged`を送り、メインウィンドウは画面に覆いを重ね（`inert`）、メインウィンドウが前面に来た時（押した・アプリを前面に出した）は、Rust側が編集画面へフォーカスを戻す（`WindowEvent::Focused`）。メニューバーの操作・メディアキーは、そのまま使える
 - 閉じる（キャンセル・保存の後・ウィンドウの閉じるボタン・Esc）と、Rust側が預かった曲と画像を捨て、`TrackEditorChanged`（`open: false`）を送り、メインウィンドウを前面に出す
-- 編集画面のタブ: 1曲は「タグ」「並び順」「歌詞」「アルバムアート」「ファイル情報」、一括編集は「タグ」「アルバムアート」。「保存」は、タグ（1曲は変えた時だけ、一括編集は入力した項目がある時だけ）→ アルバムアートの順に書き込む。タグを1曲も書き込めなかった時は、アルバムアートも書き込まない。一部の曲に書き込めなかった・音楽フォルダの書式どおりの場所へ移せなかった時は、閉じずに知らせる
+- 編集画面のタブ: 1曲は「タグ」「詳細」「並び順」「歌詞」「アルバムアート」「ファイル情報」、一括編集は「タグ」「詳細」「アルバムアート」。入力に誤りがあれば、その項目のタブを開いて知らせる。「保存」は、タグ（1曲は変えた時だけ、一括編集は入力した項目がある時だけ）→ アルバムアートの順に書き込む。タグを1曲も書き込めなかった時は、アルバムアートも書き込まない。一部の曲に書き込めなかった・音楽フォルダの書式どおりの場所へ移せなかった時は、閉じずに知らせる
 - 開く場所: 曲の右クリックのメニュー「曲の情報を編集...」（選んでいる曲。同じ曲は1回にまとめる）、アルバムの右クリックのメニュー（アルバムの全曲）、右サイドバーの曲情報の「曲の情報を編集」（出している曲）
 - 前後の曲への移動（ADR-119）: 曲の一覧（`TrackList`）の右クリックのメニューと、メニューバーの「曲の情報を編集...」（⌘I）で1曲を開いた時は、一覧の表示の順の並びも渡す。編集画面の見出しに、位置（「3 / 12」）と「<」「>」のボタンを出し、⌘[・⌘]でも移る。変えた内容（タグ・アルバムアート）があれば、保存してから移る（保存で知らせることがあれば、移らずに出す）。移ると、編集画面をその曲のタグから作り直す。メインウィンドウの一覧の選択は変えない
 - `apply_metadata_changes`（タグの一括ツール。ADR-037）は、`{ trackId, metadata }`の一覧を受け取り、曲ごとに値のある項目だけを変える。文字列の項目（コメント・歌詞を除く）に空の値を渡すと、その項目をタグから取り除き、DBではNULLにする（置換の結果が空になった場合。`update_multiple_tracks_metadata`も同じ扱い）
@@ -680,13 +722,37 @@ export interface SmartPlaylist {
   - ファイル名の書式: `%title%`・`%artist%`・`%album%`・`%albumartist%`・`%genre%`・`%year%`・`%track%`・`%disc%`と、読み飛ばす`%dummy%`。ほかの文字はそのまま一致させ、`/`で区切ると上のフォルダの名前も使える。番号・年は数字だけに一致し、範囲の外の値・書式に合わないファイル名の曲は変えない
   - 検索と置換: 対象はタイトル・アーティスト・アルバム・アルバムアーティスト・ジャンル。置換（そのままの文字列か、JavaScriptの正規表現）→ 大文字・小文字の変換 → 前後の空白の削除の順に行う
 - タグの書き方: BPMは、ID3v2の`TBPM`・MP4の`tmpo`・Vorbisコメントの`BPM`・APEv2タグの`BPM`。歌詞は、ID3v2の`USLT`・Vorbisコメントの`LYRICS`・MP4の`©lyr`・APEv2タグの`Lyrics`（読む時は、Vorbisコメントの`UNSYNCEDLYRICS`も読む）。グループは、ID3v2の`TIT1`・MP4の`©grp`・Vorbisコメントの`GROUPING`・APEv2タグの`Grouping`
-- アーティスト・ジャンルは、`;`で区切ると複数の値になる（ADR-051）。入力は、複数の値の形にそろえて記録する（`A ;B` → `A; B`）。ファイルへは、タグに書かれていた形を保って書く: タグの今の値と同じなら、タグを変えない。違う場合、1つの値に`;`で区切って書かれていたタグはその形（`; `でつないだ1つの値）で、そうでなければ値ごとの項目として書く（Vorbisコメントは同じ項目を複数、ID3v2.4・APEv2は区切り付きの値、MP4は複数の値）
+- 「詳細」の項目の書き方（ADR-185。Picardと同じ項目を使う。MP4の`CONDUCTOR`などは、`----:com.apple.iTunes:`の項目）:
+
+  | 項目               | ID3v2                                   | MP4            | Vorbisコメント                                                       | APEv2タグ                          |
+  | ------------------ | --------------------------------------- | -------------- | -------------------------------------------------------------------- | ---------------------------------- |
+  | 作詞者             | `TEXT`                                  | `LYRICIST`     | `LYRICIST`                                                           | `Lyricist`                         |
+  | 指揮者             | `TPE3`                                  | `CONDUCTOR`    | `CONDUCTOR`                                                          | `Conductor`                        |
+  | リミキサー         | `TPE4`                                  | `REMIXER`      | `REMIXER`（`MIXARTIST`も読む）                                       | `MixArtist`                        |
+  | レーベル           | `TPUB`                                  | `LABEL`        | `LABEL`（`ORGANIZATION`・`PUBLISHER`も読む）                         | `Label`                            |
+  | オリジナルの発売日 | `TDOR`（v2.3は`TORY`で、年だけ）        | `ORIGINALDATE` | `ORIGINALDATE`（`ORIGINALYEAR`も読む。両方あれば、月日まで分かる方） | `ORIGINALYEAR`（月日もここに書く） |
+  | 著作権             | `TCOP`                                  | `cprt`         | `COPYRIGHT`                                                          | `Copyright`                        |
+  | 作品名             | `TXXX:WORK`（`TIT1`は、グループに使う） | `©wrk`         | `WORK`                                                               | `Work`（`WORKTITLE`も読む）        |
+  | 楽章名             | `MVNM`                                  | `©mvn`         | `MOVEMENTNAME`                                                       | `MOVEMENTNAME`                     |
+
+- 編集画面で、画面に出している値と同じ項目は、タグを変えない。同じ項目が複数あるタグ（作曲者・作品名など）で、画面に出していない2つ目以降の値を消さないため
+- 日付として読めないオリジナルの発売日（`Spring 1999`など）は、画面に出さず、空のまま保存しても取り除かない
+
+- アーティスト・ジャンル・作曲者（ADR-189）と、作詞者・指揮者・リミキサー・レーベルは、`;`で区切ると複数の値になる（ADR-051）。入力は、複数の値の形にそろえて記録する（`A ;B` → `A; B`）。ファイルへは、タグに書かれていた形を保って書く: タグの今の値と同じなら、タグを変えない。違う場合、1つの値に`;`で区切って書かれていたタグはその形（`; `でつないだ1つの値）で、そうでなければ値ごとの項目として書く（Vorbisコメントは同じ項目を複数、ID3v2.4・APEv2は区切り付きの値、MP4は複数の値）
 - APEv2タグ（WavPack・APE）は、アプリが扱わない項目（ほかのアプリが書いた独自の項目・読めない種類の画像）を残して書き込む。loftyの汎用タグは、対応する項目がないもの（BPM・評価・画像を含む）を読まず、保存するとタグ全体を置き換えるため、`ape_tag.rs`が形式ごとのタグを直接読み書きする（ADR-047）
 - Vorbisコメント（FLAC・Ogg Vorbis・Opus・Ogg FLAC）も、アプリが扱わない項目（ほかのアプリが書いた独自の項目）とベンダーの文字列を残して書き込む（`vorbis_tag.rs`。ADR-048）。書き手の付いた評価（`RATING:書き手`）は、評価を変えない限り、その形のまま残す。エンコーダーの項目（`ENCODER`）は、ファイルにあった場合だけ書く。ID3v2・MP4は、loftyが対応のない項目を残すため、汎用タグのまま保存する
 - Oggの中のFLAC（Ogg FLAC。拡張子は`.ogg`）は、loftyが対応していないため、`ogg_flac.rs`が読み書きする（ADR-058）。ヘッダーのページのメタデータのブロックを、FLACとしてloftyで読み、長さは最後のページの位置（サンプル数）から求める（ffmpegはSTREAMINFOにサンプル数を書かない）。書き込みは、コメントのブロックを差し替えてヘッダーのページを作り直し、音声のページは番号だけを付け直す。画像はコメントの`METADATA_BLOCK_PICTURE`に書き、画像のブロック（PICTURE。読む時は読む）と詰め物のブロックは取り除く。ヘッダーにほかのストリームのページが混ざるファイルは書き換えない（エラー）
-- `BulkUpdateResult`: `updatedCount`, `failedCount`, `errors[]`, `organized`（下の「音楽フォルダを整理された状態に保つ」の結果。移し直さない場合と、アルバムアートの編集は`null`）
+- `BulkUpdateResult`: `updatedCount`, `failedCount`, `errors[]`, `organized`（下の「音楽フォルダを整理された状態に保つ」の結果。移し直さない場合と、アルバムアートの編集は`null`）, `undoId`（この書き込みを元に戻すためのID。値の変わった曲がない・記録できなかった・アルバムアートの編集では`null`）
 - `KeepOrganizedResult`: `movedCount`（書式どおりの場所へ移した曲の数）, `notMovedCount`（移さなかった曲の数。移動先に同じ名前のファイルがある・選んだ曲の中で同じ移動先になる・移せなかった）, `errors[]`（移せなかった理由）
-- 音楽フォルダを整理された状態に保つ（設定`keepMusicFolderOrganized`。ADR-071）: オンの時は、`update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`でタグを保存できた曲のうち、音楽フォルダの中の曲を、音楽フォルダの書式どおりの場所へ移し直す
+- タグの書き込みを元に戻す（ADR-178）
+  - 記録するのは、`update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`と、`undo_tag_write`自身の書き込み。評価（`set_rating`）・アルバムアート・ラウドネスの書き込みは記録しない
+  - 記録の場所は、アプリデータの`tag-history/<日時（ミリ秒）>-<ランダムな値>.json`（1回の書き込みに1つ。名前の順が、書き込みの順になる。同じミリ秒に続けて書いた時は、日時を1つ進める）。書き込みに成功した曲ごとに、トラックのID・場所・変わった項目の前後の値を持つ。値は、画面に出す形でなく、タグに書かれていた項目のまま（日付の月日・2つ目以降のコメント・`01`などを落とさない）。後の値は、書き込んだファイルを読み直して取る。新しい10回分だけを残し、読めないファイルは、ないものとして扱う。曲数の多い書き込みは、5秒ごとに途中までを保存する
+  - 記録に失敗しても、タグの書き込みは失敗にしない（`undoId`が`null`になり、画面は「元に戻す」を出さない）
+  - 戻す時は、曲をIDで探し（ファイルが移っていてもよい）、今の値が、書き込んだ値と同じ項目だけを、書き込む前の値にする。値がなかった項目は、タグから取り除く。書き込んだ後に変わった項目は、そのままにする。書き込みは、編集と同じ仕組み（写しに書いて置き換え・曲ごとの印・音楽フォルダの移し直し）で行い、DBには、ファイルを読み直して反映する
+  - ほかの種類のタグ（ID3v1・RIFF INFOなど）は、すべての項目を戻せて、そのタグも書き込んだ後に変わっていない時だけ、元の内容に戻す。そうでなければ、いつもの編集と同じく、既定のタグから作り直す。書き込みでID3v2.3からv2.4に変わったタグは、既定のタグが書き込んだ時のままなら、v2.3に戻す
+  - `TagWriteSummary`: `id`, `createdAt`, `kind`（`single`・`bulk`・`tools`・`undo`）, `trackCount`, `fields[]`（値の変わった項目）, `firstFileName`
+  - `TagUndoResult`: `restoredCount`（1つ以上の項目を戻せた曲の数）, `failures[]`（`{ filePath, reason, fields, detail }`。`reason`は`changed`（後から変わった項目がある。`fields`に項目）・`notInLibrary`・`fileMissing`・`writeFailed`（`detail`に理由））, `organized`。戻せなかった曲・項目は記録に残り、後からもう一度戻せる。すべて戻した記録は消える
+- 音楽フォルダを整理された状態に保つ（設定`keepMusicFolderOrganized`。ADR-071）: オンの時は、`update_track_metadata`・`update_multiple_tracks_metadata`・`apply_metadata_changes`・`undo_tag_write`でタグを保存できた曲のうち、音楽フォルダの中の曲を、音楽フォルダの書式どおりの場所へ移し直す
   - 処理はファイルの整理の「音楽フォルダへ集める」と同じ（`library_scan_lock`の中で、計画を立てて、名前が衝突する曲は動かさない。歌詞ファイル・フォルダの画像・空のフォルダの扱いも同じ）。音楽フォルダの外の曲は動かさない
   - 評価（`set_rating`）・アルバムアート・ラウドネスの書き込み・ファイルへのタグの書き出し・ほかのアプリでの変更・再スキャンで見つけた変更では、動かさない
   - 音楽フォルダが未設定・見つからない場合は、何もしない。タグの保存は済んでいるため、移せなかった場合もエラーにせず`notMovedCount`・`errors`で返し、画面がトーストで知らせる
@@ -901,18 +967,20 @@ M3Uの読み込み・書き出し（ADR-032）:
 - 条件は`SmartRules`: `{ matchMode: 'all' | 'any', rules: SmartRule[], order: { field, descending }, limit: number | null }`。`smart_playlists.rules`にJSONで保存する
   - `SmartRule`は、`kind`で種類を分ける
     - `{ kind: 'text', field, op, value }`: `field`は`title`・`artist`・`albumArtist`・`album`・`genre`・`composer`・`grouping`・`comment`・`format`・`path`（ファイルの場所）。`op`は`contains`・`notContains`・`is`・`isNot`・`startsWith`・`endsWith`・`isEmpty`・`isNotEmpty`。検索と同じ正規化（大文字と小文字・全角と半角・ひらがなとカタカナをそろえる）をして比べる。値のない項目は、空の文字列として比べる（「〜ではない」「〜を含まない」に合う）
-    - `artist`・`genre`は複数の値を持てるため、値のどれかが条件に合うかで比べる（「ジャンルがRock」は、`Rock; Pop`の曲にも合う。分ける前の文字列そのものが合う場合も、合うとみなす。`notContains`・`isNot`は、どの値も合わない曲）
-    - `{ kind: 'number', field, op, value, valueTo }`: `field`は`rating`・`year`・`playCount`・`skipCount`・`duration`（秒）・`trackNumber`・`discNumber`・`bitrate`（kbps）・`bpm`（タグのBPM）・`analyzedBpm`（曲の解析のテンポ。四捨五入した整数で比べる）・`sampleRate`（Hz。画面はkHzで入力する）・`bitDepth`・`channels`。`op`は`is`・`isNot`・`atLeast`・`atMost`・`between`（`value`以上・`valueTo`以下）。評価・再生回数・スキップ回数は、値がなければ0として比べる。ほかの項目の値のない曲は、`isNot`にだけ合う
-    - `{ kind: 'date', field, op, days }`: `field`は`createdAt`（追加日）・`lastPlayedAt`（最終再生日）。`op`は`inLast`（過去`days`日以内）・`notInLast`（過去`days`日より前。日付のない曲＝未再生の曲を含む）・`isEmpty`・`isNotEmpty`
+    - `artist`・`genre`・`composer`は複数の値を持てるため、値のどれかが条件に合うかで比べる（「ジャンルがRock」は、`Rock; Pop`の曲にも合う。分ける前の文字列そのものが合う場合も、合うとみなす。`notContains`・`isNot`は、どの値も合わない曲）
+    - `{ kind: 'number', field, op, value, valueTo }`: `field`は`rating`・`year`・`playCount`・`skipCount`・`duration`（秒）・`trackNumber`・`discNumber`・`bitrate`（kbps）・`bpm`（タグのBPM）・`analyzedBpm`（曲の解析のテンポ。四捨五入した整数で比べる）・`sampleRate`（Hz。画面はkHzで入力する）・`bitDepth`・`channels`。`op`は`is`・`isNot`・`atLeast`・`atMost`・`between`（`value`以上・`valueTo`以下）・`isEmpty`・`isNotEmpty`（値がないか。`value`は使わない。ADR-181）。評価・再生回数・スキップ回数は、値がなければ0として比べる。ほかの項目の値のない曲は、`isNot`・`isEmpty`にだけ合う。`isEmpty`は、0も値がないものとして扱う（タグに0と書かれたトラック番号など）。必ず値を持つ項目（評価・再生回数・スキップ回数）には、画面で`isEmpty`・`isNotEmpty`を出さない
+    - `{ kind: 'date', field, op, days, from, to }`: `field`は`createdAt`（追加日）・`lastPlayedAt`（最終再生日）。`op`は`inLast`（過去`days`日以内）・`notInLast`（過去`days`日より前。日付のない曲＝未再生の曲を含む）・`between`（`from`の日から`to`の日まで。ADR-181）・`isEmpty`・`isNotEmpty`。`from`・`to`は`YYYY-MM-DD`か`null`（`null`の側は限らない。`between`のほかでは使わない）。両端の日を含み、日の境目は手元の時間帯で決める。日付のない曲は、どの期間にも入らない
     - `{ kind: 'favorite', value }`: お気に入りかどうか
+    - `{ kind: 'compilation', value }`: コンピレーションの印があるか（ADR-093・ADR-181）
     - `{ kind: 'inMusicFolder', value }`: 音楽フォルダの中にあるか（曲の場所が、音楽フォルダのパス＋区切り文字で始まるか。音楽フォルダが未設定なら、どの曲も中にない。ADR-084）
     - `{ kind: 'key', op, value }`: 曲の解析のキー（`value`は、主音の0〜11。短調は12を足す。ADR-115）。`op`は`is`・`isNot`（解析していない曲を含む）・`isEmpty`（解析していない・キーを決められなかった曲）・`isNotEmpty`
     - `{ kind: 'missing', value }`: ファイルが見つからない曲か（`tracks.missing_since`。ADR-023）
     - `{ kind: 'playlist', op, playlistId }`: 通常のプレイリストに入っているか（`op`は`is`・`isNot`。ADR-116）。入れてある曲で比べる。消したプレイリストは、曲のないプレイリストとして扱う（`is`は曲なし、`isNot`はすべての曲）
     - `{ kind: 'smartPlaylist', op, playlistId }`: ほかのオートプレイリストの曲か（ADR-127）。その条件に合う曲（上限・並び順を含めて求めた曲）で比べる。消したオートプレイリストは、曲のないものとして扱う。`playlistId`に、種類の違うもの（`playlist`にオートプレイリスト、`smartPlaylist`に通常のプレイリスト）のIDを入れた条件は、曲なしとして扱う
+    - `{ kind: 'group', matchMode, rules }`: 条件のまとまり（ADR-181）。中の条件（`rules`）を、まとまりの`matchMode`で組み合わせる（「Aかつ（BまたはC）」）。1段だけで、まとまりの中にまとまりは入れられない
   - `matchMode`が`all`ならすべての条件に合う曲（条件がなければ、すべての曲）、`any`ならいずれかの条件に合う曲（条件がなければ、曲なし）
   - `order.field`は`random`・`title`・`artist`・`album`・`createdAt`・`lastPlayedAt`・`playCount`・`rating`・`year`・`duration`。同じ値の曲は、アーティスト → アルバム → アルバムの中の順に並べる。`limit`があれば、この並びの先頭からその曲数までにする
-  - 検証: 条件は50個まで、文字列は255文字まで、数値は0〜1000000（評価は半分の星の単位で0〜10）、日数は1〜36500、キーは0〜23、プレイリスト・オートプレイリストのIDはUUID、`limit`は1〜100000。違反は`VALIDATION`
+  - 検証: 条件は50個まで（まとまりの中も合わせて数える）、文字列は255文字まで、数値は0〜1000000（評価は半分の星の単位で0〜10）、日数は1〜36500、期間の日付は1900〜2999年の実在する日付で、`from`・`to`のどちらかが要り、`from`は`to`以前、キーは0〜23、まとまりには条件が1つ以上、プレイリスト・オートプレイリストのIDはUUID、`limit`は1〜100000。違反は`VALIDATION`
   - `create_smart_playlist`・`update_smart_playlist`は、条件にしたプレイリスト・オートプレイリストがない場合・そのオートプレイリスト自身を条件にする場合・条件にしたオートプレイリストが（ほかのオートプレイリストを通してでも）このオートプレイリストを条件にしている場合も`VALIDATION`（`smart_playlist::validate_playlist_references`）。保存してある条件が循環していても（ほかの版で保存したなど）、曲を求めるのは止まる（循環した所は、曲のないオートプレイリストとして扱う）
 - ランダムな並び（`order.field`が`random`）は、種と曲のIDから決める。種は起動のたびに変わり、`reshuffle_smart_playlists`でも変わる（すべてのオートプレイリストの並びが変わる）。種が同じ間は、何度取得しても同じ並びになる
 - `count_smart_playlist_tracks`は、保存する前の条件に合う曲数を返す（`limit`があれば、それを超えない）
@@ -951,6 +1019,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 - `LibraryXmlImportResult`: `{ fileName, trackCount, matchedCount, updatedCount, unmatchedCount, unmatched: string[], playlistCount, skippedPlaylistCount }`（`trackCount`は、XMLの中の、ファイルの場所がある曲数。`unmatched`は、対応が付かなかった曲の場所の先頭200件）
 - 曲は、XMLの`Location`とライブラリの曲のパスを、M3Uの読み込みと同じ方法で突き合わせる
 - 対応が付いた曲は、再生回数（`Play Count`）・スキップ回数（`Skip Count`）を多い方、最後に再生した日時（`Play Date UTC`）を新しい方、追加した日時（`Date Added` → `created_at`）を古い方にする。`Loved`・`Favorited`が真の曲は、お気に入りにする。更新日時（`updated_at`）・再生履歴は変えない
+  - 多い方にするため、再生回数をリセットした曲（ADR-183）は、XMLの回数に戻る
   - XMLの再生回数・スキップ回数は、負の値を0、2147483647（`playCount`・`skipCount`の上限。下の「再生回数・スキップ回数・再生履歴」）を超える値を2147483647にして取り込む
 - `includePlaylists`が`true`なら、XMLのプレイリストごとにプレイリストを作る（対応が付いた曲だけを、XMLの順で。同じ名前があれば、M3Uの読み込みと同じく番号を付け、100文字に収める）。対応する曲が1つもないプレイリストは作らず、`skippedPlaylistCount`に数える。ライブラリ全体（`Master`）・決まったプレイリスト（`Distinguished Kind`）・フォルダ（`Folder`）は対象にしない
 - プロパティリストとして読めないファイル・曲が1つもないファイルは`VALIDATION`
@@ -975,21 +1044,38 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 | ------------------------ | -------------------------------------------------------- | ----------------------- |
 | `save_playback_state`    | `cursor: PlaybackCursor`, `queue: PlaybackQueue \| null` | `void`                  |
 | `get_playback_state`     | なし                                                     | `RestoredPlaybackState` |
+| `get_resume_positions`   | なし                                                     | `ResumePosition[]`      |
+| `save_resume_position`   | `position: ResumePosition`                               | `void`                  |
+| `clear_resume_position`  | `trackId`                                                | `void`                  |
 | `set_favorite`           | `trackIds: string[]`, `favorite: boolean`                | `void`                  |
-| `set_rating`             | `trackId`, `rating`                                      | `void`                  |
+| `set_rating`             | `trackIds: string[]`, `rating`                           | `SetRatingResult`       |
 | `increment_play_count`   | `trackId`                                                | `PlayCountUpdate`       |
 | `increment_skip_count`   | `trackId`                                                | `number`                |
 | `get_favorite_tracks`    | なし                                                     | `Track[]`               |
 | `get_most_played_tracks` | `limit?`                                                 | `Track[]`               |
 | `get_play_history`       | なし                                                     | `PlayHistoryEntry[]`    |
+| `reset_play_counts`      | `trackIds: string[]`                                     | `RemovedPlays`          |
+| `delete_play_history`    | `entryIds: number[]`                                     | `RemovedPlays`          |
+| `restore_plays`          | `removed: RemovedPlays`                                  | `PlayStatsChange[]`     |
+| `clear_play_history`     | なし                                                     | `number`                |
 | `show_in_folder`         | `trackId`                                                | `void`                  |
+| `copy_tracks`            | `trackIds: string[]`                                     | `CopiedTracks`          |
+| `attach_files_to_drag`   | `trackIds: string[]`                                     | `void`                  |
 | `open_project_page`      | なし                                                     | `void`                  |
 | `log_frontend_message`   | `level: 'error' \| 'warn'`, `message`                    | `void`                  |
+
+`copy_tracks`は、曲のファイルと曲名の一覧（1行に1曲。`アーティスト - 曲名`）を、渡した順でOSのペーストボードへ入れる（macOS。ADR-190）。`CopiedTracks`は`copiedCount`（ファイルと曲名を入れた曲）・`missingCount`（見つからず、曲名だけを入れた曲）。CUEシートの曲は、音声ファイルとCUEシートを入れる（同じファイルは1回だけ）。ライブラリにない曲は飛ばし、1曲もなければ、ペーストボードを変えずに`NOT_FOUND`。
+
+`attach_files_to_drag`は、始めたばかりの曲のドラッグに、`copy_tracks`と同じ内容（ファイルと曲名）を入れる（macOS。ADR-191）。ほかのアプリへ落とした時に使われる。ドラッグがもう終わっている時・見つからない曲だけの時は、何もしない（`copy_tracks`と違い、曲名だけは入れない）。macOS以外でも、何もしない。
 
 `log_frontend_message`は、画面（WebView）で起きたエラー・警告を、アプリのログファイルに残す（ADR-089）。文は1行にして（改行は`|`に、ほかの制御文字は空白にする）4000文字で切り、1分に30件を超えた分は書かない。書き込む先はアプリのログだけで、WebViewから場所は選べない。メニューの「ヘルプ」→「ログのフォルダを開く」（`open_log_folder`）は、Rust側でログのフォルダを開く（コマンドではない）。
 
 `set_rating`は、評価をファイルのタグへ書き込み、同じ値をDBに記録する（0は評価のタグを取り除く）。評価は半分の星の単位（0〜10。7は星3.5）で持つ（ADR-082）。評価は`ItemKey::Popularimeter`（ID3v2 `POPM` / Vorbis `RATING` / MP4 `rate` / RIFF `IRTD`）で読み書きし、インポート・再スキャン・`refresh_library_metadata`でタグから読み込む（読み書きは`rating_tag.rs`）。
 
+- 複数の曲をまとめて指定できる（ADR-176）。1曲ずつ、曲のファイルのロック（`lock_track_file`）を取って、ファイルとDBに書く。付けられなかった曲は、DBも変えずに結果へ入れ、残りを続ける。曲が空・IDや評価の値が不正な時は、1曲も変えずに`VALIDATION`。同じIDは1曲として扱う
+- `SetRatingResult`: `updatedTrackIds[]`, `failedTracks[]`（`{ trackId, error: AppError, currentRating: number | null }`。ファイルが見つからない曲・ライブラリにない曲は`NOT_FOUND`）。画面は、`updatedTrackIds`の曲と、`currentRating`のある曲だけ、キャッシュの評価を書き換える
+- まとめて付けている間に、その中の曲へ別の評価を付け直した時は、後から付けた評価を残す（曲ごとに、最後に受け付けた`set_rating`の番号を持つ。先に受け付けた方は、その曲を飛ばし、`updatedTrackIds`にも入れない）。付け直した方が失敗した時は、先に受け付けた方が書いた評価が残っていることがあるため、DBの今の評価を`currentRating`で返す
+- CUEシートの曲は、DBだけに記録する（ADR-123）
 - 書く値は、MusicBee・MediaMonkeyと同じにする。ID3v2の`POPM`は、星0.5〜5を13・1・54・64・118・128・186・196・242・255で書く（整数の星は、Windows Media Playerと同じ1・64・128・196・255）。MP4の`rate`とVorbisコメント・APEv2タグの`RATING`は、0〜100の10刻み（星3.5は70）
 - 読む時は、`POPM`をKodiと同じしきい値で半分の星にする（Picardの書き手`users@musicbrainz.org`は、星1つを51とする付け方で読み書きする）。0〜100の値は、近い方の半分の星にする
 - 評価の数値の付け方は書き込んだアプリごとに違うため、すでに評価があるファイルではその書き手（`POPM`のemail）と再生回数のまま星の数だけを変え、ない場合はMusicBeeの書き手で書く
@@ -1007,18 +1093,27 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 再生回数・スキップ回数・再生履歴（ADR-030）:
 
 - `increment_play_count`は、再生回数を1増やし、最後に再生した日時を更新して、再生履歴（`play_history`）に1件加える（新しい再生回数と、記録した最後に再生した日時（`{ playCount, lastPlayedAt }`）を返す。フロントは、キャッシュにあるその曲をこの値で書き換える。2つの書き込みは1つのトランザクションで行い、片方だけを記録しない）。`increment_skip_count`は、スキップ回数を1増やす（新しいスキップ回数を返す。更新日時・再生履歴は変えない）
-- 再生回数・スキップ回数の上限は2147483647（`Track`の`play_count`・`skip_count`はi32。`models::MAX_PLAY_COUNT`）。DBに上限を超える値が1曲でもあると、その曲を含む一覧を読めなくなるため、書く値は上限に収める（加算は上限で止め、再生履歴には加える。ライブラリのXMLの取り込みは上限に収める）。上限に収める前の版が書いた値は、起動時（`db::run_migrations`）に上限へ直す（読むたびに収めるのではなく、DBの値を直す。一覧・オートプレイリストの条件・XMLの取り込みでの比べ方など、回数を読む所すべてで同じ値になる）
+- 再生回数・スキップ回数の上限は2147483647（`Track`の`play_count`・`skip_count`はi32。`models::MAX_PLAY_COUNT`）。DBに上限を超える値が1曲でもあると、その曲を含む一覧を読めなくなるため、書く値は上限に収める（加算は上限で止め、再生履歴には加える。ライブラリのXMLの取り込みは上限に収める）。読む時には収めない
 - どちらも、いつ呼ぶかはフロントの再生コントローラーが決める（`playTracker.ts`）
   - 再生回数: 実際に鳴らした時間の合計が、曲の長さの半分か4分（短いほう）に届いた時。シークで飛ばした分は含めない。曲の長さが分からなければ、4分か曲の終わり。同じ曲を頭から再生し直した場合（1曲リピートの繰り返し・「前へ」での頭出し）は、聴いた時間を数え直す
   - スキップ回数: 再生回数に数える前に、別の曲を再生し始めた時。鳴らした時間が2秒に満たない曲・最後まで再生された曲・停止・再生の失敗では数えない
 - `get_play_history`は、再生履歴を新しい順に返す（件数の上限はない。同じ曲が何度も出る）。`PlayHistoryEntry`: `{ id: number, trackId: string, playedAt: string }`（`playedAt`はRFC 3339のUTC）。曲の情報は含めず、フロントが全曲の一覧（`get_all_tracks`のキャッシュ）からトラックIDで引く。ライブラリから外した曲の履歴は、外部キーで消える
 - `get_most_played_tracks`は、再生回数の多い順（同じ回数なら、最近再生した曲が先）に返す（`limit`の既定は50）
+- 取り消し（ADR-183）: 更新日時（`updated_at`）は、どれも変えない
+  - `reset_play_counts`は、渡した曲の再生回数・スキップ回数を0、最後に再生した日時を値なしにする。再生履歴は消さない。見つからない曲がある場合は`NOT_FOUND`で、1曲も変えない。曲の右クリックのメニューの「再生回数をリセット」が呼ぶ
+  - `delete_play_history`は、渡した履歴を消し、その分の再生回数を減らす。数えている履歴（曲の履歴の新しい方から、再生回数の数だけ）のうち、消した件数だけ減らす（リセットの前の履歴を消しても減らない）。最後に再生した日時は、その再生を消した時だけ、残る履歴の新しい日時にする（残る履歴がない・再生回数が0になった時は値なし）。スキップ回数は変えない。すでにない履歴は飛ばす。再生履歴の画面で選んだ行の、右クリックのメニューの「再生履歴から削除」とDelete・Backspaceキーが呼ぶ
+  - `RemovedPlays`: `{ entries: PlayHistoryEntry[], changes: PlayStatsChange[] }`（消した履歴と、値が変わった曲。`reset_play_counts`の`entries`は空）。`PlayStatsChange`: `{ trackId, before: PlayStats, after: PlayStats }`、`PlayStats`: `{ playCount, skipCount, lastPlayedAt }`。フロントは、キャッシュの曲を`after`で書き換え、`changes`か`entries`があれば「元に戻す」の付いた通知を出す
+  - `restore_plays`は、`RemovedPlays`を受け取って元に戻す（通知の「元に戻す」）。履歴は元のIDで戻す。回数は、減らした数（`before - after`）を今の回数に足し、最後に再生した日時は新しい方にする（取り消した後に再生・スキップした分は残る）。ライブラリにもうない曲は飛ばす。日時として読めない値・負の回数は`VALIDATION`
+  - `clear_play_history`は、再生履歴をすべて消し、消した件数を返す。再生回数・最後に再生した日時は変えない。元に戻せないため、再生履歴の画面の「履歴をすべて削除...」が、先に確かめてから呼ぶ
 
 再生状態の保存と復元（ADR-028）:
 
 - `save_playback_state`は、再生状態をアプリデータ配下の`playback-state.json`に保存する。`PlaybackCursor`: `{ volume: number, shuffle: boolean, aiShuffle: boolean, repeat: 'off' \| 'all' \| 'one', currentIndex: number \| null }`（音量は0〜1に収める。`currentIndex`は、キューの中の再生していた曲の位置。キューの範囲を外れていれば`null`として保存する）。`PlaybackQueue`: `{ trackIds: string[], originalTrackIds: string[] \| null }`（再生する順と、シャッフル中だけ、シャッフルする前の順）。`queue`が`null`なら、保存してあるキューを変えない。トラックIDの形式でない値・50万曲を超えるキューは`VALIDATION`
 - `get_playback_state`は、保存してある再生状態を今のライブラリに合わせて返す。`RestoredPlaybackState`: `{ volume, shuffle, aiShuffle, repeat, queue: Track[], originalTrackIds: string[] \| null, currentIndex: number \| null }`。ライブラリからなくなった曲・ファイルが見つからない曲は`queue`・`originalTrackIds`から除き、`currentIndex`は除いた後の位置にする（再生していた曲がなくなっていれば、その次に残っている曲。後ろの曲もなくなっていれば、前に残っている最後の曲。何も再生していなかった・キューが空なら`null`）。ファイルがない・壊れている場合は、何も再生していない状態（音量1・キューは空）を返す
-- 再生位置は保存しない。フロントは、起動時に復元して（再生は始めない）、再生ボタンで復元した曲を頭から再生する
+- 再生状態に、再生位置は含めない。フロントは、起動時に復元して（再生は始めない）、再生ボタンで復元した曲を頭から（長い曲は、下の位置から）再生する
+- 長い曲（20分以上の曲と`.m4b`）の、続きから再生する位置は、アプリデータ配下の`resume-positions.json`に保存する（ADR-188）。`ResumePosition`: `{ trackId: string, position: number, listened: number }`（位置と、そこまでに聴いた時間。どちらも秒）
+  - `save_resume_position`は、その曲の前の位置を置き換える（新しいほうから1000曲分を残す）。`clear_resume_position`は、覚えていない曲でもエラーにしない。トラックIDの形式でない値・有限でない値・負の値は`VALIDATION`
+  - ファイルがない・壊れている場合は、何も覚えていない状態にする。正しくない値の曲は、その曲だけを除く
 
 ### 再生エンジン
 
@@ -1026,7 +1121,7 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 
 | コマンド                 | 引数                                   | 戻り値              | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------ | -------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `playback_play`          | `trackId`, `token`                     | `PlaybackTrackInfo` | トラックを頭から再生する（再生中の曲は止める）。ファイルを開けない・デコードできない・出力を開けない場合はエラー（再生は止まる。エラーはコマンドの結果だけで返し、`failed`は送らない）。`{ duration: number \| null }`を返す                                                                                                                                                                                                                                      |
+| `playback_play`          | `trackId`, `token`, `position`         | `PlaybackTrackInfo` | トラックを`position`（秒）から再生する（0なら頭から。再生中の曲は止める）。`position`が曲の長さを超える・そこへ移動できない場合は、頭から再生する。ファイルを開けない・デコードできない・出力を開けない場合はエラー（再生は止まる。エラーはコマンドの結果だけで返し、`failed`は送らない）。`{ duration: number \| null, position: number }`（`position`は、実際に始めた位置）を返す                                                                               |
 | `playback_set_next`      | `trackId: string \| null`, `token`     | `void`              | 再生中の曲に続けて再生するトラックを用意する（`null`で取り消す）。ファイルは別のスレッドで開き、開き終えてから結果を返す（開く間も再生は途切れない。ADR-064）。用意（開く）のに失敗した場合はエラーを返すだけで、再生は続く。開き終える前に別のトラックを伝えた・再生を止めた場合は、成功を返す。用意した曲が、鳴り始める前にデコードの途中で失敗した場合も、再生中の曲は最後まで鳴り、失敗した曲は読めた所までで終わる（その曲の`failed`は、鳴り終えた時に届く） |
 | `playback_pause`         | なし                                   | `void`              | 一時停止（少し後に出力を止める）                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `playback_resume`        | なし                                   | `void`              | 再開                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -1043,9 +1138,14 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
   - `{ type: 'position', token, position }`: 再生位置（秒）。再生中は0.25秒ごと、シークの直後・一時停止した時にも届く
   - `{ type: 'advanced', token, duration }`: 続けて再生する曲へ、切れ目なく切り替わった（`token`は`playback_set_next`で渡した番号）
   - `{ type: 'ended', token }`: 曲が最後まで鳴り終わり、続けて再生する曲がなかった
+  - `{ type: 'deviceLost', token }`: 使っていた出力デバイスが外れたため、エンジンが一時停止した（ADR-179）。止まった位置は、直前の`position`で届く。再生中に外れた時に、1回だけ届く
   - `{ type: 'failed', token, error }`: 再生を続けられなくなった（ファイルを読めない・出力デバイスを使えない）。再生は止まっている。`token`は、鳴っている曲の番号（続けて再生する曲が、鳴り始める前にデコードの途中で失敗した場合は、`advanced`でその曲に切り替わり、読めた所まで鳴り終えた時にその曲の番号で届く）。クロスフェードの重なりが鳴っている間に前の曲が失敗した場合は、前の曲はそこで終わったものとして、次の曲を続ける（`failed`は送らない）
 - CUEシートの曲（ADR-123）は、音声ファイルを開いて、曲の範囲（`TrackRegion`。1/75秒の単位）だけを再生する。開く時に範囲の始めへシークし、範囲の終わりで曲の終わりとする。長さ・再生位置・シーク・残りの時間（クロスフェード・続けて再生する曲の用意）は、範囲の始めからの時間で数える。続けて再生する曲が同じ音声ファイルの別の範囲でも、別の曲として扱う
 - 再生位置は、出力のコールバックが取り出したフレーム数から求める（鳴っている位置。リングバッファにたまっている約0.5秒分だけ、デコードしている位置より手前になる）
+- 出力デバイスが外れた時・変わった時（ADR-179）: 出力を開いた時のデバイスのIDを覚えておき、変わった通知が届いたら、そのデバイスがまだつながっているかを一覧で確かめる
+  - 外れていたら（イヤホンを抜いた・Bluetoothの接続が切れたなど）、ほかのデバイスで続けずに一時停止し、`deviceLost`を送る。フロントは、再生中の表示（OSのNow Playing・メニューバーを含む）を一時停止にし、トーストで知らせる。スリープタイマーで音量を下げている途中なら、音量を戻してタイマーを終える。出力は閉じておき、`playback_resume`で、その時に使えるデバイス（設定で選んだデバイスがつながっていればそれ、なければOSの既定のデバイス）を開いて、止まった位置から続ける。止まっている間のシーク・続けて再生する曲の用意・デバイスの設定の変更も、再開した時に効く。デバイスが戻っても、自動では再開しない
+  - 外れていなければ（利用者がOSの設定で出力先を切り替えた・デバイスのサンプルレートが変わった）、出力を開き直して、同じ位置から続ける。通知は、一覧から外れるより先に届くことがあるため、0.3秒の間は音を出さずに確かめてから開く
+  - 一時停止中に外れた時は、出力を閉じるだけで知らせない（再開は上と同じ）。何も再生していない時は、次の再生で開く
 - 曲の頭と終わりの余分（エンコーダーの遅延・パディング）は取り除く。MP3（LAMEのタグ）・Ogg Vorbis・Opus・M4AのAAC（`iTunSMPB`か編集リストがある場合）が対象で、ADTSのAAC・MP2はファイルに情報がないため取り除けない
 - 再生速度（`playback_set_speed`。ADR-049）: 出力のコールバックが、リングバッファから取り出した音声の長さを、音程を保ったまま変える（時間伸縮。`playback/stretch.rs`）。エンジンが扱う位置（`position`・`advanced`・`ended`・シーク・クロスフェードの長さ）は、どれも元の曲の時間のままで、速度を変えると、その進み方だけが変わる（2倍なら、`position`は0.25秒ごとに0.5秒ずつ進み、6秒のクロスフェードは3秒で終わる）。1倍の間は時間伸縮を通さず、音声を変えない。速度は、エンジンが動いている間だけ保つ（保存しない。フロントが、起動時と変更のたびに送る）
 - WavPack（`.wv`）とAPE（`.ape`）は、`symphonia`ではなく専用のデコーダーで読む（拡張子で振り分ける。ADR-047）。どちらも可逆で、元の音源と同じサンプルを返す（余分はもともとない）。WavPackは、ブロックをファイルから順に読む（開く時に読むのは最初のブロックまで。曲の長さは、最初のブロックに書かれた値。ADR-064）。再生できないファイル（ハイブリッド（非可逆）・DSD・3チャンネル以上のWavPack、Monkey's Audio 3.95より前のAPE、中身が違うファイル）は、`playback_play`がその種類を伝えるエラーを返す。デコードの途中で壊れたブロックは無音にして続け（ログに残す）、続けて4つ壊れていたら`failed`にする
@@ -1059,9 +1159,10 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 
 OSのメディアキー・コントロールセンター・イヤホンのボタンと、メニューバーの「再生」メニューからの操作（ADR-029）。OSとの連携は、macOSだけに対応する。
 
-| コマンド          | 引数                               | 戻り値 | 備考                                                                                                             |
-| ----------------- | ---------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `set_now_playing` | `update: NowPlayingUpdate \| null` | `void` | プレーヤーバーの状態をOSへ伝える（`null`は、再生している曲がない）。対応していないOSでは、検証だけして何もしない |
+| コマンド                         | 引数                               | 戻り値              | 備考                                                                                                                                                                                                             |
+| -------------------------------- | ---------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set_now_playing`                | `update: NowPlayingUpdate \| null` | `void`              | プレーヤーバーの状態をOSへ伝える（`null`は、再生している曲がない）。対応していないOSでは、検証だけして何もしない                                                                                                 |
+| `take_pending_playback_controls` | なし                               | `PlaybackControl[]` | フロントが操作を受け取れるようになったことを伝え、それまでにスクリプトから届いて預かっている操作を、届いた順に受け取る（受け取った分は手放す。ADR-186）。通知を聞き始めて、前回の再生状態を復元した後に、1回呼ぶ |
 
 - `NowPlayingUpdate`: `{ trackId: string, playing: boolean, position: number, duration: number \| null, speed?: number }`（`position`・`duration`は秒。`speed`は再生速度（倍）で、省略すると1倍。OSは、伝えた位置からこの速さで進むものとして、今の位置を計算する）
   - 曲の情報（タイトル・アーティスト・アルバム）とアルバムアートは、Rust側が`trackId`からライブラリで読む。タイトルがなければファイル名を出す。アルバムアートは、曲が変わったときだけ読む
@@ -1071,34 +1172,77 @@ OSのメディアキー・コントロールセンター・イヤホンのボタ
 - OSへは、再生中かどうか（`playbackState`）・再生位置・再生の速さ（再生中は1、一時停止中は0）も渡す。OSは、渡した時点からの経過で今の位置を計算して表示する
 - `PlaybackControl`（`type`で見分ける。フロントの`Player.svelte`が、ウィンドウの中のキー操作と同じ処理を行う）
 
-| `type`          | 内容                                            | 送信元                                 |
-| --------------- | ----------------------------------------------- | -------------------------------------- |
-| `toggle`        | 再生と一時停止を切り替える                      | メニュー・OS                           |
-| `play`          | 再生する（再生中なら何もしない）                | OS                                     |
-| `pause`         | 一時停止する（一時停止中なら何もしない）        | OS                                     |
-| `next`          | 次の曲へ進む                                    | メニュー・OS                           |
-| `previous`      | 前の曲へ戻る（3秒以上再生していれば、曲の頭へ） | メニュー・OS                           |
-| `seek`          | `position`（秒）へ移動する                      | OS（コントロールセンターのシークバー） |
-| `volumeUp`      | 音量を0.1上げる                                 | メニュー                               |
-| `volumeDown`    | 音量を0.1下げる                                 | メニュー                               |
-| `toggleMute`    | ミュートを切り替える                            | メニュー                               |
-| `toggleShuffle` | シャッフルを切り替える                          | メニュー                               |
-| `toggleRepeat`  | リピートを切り替える（オフ → 全曲 → 1曲）       | メニュー                               |
+| `type`              | 内容                                                                                                           | 送信元                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `toggle`            | 再生と一時停止を切り替える                                                                                     | メニュー・OS                           |
+| `play`              | 再生する（再生中なら何もしない）                                                                               | OS                                     |
+| `pause`             | 一時停止する（一時停止中なら何もしない）                                                                       | OS                                     |
+| `next`              | 次の曲へ進む                                                                                                   | メニュー・OS                           |
+| `previous`          | 前の曲へ戻る（3秒以上再生していれば、曲の頭へ）                                                                | メニュー・OS                           |
+| `seek`              | `position`（秒）へ移動する                                                                                     | OS（コントロールセンターのシークバー） |
+| `volumeUp`          | 音量を0.1上げる                                                                                                | メニュー                               |
+| `volumeDown`        | 音量を0.1下げる                                                                                                | メニュー                               |
+| `toggleMute`        | ミュートを切り替える                                                                                           | メニュー                               |
+| `toggleShuffle`     | シャッフルを切り替える                                                                                         | メニュー                               |
+| `toggleRepeat`      | リピートを切り替える（オフ → 全曲 → 1曲）                                                                      | メニュー                               |
+| `setFavorite`       | `trackId`（操作した時に再生中だった曲）を、お気に入りにする（`favorite: true`）・お気に入りから外す（`false`） | メニューバーのアイコン                 |
+| `setVolume`         | 音量を`percent`（0〜100）にする                                                                                | AppleScript                            |
+| `playPlaylist`      | `playlistId`のプレイリストを、画面の「すべて再生」と同じように再生する                                         | AppleScript                            |
+| `playSmartPlaylist` | `smartPlaylistId`のオートプレイリストを、同じように再生する                                                    | AppleScript                            |
 
 - 「再生」メニューの項目のID（`playback_toggle`など）と操作の対応は、`menu.rs`の`PLAYBACK_ITEMS`に持つ。項目にキーは割り当てない
+- メニューバーのアイコンのメニュー（`tray.rs`。常駐の設定がオンの間）: 再生中の曲（表示だけ）・再生 / 一時停止・次の曲・前の曲・お気に入り・ウィンドウを表示・終了。お気に入りは、再生中の曲がある時だけ選べ、お気に入りの曲ではチェックを付ける。チェックは、`set_favorite`とライブラリのXMLの取り込みの後に、DBから読み直して合わせる（`tray::refresh_favorite`）
+- Dockのアイコンのメニュー（`dock_menu.rs`。macOSだけ。設定によらず出す。ADR-182）: 再生中の曲（表示だけ）・再生 / 一時停止・次の曲・前の曲。文言は、メニューバーのアイコンのメニューと同じ
+
+### AppleScriptからの操作
+
+macOSの、バンドルしたアプリだけ（辞書は`src-tauri/scripting/Muspice.sdef`。ADR-186）。スクリプトエディタの「用語説明を開く」で、辞書を見られる。
+
+| 命令                     | 内容                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `play` / `pause`         | 再生する・一時停止する（すでにその状態なら、何もしない）                                                                    |
+| `playpause`              | 再生と一時停止を切り替える                                                                                                  |
+| `next track`             | 次の曲へ進む                                                                                                                |
+| `previous track`         | 前の曲へ戻る（3秒以上再生していれば、曲の頭へ）                                                                             |
+| `play playlist "<名前>"` | プレイリスト・オートプレイリストを、画面の「すべて再生」と同じように再生する。名前の合うものがなければエラー（-1728）を返す |
+
+| 項目              | 読み書き | 内容                                                                                                                           |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `player state`    | 読む     | `stopped`（再生する曲がない）・`playing`・`paused`                                                                             |
+| `player position` | 読む     | 再生位置（秒。曲がなければ`missing value`）                                                                                    |
+| `sound volume`    | 両方     | 音量（0〜100の整数。範囲の外の値は、0か100にする）                                                                             |
+| `current track`   | 読む     | 再生中（一時停止中）の曲。`id`・`name`・`artist`・`album artist`・`album`・`duration`（秒）を持つ。曲がなければ`missing value` |
+
+```applescript
+tell application "Muspice"
+  if player state is playing then
+    get (name of current track) & " — " & (artist of current track)
+  else
+    set sound volume to 30
+    play playlist "朝"
+  end if
+end tell
+```
+
+- 名前は、同じものを先に探し、なければ大文字・小文字と文字の合成（NFC・NFD）の違いを無視して探す。どちらでも、プレイリストをオートプレイリストより先にし、同じ名前が複数あれば手動の並び順で前のものを選ぶ
+- ない値は、文字列の項目では空の文字列、`duration`では`missing value`
+- 命令は、フロントエンドが操作を終えるのを待たずに終わる（直後に読んだ`player state`は、変わる前のことがある）。`sound volume`だけは、変えた値をすぐに返す
+- アプリが起動していなければ、OSが起動してから命令を渡す。フロントエンドの準備ができるまでの操作は、100件まで預かる
+- エラーの文は、アプリの言語に合わせる
 
 ## バリデーション仕様
 
-| 対象                                 | ルール                                                                                                                                         |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `track_id` / `playlist_id`           | UUID形式（36文字、ハイフン区切り、16進数）                                                                                                     |
-| `device_id`                          | UUID形式（同上）                                                                                                                               |
-| デバイス名                           | 必須（前後の空白を除く）、100文字以内、制御文字禁止                                                                                            |
-| `playlist_name`                      | 必須、100文字以内、危険文字禁止（`<>:"/\\\|?*`）                                                                                               |
-| `Metadata.year`                      | 1000〜9999                                                                                                                                     |
-| トラック / ディスクの番号と総数・BPM | 1〜999                                                                                                                                         |
-| 文字列長（文字数）                   | title/artist/album/albumArtist/composer/grouping/titleSort/artistSort/albumSort/albumArtistSort: 255、genre: 100、comment: 2000、lyrics: 50000 |
-| `rating`                             | 0〜10（半分の星の単位）                                                                                                                        |
+| 対象                                            | ルール                                                                                                                                                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `track_id` / `playlist_id`                      | UUID形式（36文字、ハイフン区切り、16進数）                                                                                                                                                              |
+| `device_id`                                     | UUID形式（同上）                                                                                                                                                                                        |
+| デバイス名                                      | 必須（前後の空白を除く）、100文字以内、制御文字禁止                                                                                                                                                     |
+| `playlist_name`                                 | 必須、100文字以内、危険文字禁止（`<>:"/\\\|?*`）                                                                                                                                                        |
+| `Metadata.year`                                 | 1000〜9999                                                                                                                                                                                              |
+| `Metadata.releaseDate`・`Metadata.originalDate` | `YYYY`・`YYYY-MM`・`YYYY-MM-DD`のどれかで、ある日付（年は1000〜9999）                                                                                                                                   |
+| トラック / ディスクの番号と総数・BPM            | 1〜999                                                                                                                                                                                                  |
+| 文字列長（文字数）                              | title/artist/album/albumArtist/composer/grouping/titleSort/artistSort/albumSort/albumArtistSort/lyricist/conductor/remixer/label/copyright/work/movement: 255、genre: 100、comment: 2000、lyrics: 50000 |
+| `rating`                                        | 0〜10（半分の星の単位）                                                                                                                                                                                 |
 
 ## エラーハンドリング
 
@@ -1113,5 +1257,5 @@ OSのメディアキー・コントロールセンター・イヤホンのボタ
 - 検索語は記号を取り除かず、値はプレースホルダーで渡す（全文検索の語は二重引用符で囲み、中の二重引用符を重ねる。`LIKE`は`ESCAPE`で`%`・`_`を文字として扱う）。`'`・`"`を含む曲名（`Don't`など）もそのまま探せる
 - 大量更新系（インポート・一括編集）はトランザクションを使って部分失敗の影響を抑える
 - `tracks.updated_at`は、曲の情報（編集画面の項目・評価）か、曲のファイル（場所・形式など。読み直し・変換の置き換えを含む）を変えた時だけ変える。再生統計（再生回数・スキップ回数・最後に再生した日時）・お気に入り・ゲインとピーク・ライブラリのXMLから取り込んだ値では変えない
-- トラックの一覧の列（`repository::TRACK_COLUMNS`）は、NULLを許す列のうち`Track`で値なしにできない項目（大きさ・形式・日時・お気に入り・評価・再生回数など）を`COALESCE`で読む。ほかのツール・古い版がNULLの行を1件入れただけで、一覧全体を読めなくならないように（既存の表に`NOT NULL`は後から付けられない）
+- トラックの一覧の列（`repository::TRACK_COLUMNS`）のうち、`Track`で値なしにできない項目（大きさ・形式・日時・お気に入り・評価・再生回数など）は、表で`NOT NULL`にしてある（上の「インデックス/制約」）。読む側では、`COALESCE`でNULLを補わない
 - プレイリストの読み書き（`playlist.rs`）は、ほかのデータ層と同じく`AppResult`を返す（見つからないプレイリスト・曲・フォルダは`NOT_FOUND`）。曲を追加する時は、プレイリストの確認と最後の位置の取得を1回だけ行い、曲ごとの文は使い回す

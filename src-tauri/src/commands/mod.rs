@@ -74,18 +74,19 @@ pub use devices::{
     run_device_sync, update_sync_device,
 };
 
-// トラック取得・検索・フィルタリング・一覧（アルバム・アーティスト・ジャンル）・削除
+// トラック取得・検索・フィルタリング・一覧（アルバム・アーティスト・ジャンル・作曲者）・削除
 pub use tracks::{
     can_move_to_trash, delete_tracks_command, delete_tracks_with_files_command,
     get_album_artist_albums, get_album_tracks, get_albums, get_all_tracks, get_artist_albums,
-    get_artists, get_genre_tracks, get_genres, get_unique_albums, get_unique_artists,
-    get_unique_genres, search_tracks,
+    get_artists, get_composer_tracks, get_composers, get_genre_tracks, get_genres,
+    get_unique_albums, get_unique_artists, get_unique_genres, search_tracks,
 };
 
 // メタデータ編集
 pub use metadata_cmd::{
-    apply_metadata_changes, get_track_lyrics, get_track_tags, refresh_library_metadata,
-    update_multiple_tracks_metadata, update_track_metadata,
+    apply_metadata_changes, get_tag_write_history, get_track_lyrics, get_track_tags,
+    refresh_library_metadata, undo_tag_write, update_multiple_tracks_metadata,
+    update_track_metadata,
 };
 
 // 形式の変換
@@ -142,20 +143,24 @@ pub use m3u::{
     export_all_playlists_m3u, export_playlist_m3u, export_smart_playlist_m3u, import_m3u_playlists,
 };
 
-// 再生状態の保存・復元
-pub use player::{get_playback_state, save_playback_state};
+// 再生状態・続きから再生する位置の保存と復元
+pub use player::{
+    clear_resume_position, get_playback_state, get_resume_positions, save_playback_state,
+    save_resume_position,
+};
 
 // 再生エンジンと、OSのNow Playing
 pub use playback::{
     get_output_devices, playback_pause, playback_play, playback_resume, playback_seek,
     playback_set_equalizer, playback_set_next, playback_set_shuffle, playback_set_speed,
-    playback_set_volume, playback_stop, set_now_playing,
+    playback_set_volume, playback_stop, set_now_playing, take_pending_playback_controls,
 };
 
 // 統計（お気に入り・レーティング・再生回数・スキップ回数・再生履歴）
 pub use stats::{
-    get_favorite_tracks, get_most_played_tracks, get_play_history, increment_play_count,
-    increment_skip_count, set_favorite, set_rating,
+    clear_play_history, delete_play_history, get_favorite_tracks, get_most_played_tracks,
+    get_play_history, increment_play_count, increment_skip_count, reset_play_counts, restore_plays,
+    set_favorite, set_rating,
 };
 
 // 設定
@@ -163,14 +168,15 @@ pub use settings::{get_global_shortcuts, get_settings, save_settings, set_mini_p
 
 // システム
 pub use system::{
-    PROJECT_URL, log_frontend_message, open_log_folder, open_project_page, show_in_folder,
-    take_startup_notices,
+    PROJECT_URL, attach_files_to_drag, copy_tracks, log_frontend_message, open_log_folder,
+    open_project_page, show_in_folder, take_startup_notices,
 };
 
 // ライブラリのデータ（DB・設定）のバックアップと復元
 pub use backup::{
-    PendingRestore, cancel_library_restore, export_library_backup, plan_library_restore,
-    restore_library_backup,
+    PendingRestore, cancel_library_restore, choose_backup_folder, clear_backup_folder,
+    export_library_backup, get_backup_folder, plan_library_restore, restore_library_backup,
+    show_backup_folder,
 };
 
 /// ライブラリが変わったこと（`LibraryChanged`）を、すべてのウィンドウに知らせる
