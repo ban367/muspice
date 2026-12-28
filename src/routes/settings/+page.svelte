@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import {
     useGlobalShortcutsQuery,
     SETTINGS_EDITED_IN_MAIN_WINDOW,
@@ -20,6 +19,7 @@
   } from '#lib/types/models.js';
   import { isRiskyShortcut, recordShortcut, shortcutKeyNames } from '#lib/utils/globalShortcut.js';
   import { SIDEBAR_ITEMS, libraryScreen } from '#lib/utils/libraryNav.js';
+  import { closeWindow, guardWindowClose } from '#lib/utils/windowClose.svelte.js';
   import { showSuccess } from '#lib/stores/error.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
   // 設定の値の範囲はRust側（settings.rs）の定数をtauri-spectaで共有する
@@ -239,10 +239,6 @@
   /** 未適用の変更を破棄して閉じるかを、確かめているか */
   let isConfirmingDiscard = $state(false);
 
-  async function closeWindow() {
-    await getCurrentWebviewWindow().close();
-  }
-
   /**
    * 設定ウィンドウを閉じる（「キャンセル」「閉じる」）
    *
@@ -257,6 +253,9 @@
     }
     void closeWindow();
   }
+
+  // ウィンドウの閉じるボタン・⌘Wでも、同じように確かめる
+  guardWindowClose(() => hasChanges || isApplying, cancel);
 </script>
 
 <!-- ホットキーの割り当てを記録している間だけ、押したキーを受け取る -->

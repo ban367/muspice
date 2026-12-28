@@ -7,7 +7,7 @@ use crate::track_copy::{CopiedTracks, CopyContent, write_to_clipboard};
 use crate::track_drag;
 use crate::validation::validate_track_id;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 /// トラックのファイルをシステムのファイルマネージャーで表示
 ///
@@ -98,6 +98,16 @@ pub fn take_startup_notices(
     notices: State<'_, crate::startup::StartupNotices>,
 ) -> AppResult<Vec<crate::startup::StartupNotice>> {
     Ok(notices.take())
+}
+
+/// このウィンドウに、保存していない変更があるかを知らせる（曲の情報の編集画面・設定。ADR-193）
+///
+/// `unsaved`がtrueの間は、閉じるボタン・⌘Wで閉じずに`WindowCloseBlocked`を送り（画面が、破棄するかを
+/// 確かめる）、アプリを終了する時も確かめる。画面は、変更がなくなった時と、ウィンドウを閉じる前に
+/// falseを渡す。ほかのウィンドウからは`VALIDATION`。
+#[tauri::command]
+pub fn set_window_close_guard(unsaved: bool, window: WebviewWindow) -> AppResult<()> {
+    crate::quit_guard::set_window_unsaved(window.app_handle(), window.label(), unsaved)
 }
 
 /// 画面（WebView）で起きたエラー・警告を、ログファイルに残す（ADR-089）

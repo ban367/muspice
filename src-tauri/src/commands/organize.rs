@@ -10,6 +10,7 @@ use crate::file_organize::{
 use crate::library::{get_file_modified_at, to_count};
 use crate::library_folder::{find_all_folders, find_music_folder};
 use crate::models::Track;
+use crate::quit_guard::{self, Work};
 use crate::settings::SettingsState;
 use crate::state::AppState;
 use crate::validation::validate_track_id;
@@ -214,6 +215,7 @@ pub async fn organize_files(
         let _running = organize
             .begin()
             .ok_or_else(|| AppError::Busy(crate::error::reason::ORGANIZE_RUNNING.to_string()))?;
+        let _work = quit_guard::begin(&app, Work::Organize);
         let state = app.state::<AppState>();
         let result = organize_blocking(
             state.inner(),

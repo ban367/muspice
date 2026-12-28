@@ -32,6 +32,7 @@ use crate::library_folder::{
 };
 use crate::library_sync::LibrarySync;
 use crate::models::Track;
+use crate::quit_guard::{self, Work};
 use crate::settings::{Language, SettingsState};
 use crate::state::AppState;
 use rusqlite::Connection;
@@ -345,6 +346,7 @@ pub async fn set_music_folder(
             ),
         };
 
+        let _work = quit_guard::begin(&app_handle, Work::MusicFolder);
         let change = change_music_folder(
             state.inner(),
             &folder,
@@ -436,6 +438,7 @@ pub async fn confirm_music_folder_change(
             .ok_or_else(|| {
                 AppError::NotFound("置き換える音楽フォルダが選ばれていません".to_string())
             })?;
+        let _work = quit_guard::begin(&app_handle, Work::MusicFolder);
         let write_backup = |db: &Connection| backup_before_change(&app_handle, db);
         let change = change_music_folder(
             app_handle.state::<AppState>().inner(),

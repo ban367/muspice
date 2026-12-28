@@ -30,6 +30,7 @@ use crate::models::Track;
 use crate::music_folder_copy::{
     COPY_BUFFER_SIZE, CopySource, PlannedCopy, copy_files, copy_folder_images, remove_copy,
 };
+use crate::quit_guard::{self, Work};
 use crate::settings::{Language, SettingsState};
 use crate::state::AppState;
 use crate::track_relink::MissingTrackIndex;
@@ -426,6 +427,7 @@ pub(crate) fn import_and_notify(
     copy: Option<&CopyDestination>,
 ) -> AppResult<ImportRun> {
     let state = app_handle.state::<AppState>();
+    let _work = quit_guard::begin(app_handle, Work::Import);
     let run = import_scanned(
         &state,
         files,
