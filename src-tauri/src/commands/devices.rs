@@ -179,14 +179,20 @@ pub async fn register_sync_device(app_handle: AppHandle) -> AppResult<Option<Syn
         let name = suggest_device_name(&folder).unwrap_or_else(|| labels.default_name.to_string());
 
         let state = app_handle.state::<AppState>();
-        let device_id = register_device(state.inner(), &folder, &name)?;
+        let sync_state = app_handle.state::<DeviceSyncState>();
+        let device_id = register_device(state.inner(), &sync_state, &folder, &name)?;
         load_sync_device(state.inner(), &device_id).map(Some)
     })
     .await
 }
 
 /// `register_sync_device`のダイアログの後の処理（同期処理）。登録したデバイスのIDを返す
-fn register_device(state: &AppState, folder: &Path, name: &str) -> AppResult<String> {
+fn register_device(
+    state: &AppState,
+    sync_state: &DeviceSyncState,
+    folder: &Path,
+    name: &str,
+) -> AppResult<String> {
     let name = validate_device_name(name)?;
     let path = validate_device_folder(state, folder)?;
     let root = Path::new(&path);
@@ -198,7 +204,10 @@ fn register_device(state: &AppState, folder: &Path, name: &str) -> AppResult<Str
             })?;
             state.with_db(
                 |db| match crate::device::try_find_device(db, &manifest.device_id)? {
-                    Some(_) => crate::device::set_device_path(db, &manifest.device_id, &path),
+                    Some(_) => {
+                        sync_state.ensure_not_syncing(&manifest.device_id)?;
+                        crate::device::set_device_path(db, &manifest.device_id, &path)
+                    }
                     None => crate::device::insert_device(db, &manifest.device_id, &name, &path),
                 },
             )?;
@@ -217,6 +226,8 @@ fn register_device(state: &AppState, folder: &Path, name: &str) -> AppResult<Str
 }
 
 /// デバイスの設定（名前と同期する対象）を更新する
+///
+/// そのデバイスの同期の実行中は`BUSY`。
 #[tauri::command]
 pub async fn update_sync_device(
     device_id: String,
@@ -242,10 +253,24 @@ pub async fn update_sync_device(
 
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
-        state.with_db(|db| crate::device::update_device_config(db, &device_id, &config))?;
+        let sync_state = app_handle.state::<DeviceSyncState>();
+        update_device(state.inner(), &sync_state, &device_id, &config)?;
         load_sync_device(state.inner(), &device_id)
     })
     .await
+}
+
+/// `update_sync_device`の、確かめた設定を保存する処理（同期処理）
+fn update_device(
+    state: &AppState,
+    sync_state: &DeviceSyncState,
+    device_id: &str,
+    config: &SyncDeviceConfig,
+) -> AppResult<()> {
+    state.with_db(|db| {
+        sync_state.ensure_not_syncing(device_id)?;
+        crate::device::update_device_config(db, device_id, config)
+    })
 }
 
 /// フォルダを選ぶダイアログを開き、デバイスの転送先をそのフォルダに変える（マウント先が
@@ -253,7 +278,7 @@ pub async fn update_sync_device(
 ///
 /// ダイアログはRust側で開く（WebViewからパスを受け取らない。ADR-065）。フォルダに別のデバイスの
 /// 管理ファイルがある場合はエラーにする。管理ファイルがなければ、このデバイスの管理ファイルを
-/// 新しく作る。
+/// 新しく作る。そのデバイスの同期の実行中は`BUSY`。
 ///
 /// @returns 転送先を変えたデバイス（選ばずに閉じた場合はnull）
 #[tauri::command]
@@ -265,7 +290,9 @@ pub async fn relink_sync_device(
 
     run_blocking(move || {
         let state = app_handle.state::<AppState>();
-        // 見つからないデバイスなら、ダイアログを開かずにエラーにする
+        let sync_state = app_handle.state::<DeviceSyncState>();
+        // 見つからないデバイス・同期中のデバイスなら、ダイアログを開かずにエラーにする
+        sync_state.ensure_not_syncing(&device_id)?;
         state.with_db(|db| crate::device::find_device(db, &device_id))?;
         let labels = Labels::for_language(crate::menu::current_language(&app_handle));
         let Some(folder) = pick_folder(file_dialog(&app_handle).set_title(labels.pick_title))?
@@ -273,14 +300,21 @@ pub async fn relink_sync_device(
             return Ok(None);
         };
 
-        relink_device(state.inner(), &device_id, &folder)?;
+        relink_device(state.inner(), &sync_state, &device_id, &folder)?;
         load_sync_device(state.inner(), &device_id).map(Some)
     })
     .await
 }
 
 /// `relink_sync_device`のダイアログの後の処理（同期処理）
-fn relink_device(state: &AppState, device_id: &str, folder: &Path) -> AppResult<()> {
+fn relink_device(
+    state: &AppState,
+    sync_state: &DeviceSyncState,
+    device_id: &str,
+    folder: &Path,
+) -> AppResult<()> {
+    // ダイアログを開いている間に同期が始まっていれば、選んだフォルダに何も書かずにやめる
+    sync_state.ensure_not_syncing(device_id)?;
     state.with_db(|db| crate::device::find_device(db, device_id))?;
     let path = validate_device_folder(state, folder)?;
     let root = Path::new(&path);
@@ -294,19 +328,32 @@ fn relink_device(state: &AppState, device_id: &str, folder: &Path) -> AppResult<
         }
         None => write_manifest(root, &Manifest::new(device_id))?,
     }
-    state.with_db(|db| crate::device::set_device_path(db, device_id, &path))
+    state.with_db(|db| {
+        sync_state.ensure_not_syncing(device_id)?;
+        crate::device::set_device_path(db, device_id, &path)
+    })
 }
 
 /// デバイスの登録を解除する
 ///
 /// デバイス上の曲と管理ファイルは消さない（同じフォルダをもう一度登録すると、
-/// コピー済みの曲を引き継ぐ）。
+/// コピー済みの曲を引き継ぐ）。そのデバイスの同期の実行中は`BUSY`。
 #[tauri::command]
-pub async fn remove_sync_device(device_id: String, state: State<'_, AppState>) -> AppResult<()> {
+pub async fn remove_sync_device(
+    device_id: String,
+    state: State<'_, AppState>,
+    sync_state: State<'_, DeviceSyncState>,
+) -> AppResult<()> {
     validate_device_id(&device_id)?;
+    remove_device(state.inner(), &sync_state, &device_id)
+}
+
+/// `remove_sync_device`の本体
+fn remove_device(state: &AppState, sync_state: &DeviceSyncState, device_id: &str) -> AppResult<()> {
     state.with_db(|db| {
-        crate::device::find_device(db, &device_id)?;
-        crate::device::delete_device(db, &device_id)
+        sync_state.ensure_not_syncing(device_id)?;
+        crate::device::find_device(db, device_id)?;
+        crate::device::delete_device(db, device_id)
     })
 }
 
@@ -750,7 +797,7 @@ pub async fn run_device_sync(
     run_blocking(move || {
         let sync_state = app_handle.state::<DeviceSyncState>();
         let _running = sync_state
-            .begin()
+            .begin_sync(&device_id)
             .ok_or_else(|| AppError::Busy(crate::error::reason::OTHER_SYNC_RUNNING.to_string()))?;
         let _work = quit_guard::begin(&app_handle, Work::DeviceSync);
         let state = app_handle.state::<AppState>();
@@ -854,6 +901,7 @@ pub(super) mod test_fixture {
     pub struct Fixture {
         pub dir: TempDir,
         pub state: AppState,
+        pub sync_state: DeviceSyncState,
         pub library: PathBuf,
         pub device_root: PathBuf,
     }
@@ -870,6 +918,7 @@ pub(super) mod test_fixture {
             Self {
                 dir,
                 state: AppState::new(conn),
+                sync_state: DeviceSyncState::default(),
                 library,
                 device_root,
             }
@@ -916,7 +965,8 @@ pub(super) mod test_fixture {
 
         /// デバイスを登録し、同期する対象を設定する
         pub fn register(&self, sync_all: bool, playlist_ids: &[&str]) -> String {
-            let device_id = register_device(&self.state, &self.device_root, "SD").unwrap();
+            let device_id =
+                register_device(&self.state, &self.sync_state, &self.device_root, "SD").unwrap();
             self.configure(&device_id, sync_all, playlist_ids, true);
             device_id
         }
@@ -1474,7 +1524,13 @@ mod tests {
 
         // 同じフォルダをもう一度登録しても、同じデバイスのまま
         assert_eq!(
-            register_device(&fixture.state, &fixture.device_root, "別の名前").unwrap(),
+            register_device(
+                &fixture.state,
+                &fixture.sync_state,
+                &fixture.device_root,
+                "別の名前"
+            )
+            .unwrap(),
             device_id
         );
         assert_eq!(
@@ -1492,7 +1548,13 @@ mod tests {
             .with_db(|db| crate::device::delete_device(db, &device_id))
             .unwrap();
         assert_eq!(
-            register_device(&fixture.state, &fixture.device_root, "SD").unwrap(),
+            register_device(
+                &fixture.state,
+                &fixture.sync_state,
+                &fixture.device_root,
+                "SD"
+            )
+            .unwrap(),
             device_id
         );
         fixture.configure(&device_id, true, &[], true);
@@ -1519,12 +1581,17 @@ mod tests {
             fixture.library.parent().unwrap(),
         ] {
             assert!(matches!(
-                register_device(&fixture.state, path, "SD"),
+                register_device(&fixture.state, &fixture.sync_state, path, "SD"),
                 Err(AppError::Validation(_))
             ));
         }
         assert!(matches!(
-            register_device(&fixture.state, &inside.join("missing"), "SD"),
+            register_device(
+                &fixture.state,
+                &fixture.sync_state,
+                &inside.join("missing"),
+                "SD"
+            ),
             Err(AppError::NotFound(_))
         ));
     }
@@ -1603,12 +1670,66 @@ mod tests {
 
         for path in [&link_to_inside, &real] {
             assert!(matches!(
-                register_device(&fixture.state, path, "SD"),
+                register_device(&fixture.state, &fixture.sync_state, path, "SD"),
                 Err(AppError::Validation(_))
             ));
         }
         // 重ならないフォルダは、転送先にできる
-        assert!(register_device(&fixture.state, &fixture.device_root, "SD").is_ok());
+        assert!(
+            register_device(
+                &fixture.state,
+                &fixture.sync_state,
+                &fixture.device_root,
+                "SD"
+            )
+            .is_ok()
+        );
+    }
+
+    /// 同期しているデバイスは、設定・転送先・登録を変えられない（ほかのデバイスは変えられる）
+    #[test]
+    fn test_syncing_device_cannot_be_changed() {
+        let fixture = Fixture::new();
+        let device_id = fixture.register(true, &[]);
+        let parent = fixture.device_root.parent().unwrap().to_path_buf();
+        let fresh = parent.join("fresh");
+        let other = parent.join("other");
+        fs::create_dir_all(&fresh).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let (state, sync_state) = (&fixture.state, &fixture.sync_state);
+        let other_id = register_device(state, sync_state, &other, "Other").unwrap();
+        let find = |id: &str| state.with_db(|db| find_device(db, id));
+        let config = SyncDeviceConfig {
+            name: "変えた名前".to_string(),
+            sync_all: true,
+            playlist_ids: Vec::new(),
+            smart_playlist_ids: Vec::new(),
+            remove_unselected: true,
+            path_template: crate::device::DEFAULT_DEVICE_TEMPLATE.to_string(),
+            copy_extras: true,
+            transcode: DeviceTranscode::default(),
+            playlist_format: PlaylistFormat::default(),
+        };
+
+        let syncing = sync_state.begin_sync(&device_id).unwrap();
+        for result in [
+            update_device(state, sync_state, &device_id, &config),
+            relink_device(state, sync_state, &device_id, &fresh),
+            register_device(state, sync_state, &fixture.device_root, "SD").map(|_| ()),
+            remove_device(state, sync_state, &device_id),
+        ] {
+            assert!(matches!(result, Err(AppError::Busy(_))), "{result:?}");
+        }
+        assert_eq!(find(&device_id).unwrap().name, "SD");
+        // 断った時は、選んだフォルダに管理ファイルを作らない
+        assert!(read_manifest(&fresh).unwrap().is_none());
+        remove_device(state, sync_state, &other_id).unwrap();
+
+        drop(syncing);
+        update_device(state, sync_state, &device_id, &config).unwrap();
+        assert_eq!(find(&device_id).unwrap().name, "変えた名前");
+        remove_device(state, sync_state, &device_id).unwrap();
+        assert!(find(&device_id).is_err());
     }
 
     #[test]
@@ -1619,7 +1740,7 @@ mod tests {
         // 管理ファイルのないフォルダ（初期化したカードなど）: このデバイスの管理ファイルを作る
         let fresh = fixture.device_root.parent().unwrap().join("fresh");
         fs::create_dir_all(&fresh).unwrap();
-        relink_device(&fixture.state, &device_id, &fresh).unwrap();
+        relink_device(&fixture.state, &fixture.sync_state, &device_id, &fresh).unwrap();
         let device = fixture
             .state
             .with_db(|db| find_device(db, &device_id))
@@ -1630,10 +1751,11 @@ mod tests {
         // 別のデバイスの管理ファイルがあるフォルダは選べない
         let other = fixture.device_root.parent().unwrap().join("other");
         fs::create_dir_all(&other).unwrap();
-        let other_id = register_device(&fixture.state, &other, "Other").unwrap();
+        let other_id =
+            register_device(&fixture.state, &fixture.sync_state, &other, "Other").unwrap();
         assert_ne!(other_id, device_id);
         assert!(matches!(
-            relink_device(&fixture.state, &device_id, &other),
+            relink_device(&fixture.state, &fixture.sync_state, &device_id, &other),
             Err(AppError::Validation(_))
         ));
     }

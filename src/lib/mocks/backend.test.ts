@@ -1,6 +1,11 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { commands, DEFAULT_DEVICE_TEMPLATE, events as bindingEvents } from '#lib/bindings.js';
+import {
+  commands,
+  DEFAULT_DEVICE_TEMPLATE,
+  events as bindingEvents,
+  TRANSLATABLE_ERRORS
+} from '#lib/bindings.js';
 import type { ConvertOptions, SmartRules } from '#lib/types/models.js';
 import {
   createMockBackend,
@@ -3705,6 +3710,23 @@ describe('転送先デバイス', () => {
     expect((await connectedDevice()).lastSyncedAt).toBe(device.lastSyncedAt);
     // 続きから同期できる
     expect(await commands.planDeviceSync(device.id)).toMatchObject({ copyCount: 2 });
+  });
+
+  it('同期しているデバイスは、設定・転送先・登録を変えられない', async () => {
+    // 1曲目のコピーで止めておく
+    const copying = Promise.withResolvers<void>();
+    backend = createMockBackend({ emit: () => {}, sleep: () => copying.promise });
+    const device = await connectedDevice();
+    const busy = { code: 'BUSY', message: TRANSLATABLE_ERRORS.deviceSyncing };
+
+    const syncing = commands.runDeviceSync(device.id);
+    await expect(commands.updateSyncDevice(device.id, device)).rejects.toMatchObject(busy);
+    await expect(commands.relinkSyncDevice(device.id)).rejects.toMatchObject(busy);
+    await expect(commands.removeSyncDevice(device.id)).rejects.toMatchObject(busy);
+
+    copying.resolve();
+    await syncing;
+    expect(await commands.updateSyncDevice(device.id, device)).toMatchObject({ id: device.id });
   });
 
   it('デバイス側で変えられたタグを調べ、選んだ曲だけをライブラリへ反映する', async () => {
