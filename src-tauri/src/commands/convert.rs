@@ -8,6 +8,7 @@ use crate::events::ConvertProgress;
 use crate::file_organize::{Template, move_no_replace};
 use crate::library::{DuplicateAction, get_file_modified_at, to_count};
 use crate::models::Track;
+use crate::quit_guard::{self, Work};
 use crate::state::AppState;
 use crate::transcode::{
     self, AAC_BITRATES_KBPS, ConvertEntry, ConvertFormat, ConvertMode, ConvertStatus, PlanOptions,
@@ -202,6 +203,7 @@ pub async fn convert_tracks(
             }
             ConvertMode::Replace => None,
         };
+        let _work = quit_guard::begin(&app, Work::Convert);
         let temp_dir = app
             .path()
             .app_cache_dir()

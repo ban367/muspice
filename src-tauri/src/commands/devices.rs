@@ -24,6 +24,7 @@ use crate::file_organize::{DirCache, Template};
 use crate::library::{modified_at_of, to_count};
 use crate::library_folder::{find_all_folders, folders_overlap, normalize_folder_path};
 use crate::metadata::MAX_ALBUM_ART_BYTES;
+use crate::quit_guard::{self, Work};
 use crate::repository::TransferTrack;
 use crate::settings::Language;
 use crate::smart_playlist::EvalContext;
@@ -748,6 +749,7 @@ pub async fn run_device_sync(
         let _running = sync_state
             .begin()
             .ok_or_else(|| AppError::Busy(crate::error::reason::OTHER_SYNC_RUNNING.to_string()))?;
+        let _work = quit_guard::begin(&app_handle, Work::DeviceSync);
         let state = app_handle.state::<AppState>();
 
         sync_device(

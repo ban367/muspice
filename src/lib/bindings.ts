@@ -69,6 +69,14 @@ export const commands = {
 	 */
 	takeStartupNotices: (options?: InvokeOptions) => __TAURI_INVOKE<StartupNotice[]>("take_startup_notices", undefined, options),
 	/**
+	 * このウィンドウに、保存していない変更があるかを知らせる（曲の情報の編集画面・設定。ADR-193）
+	 * 
+	 * `unsaved`がtrueの間は、閉じるボタン・⌘Wで閉じずに`WindowCloseBlocked`を送り（画面が、破棄するかを
+	 * 確かめる）、アプリを終了する時も確かめる。画面は、変更がなくなった時と、ウィンドウを閉じる前に
+	 * falseを渡す。ほかのウィンドウからは`VALIDATION`。
+	 */
+	setWindowCloseGuard: (unsaved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_window_close_guard", { unsaved }, options),
+	/**
 	 * 画面（WebView）で起きたエラー・警告を、ログファイルに残す（ADR-089）
 	 * 
 	 * リリースビルドでは、WebViewのコンソールを見られないため、画面の`handleError`・受け止められなかった
@@ -962,6 +970,7 @@ export const events = {
 	trackEditorChanged: makeEvent<TrackEditorChanged, TrackEditorChanged>("track-editor-changed"),
 	tracksEdited: makeEvent<TracksEdited, TracksEdited>("tracks-edited"),
 	tracksOpened: makeEvent<TracksOpened, TracksOpened>("tracks-opened"),
+	windowCloseBlocked: makeEvent<WindowCloseBlocked, WindowCloseBlocked>("window-close-blocked"),
 };
 
 /** Built-in Tauri events */
@@ -4062,6 +4071,15 @@ export type VolumeNormalization =
 "album" | 
 /**  シャッフルモードの間はトラック単位、それ以外はアルバム単位で補正する */
 "auto";
+
+/**
+ *  保存していない変更があるため、ウィンドウを閉じるのを止めた（ADR-193）
+ * 
+ *  `window`（ウィンドウのラベル）の画面が、破棄するかを確かめてから閉じる。
+ */
+export type WindowCloseBlocked = {
+	window: string,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

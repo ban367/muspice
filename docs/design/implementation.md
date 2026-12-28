@@ -107,6 +107,7 @@ src-tauri/src/
 ├── ai_shuffle.rs          # AIシャッフルの選曲（選び方・近さ・候補・乱数。ADR-104）
 ├── album_art.rs           # アルバムアートの配信（albumartプロトコル）・フォルダの画像の検索・キャッシュ
 ├── atomic_file.rs         # 一時ファイルに書いて、ディスクへ書き出してから置き換える（アプリのデータ: `replace_file`。利用者が選んだ場所への書き出し: `write_exported_file`）
+├── app_delegate.rs        # アプリのデリゲート（taoのクラス）にメソッドを足す（Dockのメニューと、終了の前の確認で使う。macOSだけでコンパイルする。ADR-193）
 ├── ape_tag.rs             # APEv2タグ（WavPack・APE）の読み書き（BPM・評価・画像と、アプリが扱わない項目の保持。ADR-047）
 ├── backup.rs              # ライブラリのデータ（DB・設定）のバックアップの作成・確認、復元の用意と起動時の置き換え、自動のバックアップ（ADR-073）
 ├── backup_folder.rs       # 自動のバックアップの追加の保存先（選んだフォルダと記録・写す処理・世代の整理・作れていない時の通知。ADR-180）
@@ -166,6 +167,9 @@ src-tauri/src/
 ├── playback_state.rs      # 再生状態（音量・キュー・再生していた曲）の保存と復元（playback-state.json）
 ├── playlist.rs
 ├── playlist_export.rs     # 通常のプレイリストの、選んだフォルダへのM3U8の一括書き出し（フォルダの構成のまま。ADR-087）
+├── quit_guard/            # アプリを終了する前・ウィンドウを閉じる前の確認（ADR-193）
+│   ├── mod.rs             # 実行中の処理の印（`begin`）・保存していない変更のあるウィンドウの記録・文言
+│   └── macos.rs           # OSからの終了の問い合わせ（`applicationShouldTerminate:`）への答えと、確認のダイアログ
 ├── rating_tag.rs          # 評価（半分の星）のタグの読み書き（ID3v2の`POPM`・MP4の`rate`を、loftyが丸める前の値で読み書きする。ADR-082）
 ├── smart_playlist/        # オートプレイリスト（プレイリストとは別の枠組み。ADR-127）
 │   ├── mod.rs             # 表（smart_playlists）の読み書き・曲の取得・通常のプレイリストとしての保存
@@ -248,7 +252,7 @@ src-tauri/src/
     - 2つ以上のキーを無効化するものは、ここに置く（`invalidateTrackListQueries`（曲の一覧・アルバム・アーティスト・ジャンル・作曲者）・`invalidateAllTrackQueries`（それとプレイリスト）・`invalidateLibraryQueries`（`LibraryChanged`）・`invalidateTagQueries`・`invalidatePlaylistQueries`・`invalidatePlaylistFolderQueries`・`invalidateDeviceSelections`）。1つのキーだけを、その一覧を変えたミューテーションが無効化するもの（ライブラリフォルダの一覧・デバイスの一覧など）は、その場に書いてよい
     - デバイスが同期する内容の見通し（`syncSelectionSummaries`）は、曲・プレイリスト・評価・お気に入り・オートプレイリストの条件のどれが変わっても変わる。無効化は`invalidateSyncSummaries`を呼び、キーを直に書かない（`invalidation.test.ts`が、`#lib/queries`・`#lib/stores`の中身を読んで確かめる）
   - 設定ウィンドウ・曲の情報の編集画面（どちらも別のWebViewで、自分の`QueryClient`を持つ）は、`createSubWindowQueryClient`で作る（失敗した時の繰り返しを、メインウィンドウと同じにする。指定しないと取得を3回繰り返し、失敗のトーストが試行ごとに出る。ADR-157）
-  - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。曲の情報の編集画面は、イベントを受け取る権限を持たないため、`live={false}`にして、開いた時の設定だけを反映する
+  - 3つのウィンドウのレイアウトは、`QueryClientProvider`の中に`SettingsSync`を置く（保存済みの言語・テーマ・アクセントカラーを反映する。ウィンドウごとに書かない）。開いた後に、ほかのウィンドウで保存された設定も、`SettingsChanged`で反映する
   - 複数のクエリの状態（読み込み中・エラー）を合わせる時は、`#lib/queries/shared`の`combineQueryStates`を使う。TanStack Queryは、読んだことのあるプロパティが変わった時だけ通知するため、`a.isLoading || b.isLoading`のような短絡評価では、読まなかった側が先に終わった時の通知を取りこぼす（読み込み中の表示のまま止まる）
 - アルバムアートは`#lib/utils/albumArt`の`albumArtUrl(trackId)`をそのまま`<img>`（`AlbumArt`コンポーネント）に渡す。画像データをフロントエンドで取得・保持しない。アートがない場合は読み込みエラーになり、`AlbumArt`がプレースホルダーを表示する
   - `albumArtUrl`は、アプリで画像を書き換えた曲の版（`#lib/stores/albumArt.svelte`）を読んでURLに付ける。版の変更に追随させるため、テンプレートか`$derived`の中で呼ぶ（値を変数に取っておくと、書き換えた後も古い画像のままになる）
@@ -341,7 +345,7 @@ src-tauri/src/
   - お気に入り・評価・シャッフル・リピート・音量は、ポインタを置いた時と、キーボードで中へ移った時に出す（ADR-182）。隠している間も`opacity`で消すだけにし、キーボードと読み上げでたどれるようにする。通常の画面は、ミニプレーヤーの間は`inert`にする
   - プレーヤーと同じ部品を使う: `ShuffleButton`・`RepeatButton`・`VolumeControl`（ボタンの見た目は`app.css`の`control-button`）、Now Playingの画面と共有する`CurrentTrackMarks`（再生中の曲のお気に入りと評価）。音量を変える処理は、`#lib/stores/player.svelte`の`changeVolume`・`toggleMute`に置く
 - メニューバーへの常駐・グローバルホットキー・曲が変わった時の通知（ADR-046）は、Rust側だけで行う（プラグインのJS APIはcapabilityに追加しない）。再生の操作は、どれも`PlaybackControl`イベントでフロントエンドへ送る（メニューバーの「再生」メニューと同じ）。再生中の曲は、フロントエンドが`set_now_playing`で伝えた内容から知る。再生中の曲のお気に入りの状態は、曲を伝え直さなくても変わるため、DBのお気に入りを変えた処理が`tray::refresh_favorite`を呼ぶ
-  - Dockのアイコンのメニュー（`dock_menu.rs`。ADR-182）は、OSが開くたびに作る（曲・言語が変わった時に、書き換えなくてよい）。アプリのデリゲートはtaoのもののまま、そのクラスに`applicationDockMenu:`を足す
+  - Dockのアイコンのメニュー（`dock_menu.rs`。ADR-182）は、OSが開くたびに作る（曲・言語が変わった時に、書き換えなくてよい）。アプリのデリゲートはtaoのもののまま、そのクラスに`applicationDockMenu:`を足す（足す処理は`app_delegate.rs`。終了の前の確認の`applicationShouldTerminate:`と共有する）
   - AppleScriptからの操作（`scripting/`。ADR-186）
     - 命令・項目を足す時は、辞書（`Muspice.sdef`）と`scripting/macos.rs`の両方に書く（コードと`cocoa`のキーが合っているかは、単体テストで確かめる）。辞書の形式は`xmllint --noout --dtdvalid /System/Library/DTDs/sdef.dtd src-tauri/scripting/Muspice.sdef`で確かめる
     - 命令は、メインスレッドで呼ばれる。DBを使うものは、`suspendExecution`で結果を待たせて、別のスレッドで行う
@@ -449,7 +453,7 @@ src-tauri/src/
 - 軽くて、すぐに戻せる操作（プレイリストから曲を外す）は、確かめずに行い、結果の通知に「元に戻す」を付ける（ADR-145）。`showSuccess`の2つ目の引数に、操作（`{ label, run }`）を渡す。操作の付いた通知は8秒で消える（付かない通知は5秒）。戻すのに必要な値（外す前の位置など）は、操作を行う前に控えて、`run`に持たせる
 - 入力した内容を、確かめずに捨てない（ADR-144）
   - 入力の多いダイアログは、`Modal`に`guardInput`を付ける。中の入力欄を書き換えた後（`input`・`change`を受け取った後）は、Escキー・背景クリックで閉じる前に、破棄するかを確かめる（`DiscardConfirm`を重ねて出す）。×ボタンと「キャンセル」は、そのまま閉じる。オートプレイリストの条件・タグの一括ツール・ファイルの整理で使う
-  - 別のウィンドウの画面（曲の情報の編集画面・設定）は、変えた内容がある時に、「キャンセル」・Escキーで閉じる前に`DiscardConfirm`（`fullscreen`）で確かめる。OSの確認のダイアログは使わない（編集画面のウィンドウに、その権限を足さないため）
+  - 別のウィンドウの画面（曲の情報の編集画面・設定）は、変えた内容がある時に、「キャンセル」・Escキー・ウィンドウの閉じるボタン・⌘Wで閉じる前に`DiscardConfirm`（`fullscreen`）で確かめる。OSの確認のダイアログは使わない（編集画面のウィンドウに、その権限を足さないため）。閉じるボタン・⌘Wは、`#lib/utils/windowClose`の`guardWindowClose`で受け取る（変えた内容があるかをRustへ知らせ、止めた時に`WindowCloseBlocked`を受ける。ADR-193）。画面から閉じる時は、同じファイルの`closeWindow`を使う（`getCurrentWebviewWindow().close()`を直に呼ぶと、自分で止めてしまう）
   - Escキーを自分で受け取る所は、日本語入力の変換中（`event.isComposing`。立たないWebViewのために`keyCode === 229`も見る）のキーを無視する（変換を取り消すEscで、画面を閉じない）
   - `confirm`はdialogプラグインにより非同期化されており、同期的に呼ぶと常にtrue扱いになる
   - `prompt`はmacOSのWebView（wry）が実装しておらず、常にnullを返す
@@ -509,6 +513,7 @@ src-tauri/src/
   - 複数の曲への処理で、一部だけが失敗した時は、通知でなく、結果のダイアログに残す（`OperationFailuresDialog`。できた数と、できなかった曲・理由の一覧を、閉じるまで出す。ファイルの整理・タグの一括ツール・タグを元に戻す操作・曲とファイルの削除・評価。ADR-143）。画面を開かずに行う操作（評価）の結果は、`stores/ratingFailures.svelte.ts`に渡し、`(app)/+layout.svelte`が出す。通知は数秒で消えるため、どの曲が・なぜ失敗したかを読めない。取り込み・形式の変換・デバイスへの同期・音量の解析は、それぞれの画面が一覧を出す
   - 利用者の操作を待たずに繰り返す処理（AIシャッフル・Auto DJの選曲）の失敗は、続けて失敗している間、最初の1回だけ通知する（曲が変わるたびに同じ通知を出さない。成功したら、次の失敗をまた知らせる）
 - 時間のかかる処理（同時に実行できるのは1つで、途中で中止できるもの）の「実行中・中止」の状態は、`job_state::JobState`を使う（`job_state!`で、処理ごとの状態の型を作る。ADR-158）。自分で`AtomicBool`を並べない
+- 途中で終了すると残りが行われない処理（利用者が始めた、曲のファイルを書く処理）は、始める所で`let _work = quit_guard::begin(&app, Work::…);`を持つ。持っている間、アプリを終了する前に確かめる（ADR-193）。ファイルを選ぶダイアログの間は持たない（選び終えてから始める）。終了しても次に続きから行われる処理（再スキャン・曲の解析）には付けない
   - `begin()`が返すガードが、実行中の印を持つ（破棄すると外れる。失敗しても、パニックしても外れる）。実行中なら`None`が返るので、`BUSY`にする
   - 処理を別のスレッドで行う時は、始めた側が`hand_over()`でガードを手放し、スレッドの中で`take_over()`して、処理を`catch_unwind`で包む（`music_analysis::run_job`が手本）
   - 中止は、`request_cancel()`（実行中の時だけ、印を付ける）と、処理の区切りで確かめる`cancel_flag()`・`is_cancel_requested()`

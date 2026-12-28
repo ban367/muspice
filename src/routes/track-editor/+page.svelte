@@ -4,7 +4,6 @@
   1曲の編集で、開いた一覧の並びがある時は、前後の曲へ移れる（移ると、編集画面を作り直す。ADR-119）。
 -->
 <script lang="ts">
-  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { useQueryClient } from '@tanstack/svelte-query';
   import MetadataEditor from '#lib/components/MetadataEditor.svelte';
   import {
@@ -14,6 +13,7 @@
   } from '#lib/queries/trackEditor.js';
   import { showWarning, toErrorMessage } from '#lib/stores/error.svelte.js';
   import { m } from '#lib/i18n/i18n.svelte.js';
+  import { closeWindow } from '#lib/utils/windowClose.svelte.js';
 
   const queryClient = useQueryClient();
   const tracksQuery = useTrackEditorTracksQuery();
@@ -21,10 +21,6 @@
   const position = $derived(positionQuery.data ?? null);
   // 移った曲ごとに、編集画面を作り直す（入力欄を、その曲のタグから始める）
   const editorKey = $derived(tracksQuery.data?.map((track) => track.id).join(',') ?? '');
-
-  async function close() {
-    await getCurrentWebviewWindow().close();
-  }
 
   async function move(offset: number): Promise<void> {
     try {
@@ -45,13 +41,13 @@
     <p class="message-error m-0">
       {tracksQuery.error ? toErrorMessage(tracksQuery.error) : m.metadataEditor.noTracks}
     </p>
-    <button class="btn-secondary mt-4" onclick={close}>{m.common.close}</button>
+    <button class="btn-secondary mt-4" onclick={closeWindow}>{m.common.close}</button>
   </div>
 {:else}
   {#key editorKey}
     <MetadataEditor
       tracks={tracksQuery.data}
-      onClose={close}
+      onClose={closeWindow}
       {position}
       onMove={position ? move : undefined}
     />
