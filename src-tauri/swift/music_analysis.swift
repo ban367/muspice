@@ -19,6 +19,8 @@ private enum Status: Int32 {
     case unsupported = 2
     /// 解析に失敗した
     case failed = 3
+    /// 決めた時間の内に終わらなかった
+    case timedOut = 4
 }
 
 /// 1曲の解析の結果（値のない項目は、BPM・ペースがNaN、キーが-1）
@@ -32,7 +34,9 @@ private struct Features: Sendable {
     var pace: Double = .nan
 }
 
-/// 非同期の処理の結果を、待っているスレッドへ渡す入れ物（書くのは1回だけで、セマフォの後に読む）
+/// 非同期の処理の結果を、待っているスレッドへ渡す入れ物
+///
+/// 書くのは1回だけで、セマフォの後に読む。時間切れの時は読まない（解析が後から書くことがある）。
 private final class ResultBox: @unchecked Sendable {
     var status: Status = .failed
     var features = Features()
@@ -47,15 +51,17 @@ public func musicAnalysisAvailable() -> Bool {
     return false
 }
 
-/// 1曲を解析する（終わるまで返らない。Rustのバックグラウンドのスレッドから呼ぶ）
+/// 1曲を解析する（終わるか、時間切れになるまで返らない。Rustのバックグラウンドのスレッドから呼ぶ）
 ///
 /// - Parameters:
 ///   - path: ファイルのパス（UTF-8）
+///   - timeout: 待つ時間（秒）。過ぎたら、解析に取り消しを伝えて返る（スリープの間は数えない）
 ///   - bpm / keyPitchClass / keyMode / pace: 結果を書き込む先（解析できた時だけ書く）
 /// - Returns: `Status`の値
 @_cdecl("muspice_music_analysis_analyze")
 public func musicAnalysisAnalyze(
     _ path: UnsafePointer<CChar>,
+    _ timeout: Double,
     _ bpm: UnsafeMutablePointer<Double>,
     _ keyPitchClass: UnsafeMutablePointer<Int32>,
     _ keyMode: UnsafeMutablePointer<Int32>,
@@ -68,13 +74,16 @@ public func musicAnalysisAnalyze(
     let box = ResultBox()
     let semaphore = DispatchSemaphore(value: 0)
     // 再生（リアルタイムのスレッド）を妨げないよう、優先度を下げて実行する
-    Task.detached(priority: .utility) {
+    let task = Task.detached(priority: .utility) {
         let (status, features) = await analyzeFile(url)
         box.status = status
         box.features = features
         semaphore.signal()
     }
-    semaphore.wait()
+    if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+        task.cancel()
+        return Status.timedOut.rawValue
+    }
 
     if box.status == .analyzed {
         bpm.pointee = box.features.bpm

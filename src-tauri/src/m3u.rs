@@ -234,6 +234,8 @@ pub struct TrackMatcher {
     /// ライブラリの曲（トラックIDと、パスの名前の並び）
     tracks: Vec<(String, Vec<String>)>,
     /// ファイル名から、その名前の曲（`tracks`の中の位置）を引く
+    ///
+    /// 曲は、パスを末尾から比べた順に並べる（`find`が、末尾の一致が長い曲を二分探索で探す）
     by_file_name: HashMap<String, Vec<usize>>,
 }
 
@@ -254,6 +256,10 @@ impl TrackMatcher {
                 .push(tracks.len());
             tracks.push((track_id, components));
         }
+        for candidates in by_file_name.values_mut() {
+            candidates
+                .sort_by(|&a, &b| from_the_tail(&tracks[a].1).cmp(from_the_tail(&tracks[b].1)));
+        }
         Self {
             tracks,
             by_file_name,
@@ -265,6 +271,8 @@ impl TrackMatcher {
     /// - このコンピューターのパスとしてそのまま一致する曲があれば、その曲
     /// - なければ、ファイル名が同じ曲のうち、パスの末尾（上のフォルダ）がいちばん長く一致する曲。
     ///   同じ長さで一致する曲が複数ある場合は、どれか決められないため対応を付けない
+    ///
+    /// 同じファイル名の曲（`01.mp3`など）が何千曲あっても、行ごとに全てを比べずに済ませる。
     pub fn find(&self, line: &str, base: &Path) -> Option<&str> {
         let (components, local) = match parse_location(line, base) {
             Location::Local(components) => (components, true),
@@ -273,32 +281,34 @@ impl TrackMatcher {
         };
         let candidates = self.by_file_name.get(components.last()?)?;
 
+        // 末尾から比べた順で、この行が入る位置
+        let position = candidates.partition_point(|&index| {
+            from_the_tail(&self.tracks[index].1).lt(from_the_tail(&components))
+        });
         if local
-            && let Some(&index) = candidates
-                .iter()
-                .find(|&&index| self.tracks[index].1 == components)
+            && let Some(&index) = candidates.get(position)
+            && self.tracks[index].1 == components
         {
             return Some(&self.tracks[index].0);
         }
 
-        let mut best: Option<(usize, usize)> = None;
-        let mut tied = false;
-        for &index in candidates {
-            let matched = common_suffix_length(&self.tracks[index].1, &components);
-            match best {
-                Some((_, length)) if matched < length => {}
-                Some((_, length)) if matched == length => tied = true,
-                _ => {
-                    best = Some((index, matched));
-                    tied = false;
-                }
-            }
-        }
-        match best {
-            Some((index, _)) if !tied => Some(&self.tracks[index].0),
+        // 末尾の一致は、入る位置から離れるほど短くなる。いちばん長く一致する曲が1つだけかは、
+        // 前後の2曲ずつを比べれば分かる
+        let nearby = &candidates
+            [position.saturating_sub(2)..candidates.len().min(position.saturating_add(2))];
+        let matched = |index: usize| common_suffix_length(&self.tracks[index].1, &components);
+        let longest = nearby.iter().map(|&index| matched(index)).max()?;
+        let mut best = nearby.iter().filter(|&&index| matched(index) == longest);
+        match (best.next(), best.next()) {
+            (Some(&index), None) => Some(&self.tracks[index].0),
             _ => None,
         }
     }
+}
+
+/// パスの名前を、末尾（ファイル名）から順に返す
+fn from_the_tail(components: &[String]) -> impl Iterator<Item = &String> {
+    components.iter().rev()
 }
 
 /// 2つのパスの、末尾から一致する名前の数
@@ -592,6 +602,60 @@ mod tests {
         // ファイルではないもの
         assert_eq!(find("https://example.com/stream.mp3"), None);
         assert_eq!(find("/"), None);
+    }
+
+    /// 同じファイル名の曲が多い時も、全てを1曲ずつ比べた結果と同じになる
+    #[test]
+    fn test_find_agrees_with_comparing_every_track() {
+        let folders = ["a", "b", "c"];
+        let mut library = Vec::new();
+        for top in folders {
+            for artist in folders {
+                for album in folders {
+                    // 途中までしか同じでない曲・深さの違う曲を混ぜる
+                    if (top, artist, album) != ("b", "a", "c") {
+                        library.push(format!("/{top}/{artist}/{album}/01.mp3"));
+                    }
+                }
+                library.push(format!("/{top}/{artist}/01.mp3"));
+            }
+        }
+        let matcher = TrackMatcher::new(library.iter().map(|path| (path.clone(), path.clone())));
+
+        let split = |path: &str| -> Vec<String> {
+            let mut components = Vec::new();
+            push_components(&mut components, path);
+            components
+        };
+        let mut lines = library.clone();
+        for first in ["a", "c", "x"] {
+            for second in ["a", "b", "x"] {
+                lines.push(format!("/{first}/{second}/01.mp3"));
+                lines.push(format!("/x/{first}/{second}/01.mp3"));
+                lines.push(format!("/b/a/{first}/{second}/01.mp3"));
+            }
+        }
+        for line in &lines {
+            let components = split(line);
+            let expected = if library.contains(line) {
+                Some(line.as_str())
+            } else {
+                let matched: Vec<usize> = library
+                    .iter()
+                    .map(|path| common_suffix_length(&split(path), &components))
+                    .collect();
+                let longest = *matched.iter().max().unwrap();
+                let mut best = library
+                    .iter()
+                    .zip(&matched)
+                    .filter(|&(_, &length)| length == longest);
+                match (best.next(), best.next()) {
+                    (Some((path, _)), None) => Some(path.as_str()),
+                    _ => None,
+                }
+            };
+            assert_eq!(matcher.find(line, Path::new("/")), expected, "{line}");
+        }
     }
 
     #[test]
