@@ -238,6 +238,11 @@ pub fn inspect_backup(path: &Path) -> Result<BackupInfo, BackupProblem> {
             return Err(BackupProblem::NotBackup);
         }
     }
+    // アプリはビューを作らない。表の代わりにビューを置いたファイルは、中身を数えるだけで、終わらない
+    // 問い合わせになりうる
+    if has_object(&conn, "view").map_err(problem)? {
+        return Err(BackupProblem::NotBackup);
+    }
     let check: String = conn
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
         .map_err(problem)?;
@@ -299,6 +304,30 @@ pub fn inspect_backup(path: &Path) -> Result<BackupInfo, BackupProblem> {
     })
 }
 
+/// 指定した種類（`view`・`trigger`など）のものが、DBにあるか
+fn has_object(conn: &Connection, kind: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1)",
+        [kind],
+        |row| row.get(0),
+    )
+}
+
+/// DBのトリガーを、すべて除く
+///
+/// アプリのトリガー（全文検索の表の同期）は、DBを開くたびに作り直す（`db::setup_connection`）。
+/// それ以外のトリガーを持つファイルを復元すると、曲を編集した時などに、知らない書き換えが動く。
+fn drop_triggers(conn: &Connection) -> rusqlite::Result<()> {
+    let names: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for name in names {
+        conn.execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))?;
+    }
+    Ok(())
+}
+
 /// 読むだけの接続を開く（バックアップのファイルを書き換えない）
 fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(
@@ -309,7 +338,7 @@ fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
 
 /// バックアップのファイルを、次の起動で当てる復元として、アプリデータの`restore/`へ用意する
 ///
-/// DBは`VACUUM INTO`で写し（元のファイルは変えない）、情報の表を除く。設定を含むバックアップなら、
+/// DBは`VACUUM INTO`で写し（元のファイルは変えない）、情報の表とトリガーを除く。設定を含むバックアップなら、
 /// 設定のファイルも用意する。DBは最後に名前を変えて置くため、途中で失敗した用意は当てない。
 pub fn stage_restore(source: &Path, app_data_dir: &Path) -> AppResult<()> {
     let dir = restore_dir(app_data_dir);
@@ -348,6 +377,7 @@ pub fn stage_restore(source: &Path, app_data_dir: &Path) -> AppResult<()> {
                 .optional()
         })
         .and_then(|settings| {
+            drop_triggers(&staged)?;
             staged.execute_batch(&format!("DROP TABLE IF EXISTS {META_TABLE}"))?;
             Ok(settings)
         })
@@ -809,6 +839,66 @@ mod tests {
 
         // 用意がなければ、何もしない
         assert!(!apply_staged_restore(&app_data).unwrap());
+    }
+
+    /// アプリのものでないトリガーは、復元したDBに残さない（アプリのトリガーは、開いた時に作り直す）
+    #[test]
+    fn test_restore_drops_triggers_the_app_did_not_create() {
+        let dir = TempDir::new();
+        let app_data = dir.path().join("app");
+        fs::create_dir_all(&app_data).unwrap();
+        let backup = dir.path().join("crafted.muspicebackup");
+        write_backup(&library_db(), &backup, &meta(None)).unwrap();
+        let crafted = Connection::open(&backup).unwrap();
+        crafted
+            .execute_batch(
+                "CREATE TRIGGER \"odd \"\"name\" AFTER UPDATE OF rating ON tracks BEGIN
+                     DELETE FROM playlists;
+                 END;",
+            )
+            .unwrap();
+        drop(crafted);
+        assert!(inspect_backup(&backup).is_ok());
+
+        stage_restore(&backup, &app_data).unwrap();
+        assert!(apply_staged_restore(&app_data).unwrap());
+        let restored = crate::db::init_db(app_data.join(DB_FILE_NAME)).unwrap();
+        restored
+            .execute("UPDATE tracks SET rating = 5 WHERE id = 't1'", [])
+            .unwrap();
+        let playlists: i64 = restored
+            .query_row("SELECT COUNT(*) FROM playlists", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(playlists, 1);
+        // 全文検索の表は、アプリのトリガーで同期する
+        restored
+            .execute("UPDATE tracks SET title = 'Morning' WHERE id = 't1'", [])
+            .unwrap();
+        assert_eq!(
+            crate::repository::search_tracks_by_query(&restored, "Morning")
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    /// 表の代わりにビューを置いたファイルは、中身を数えずに断る
+    #[test]
+    fn test_inspect_backup_rejects_views() {
+        let dir = TempDir::new();
+        let backup = dir.path().join("crafted.muspicebackup");
+        write_backup(&library_db(), &backup, &meta(None)).unwrap();
+        // 数えると、終わらない問い合わせ
+        Connection::open(&backup)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE smart_playlists;
+                 CREATE VIEW smart_playlists AS
+                     WITH RECURSIVE n(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM n)
+                     SELECT id FROM n;",
+            )
+            .unwrap();
+        assert_eq!(inspect_backup(&backup), Err(BackupProblem::NotBackup));
     }
 
     /// 設定を含まないバックアップ（DBのファイル）を復元しても、設定は今のまま

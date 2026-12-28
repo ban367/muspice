@@ -23,6 +23,7 @@ use serde::Serialize;
 use specta::Type;
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
@@ -91,6 +92,24 @@ pub enum AnalyzeOutcome {
     Unsupported,
     /// 解析に失敗した
     Failed,
+    /// 決めた時間（`analysis_time_limit`）の内に終わらなかった
+    TimedOut,
+}
+
+/// 1曲の解析を待つ時間の、曲の長さに足す分
+const ANALYSIS_BASE_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// 長さの分からない曲の、長さの代わりに使う時間
+const UNKNOWN_DURATION: Duration = Duration::from_secs(60 * 60);
+
+/// 1曲の解析を待つ時間
+///
+/// 普通は数秒で終わる（再生よりずっと速い）。返ってこない解析のために、処理が「実行中」のまま、
+/// 中止もできなくなるのを防ぐ上限で、遅いMac・長い曲・NASの上の曲でも届かない長さにする。
+fn analysis_time_limit(duration: Option<i32>) -> Duration {
+    let duration = duration
+        .and_then(|seconds| u64::try_from(seconds).ok())
+        .map_or(UNKNOWN_DURATION, Duration::from_secs);
+    ANALYSIS_BASE_LIMIT + duration
 }
 
 #[cfg(all(target_os = "macos", music_understanding))]
@@ -100,11 +119,13 @@ mod ffi {
     pub const STATUS_ANALYZED: i32 = 0;
     pub const STATUS_UNAVAILABLE: i32 = 1;
     pub const STATUS_UNSUPPORTED: i32 = 2;
+    pub const STATUS_TIMED_OUT: i32 = 4;
 
     unsafe extern "C" {
         pub fn muspice_music_analysis_available() -> bool;
         pub fn muspice_music_analysis_analyze(
             path: *const c_char,
+            timeout_seconds: f64,
             bpm: *mut f64,
             key_pitch_class: *mut i32,
             key_mode: *mut i32,
@@ -125,11 +146,11 @@ pub fn is_available() -> bool {
     false
 }
 
-/// 1曲を解析する（終わるまで返らない。数秒かかる）
+/// 1曲を解析する（終わるか、`limit`を過ぎるまで返らない。普通は数秒かかる）
 ///
 /// 解析を使えない時はNone。
 #[cfg(all(target_os = "macos", music_understanding))]
-pub fn analyze_file(path: &Path) -> Option<AnalyzeOutcome> {
+pub fn analyze_file(path: &Path, limit: Duration) -> Option<AnalyzeOutcome> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -145,6 +166,7 @@ pub fn analyze_file(path: &Path) -> Option<AnalyzeOutcome> {
     let status = unsafe {
         ffi::muspice_music_analysis_analyze(
             path.as_ptr(),
+            limit.as_secs_f64(),
             &mut bpm,
             &mut key_pitch_class,
             &mut key_mode,
@@ -159,12 +181,13 @@ pub fn analyze_file(path: &Path) -> Option<AnalyzeOutcome> {
         })),
         ffi::STATUS_UNAVAILABLE => None,
         ffi::STATUS_UNSUPPORTED => Some(AnalyzeOutcome::Unsupported),
+        ffi::STATUS_TIMED_OUT => Some(AnalyzeOutcome::TimedOut),
         _ => Some(AnalyzeOutcome::Failed),
     }
 }
 
 #[cfg(not(all(target_os = "macos", music_understanding)))]
-pub fn analyze_file(_path: &Path) -> Option<AnalyzeOutcome> {
+pub fn analyze_file(_path: &Path, _limit: Duration) -> Option<AnalyzeOutcome> {
     None
 }
 
@@ -235,7 +258,9 @@ pub fn save_outcome(
 ) -> AppResult<()> {
     let (features, failed) = match outcome {
         AnalyzeOutcome::Analyzed(features) => (*features, false),
-        AnalyzeOutcome::Unsupported | AnalyzeOutcome::Failed => (MusicFeatures::default(), true),
+        AnalyzeOutcome::Unsupported | AnalyzeOutcome::Failed | AnalyzeOutcome::TimedOut => {
+            (MusicFeatures::default(), true)
+        }
     };
     conn.execute(
         "INSERT INTO track_analysis
@@ -445,7 +470,7 @@ pub fn start(app: &AppHandle) -> AppResult<()> {
 /// 再起動するまで、解析を始められず、解析の結果も消せない）。
 ///
 /// @returns 次の起動で再開しなくてよいか（最後まで解析した・止めた・失敗した。解析を使えなく
-///   なった時だけfalse）
+///   なった時と、終わらない曲があってやめた時だけfalse）
 fn run_job(analysis: &MusicAnalysisState, run: impl FnOnce() -> AppResult<bool>) -> bool {
     let result = {
         let _running = analysis.take_over();
@@ -492,7 +517,7 @@ pub fn resume(app: &AppHandle) {
 
 /// 解析していない曲を、1曲ずつ解析して保存する
 ///
-/// @returns 最後まで解析したか、止めたか（true）。解析を使えなくなった時はfalse
+/// @returns 最後まで解析したか、止めたか（true）。解析を使えなくなった時と、終わらない曲があった時はfalse
 fn run(app: &AppHandle) -> AppResult<bool> {
     let analysis = app.state::<MusicAnalysisState>();
     analyze_pending(
@@ -515,13 +540,13 @@ fn run(app: &AppHandle) -> AppResult<bool> {
 ///   解析する）。読めなかったファイルは、この実行では、同じパス・長さのまま繰り返さない
 ///
 /// @param is_cancelled - 止めるのを頼まれたか（1曲ごとに確かめる）
-/// @param analyze - 1曲を解析する関数（解析を使えない時はNone）
+/// @param analyze - 1曲を、決めた時間の内で解析する関数（解析を使えない時はNone）
 /// @param on_saved - 1曲の結果を保存した後に呼ぶ（画面へ知らせる）
-/// @returns 最後まで解析したか、止めたか（true）。解析を使えなくなった時はfalse
+/// @returns 最後まで解析したか、止めたか（true）。解析を使えなくなった時と、終わらない曲があった時はfalse
 fn analyze_pending(
     state: &AppState,
     is_cancelled: impl Fn() -> bool,
-    mut analyze: impl FnMut(&Path) -> Option<AnalyzeOutcome>,
+    mut analyze: impl FnMut(&Path, Duration) -> Option<AnalyzeOutcome>,
     mut on_saved: impl FnMut(),
 ) -> AppResult<bool> {
     // この実行で扱った曲（ID・パス・長さ。読めなかったファイルを、一覧を読み直すたびに試さない）
@@ -554,7 +579,7 @@ fn analyze_pending(
                 log::debug!("Skipping a file that cannot be read: {}", track.file_path);
                 continue;
             }
-            let Some(outcome) = analyze(path) else {
+            let Some(outcome) = analyze(path, analysis_time_limit(track.duration)) else {
                 return Ok(false);
             };
             if !matches!(outcome, AnalyzeOutcome::Analyzed(_)) {
@@ -576,6 +601,12 @@ fn analyze_pending(
                     "Discarding the analysis of a track that changed while being analyzed: {}",
                     track.file_path
                 );
+            }
+            // 返ってこない解析は、取り消しを伝えても、アプリの中に残ることがある。続けると、残った
+            // 解析が増えるおそれがあるため、ここでやめて、次の起動で次の曲から再開する
+            if outcome == AnalyzeOutcome::TimedOut {
+                log::warn!("Stopping the music analysis because a track did not finish in time");
+                return Ok(false);
             }
         }
     }
@@ -814,7 +845,7 @@ mod tests {
         let completed = analyze_pending(
             &state,
             || false,
-            |path| {
+            |path, _| {
                 let path = path.to_string_lossy().into_owned();
                 // 1曲目を解析している間に、ライブラリが変わる（音楽フォルダの変更で曲を外す・場所を
                 // 付け替える・新しい曲を読み込む）。外した曲のファイルは残っている
@@ -858,7 +889,7 @@ mod tests {
         let completed = analyze_pending(
             &state,
             || false,
-            |path| {
+            |path, _| {
                 let path = path.to_string_lossy().into_owned();
                 // 古い場所のファイルを解析している間に、曲の場所を付け替える（長さは同じ）
                 if path == old_path {
@@ -904,7 +935,7 @@ mod tests {
         let completed = analyze_pending(
             &state,
             || false,
-            |_| {
+            |_, _| {
                 calls += 1;
                 Some(ANALYZED)
             },
@@ -929,11 +960,45 @@ mod tests {
         insert_file_track(&state, dir.path(), "a", 0);
 
         // 止めるのを頼まれていれば、解析せずに終える（止めた扱い）
-        assert!(analyze_pending(&state, || true, |_| Some(ANALYZED), || {}).unwrap());
+        assert!(analyze_pending(&state, || true, |_, _| Some(ANALYZED), || {}).unwrap());
         assert!(analyzed_ids(&state).is_empty());
         // 解析を使えなくなったら、やめる（次の起動で再開する）
-        assert!(!analyze_pending(&state, || false, |_| None, || {}).unwrap());
+        assert!(!analyze_pending(&state, || false, |_, _| None, || {}).unwrap());
         assert!(analyzed_ids(&state).is_empty());
+    }
+
+    #[test]
+    fn test_analysis_stops_after_a_track_that_does_not_finish() {
+        let dir = TempDir::new();
+        let state = AppState::new(open_in_memory());
+        insert_file_track(&state, dir.path(), "stuck", 1);
+        insert_file_track(&state, dir.path(), "next", 0);
+
+        // 終わらない曲は、解析できない曲として記録してやめる（次の起動で再開する）
+        let completed = analyze_pending(
+            &state,
+            || false,
+            |_, limit| {
+                assert_eq!(limit, Duration::from_secs(5 * 60 + 200));
+                Some(AnalyzeOutcome::TimedOut)
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(!completed);
+        assert_eq!(analyzed_ids(&state), vec!["stuck"]);
+
+        // 再開すると、次の曲から続ける
+        assert!(analyze_pending(&state, || false, |_, _| Some(ANALYZED), || {}).unwrap());
+        assert_eq!(analyzed_ids(&state), vec!["next", "stuck"]);
+    }
+
+    #[test]
+    fn test_time_limit_grows_with_the_length_of_the_track() {
+        assert_eq!(analysis_time_limit(Some(200)), Duration::from_secs(500));
+        // 長さの分からない曲・値のおかしい曲
+        assert_eq!(analysis_time_limit(None), Duration::from_secs(3_900));
+        assert_eq!(analysis_time_limit(Some(-1)), Duration::from_secs(3_900));
     }
 
     /// 実際にMusicUnderstandingで解析する（このMacで使える時だけ。数秒〜十数秒かかるため、
@@ -950,7 +1015,13 @@ mod tests {
         let path = dir.join("click.wav");
         std::fs::write(&path, click_track_wav(120.0, 20.0)).unwrap();
 
-        let outcome = analyze_file(&path).expect("analysis should be available");
+        let limit = analysis_time_limit(Some(20));
+        let outcome = analyze_file(&path, limit).expect("analysis should be available");
+        // 待つ時間を過ぎたら、終わるのを待たずに返る
+        assert_eq!(
+            analyze_file(&path, Duration::ZERO),
+            Some(AnalyzeOutcome::TimedOut)
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         let AnalyzeOutcome::Analyzed(features) = outcome else {
             panic!("expected the file to be analyzed: {outcome:?}");
@@ -968,7 +1039,7 @@ mod tests {
         let text =
             std::env::temp_dir().join(format!("muspice-analysis-{}.mp3", uuid::Uuid::new_v4()));
         std::fs::write(&text, b"not audio").unwrap();
-        let outcome = analyze_file(&text);
+        let outcome = analyze_file(&text, limit);
         std::fs::remove_file(&text).unwrap();
         assert_eq!(outcome, Some(AnalyzeOutcome::Unsupported));
     }
