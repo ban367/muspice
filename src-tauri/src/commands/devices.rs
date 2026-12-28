@@ -64,7 +64,7 @@ impl Labels {
 }
 
 /// デバイスIDをバリデーション（UUID形式）
-fn validate_device_id(id: &str) -> AppResult<()> {
+pub(super) fn validate_device_id(id: &str) -> AppResult<()> {
     validate_track_id(id).map_err(|_| AppError::Validation("不正なデバイスID形式です".to_string()))
 }
 
@@ -311,11 +311,11 @@ pub async fn remove_sync_device(device_id: String, state: State<'_, AppState>) -
 }
 
 /// 同期の準備ができたデバイス（接続を確認し、差分を計算した状態）
-struct PreparedSync {
-    device: DeviceRecord,
-    root: PathBuf,
-    manifest: Manifest,
-    plan: SyncPlan,
+pub(super) struct PreparedSync {
+    pub(super) device: DeviceRecord,
+    pub(super) root: PathBuf,
+    pub(super) manifest: Manifest,
+    pub(super) plan: SyncPlan,
 }
 
 /// デバイスに同期するプレイリストとオートプレイリスト（どちらも`.m3u8`を書き出す）
@@ -357,8 +357,20 @@ fn source_playlists(
     Ok(playlists)
 }
 
+/// 接続されているデバイスの管理ファイルを読む（接続されていなければ`NOT_FOUND`）
+pub(super) fn connected_manifest(device: &DeviceRecord) -> AppResult<Manifest> {
+    read_manifest(Path::new(&device.path))?
+        .filter(|manifest| manifest.device_id == device.id)
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "デバイスが接続されていません: {}（接続されているか確認してください）",
+                device.path
+            ))
+        })
+}
+
 /// デバイスの接続を確認し、同期する曲・プレイリストと管理ファイルから差分を計算する
-fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
+pub(super) fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
     let context = state.smart_playlist_context();
     let (device, all_tracks, playlists) = state.with_db(|db| {
         let device = crate::device::find_device(db, device_id)?;
@@ -369,14 +381,7 @@ fn prepare_sync(state: &AppState, device_id: &str) -> AppResult<PreparedSync> {
 
     // ここからはファイルシステムへのアクセスのため、DBロックの外で行う
     let root = PathBuf::from(&device.path);
-    let manifest = read_manifest(&root)?
-        .filter(|manifest| manifest.device_id == device.id)
-        .ok_or_else(|| {
-            AppError::NotFound(format!(
-                "デバイスが接続されていません: {}（接続されているか確認してください）",
-                device.path
-            ))
-        })?;
+    let manifest = connected_manifest(&device)?;
 
     // ライブラリの曲がデバイスのフォルダの中にある間は、同期しない（その曲のファイルを、同期が古い
     // コピーとして消したり、配置に合わせて動かしたりする。取り込み・音楽フォルダの側でも断るが、
@@ -837,8 +842,126 @@ pub async fn cancel_device_sync(sync_state: State<'_, DeviceSyncState>) -> AppRe
     Ok(())
 }
 
+/// デバイスへの同期のテストの部品（`device_tags`のテストと共有する）
+#[cfg(test)]
+pub(super) mod test_fixture {
+    use super::*;
+    use crate::device::{PlaylistFormat, update_device_config};
+    use crate::models::Track;
+    use crate::test_support::TempDir;
+
+    /// ライブラリのフォルダ（実ファイルを置く）と、デバイスのフォルダ
+    pub struct Fixture {
+        pub dir: TempDir,
+        pub state: AppState,
+        pub library: PathBuf,
+        pub device_root: PathBuf,
+    }
+
+    impl Fixture {
+        pub fn new() -> Self {
+            let dir = TempDir::new();
+            let library = dir.path().join("library");
+            let device_root = dir.path().join("device");
+            fs::create_dir_all(&library).unwrap();
+            fs::create_dir_all(&device_root).unwrap();
+
+            let conn = crate::db::open_in_memory();
+            Self {
+                dir,
+                state: AppState::new(conn),
+                library,
+                device_root,
+            }
+        }
+
+        /// ライブラリにファイルを置き、トラックとして登録する
+        pub fn add_track(
+            &self,
+            id: &str,
+            artist: &str,
+            album: &str,
+            number: i32,
+            title: &str,
+        ) -> String {
+            let file_name = format!("{}.mp3", id);
+            let path = self.library.join(&file_name);
+            fs::write(&path, format!("audio data of {}", title)).unwrap();
+            let track = Track {
+                title: Some(title.to_string()),
+                artist: Some(artist.to_string()),
+                album: Some(album.to_string()),
+                track_number: Some(number),
+                duration: Some(200),
+                format: "MP3".to_string(),
+                ..crate::test_support::track(id, &path)
+            };
+            self.state
+                .with_db(|db| crate::repository::insert_track(db, &track, None))
+                .unwrap();
+            id.to_string()
+        }
+
+        pub fn add_playlist(&self, name: &str, track_ids: &[&str]) -> String {
+            self.state
+                .with_db(|db| {
+                    let playlist = crate::playlist::create_playlist(db, name).unwrap();
+                    let track_ids: Vec<String> =
+                        track_ids.iter().map(|id| id.to_string()).collect();
+                    crate::playlist::add_tracks_to_playlist(db, &playlist.id, &track_ids).unwrap();
+                    Ok(playlist.id)
+                })
+                .unwrap()
+        }
+
+        /// デバイスを登録し、同期する対象を設定する
+        pub fn register(&self, sync_all: bool, playlist_ids: &[&str]) -> String {
+            let device_id = register_device(&self.state, &self.device_root, "SD").unwrap();
+            self.configure(&device_id, sync_all, playlist_ids, true);
+            device_id
+        }
+
+        pub fn configure(
+            &self,
+            device_id: &str,
+            sync_all: bool,
+            playlist_ids: &[&str],
+            remove_unselected: bool,
+        ) {
+            let config = SyncDeviceConfig {
+                name: "SD".to_string(),
+                sync_all,
+                playlist_ids: playlist_ids.iter().map(|id| id.to_string()).collect(),
+                smart_playlist_ids: Vec::new(),
+                remove_unselected,
+                path_template: crate::device::DEFAULT_DEVICE_TEMPLATE.to_string(),
+                copy_extras: true,
+                transcode: DeviceTranscode::default(),
+                playlist_format: PlaylistFormat::default(),
+            };
+            self.state
+                .with_db(|db| update_device_config(db, device_id, &config))
+                .unwrap();
+        }
+
+        pub fn sync(&self, device_id: &str) -> DeviceSyncResult {
+            sync_device(&self.state, device_id, &AtomicBool::new(false), &mut |_| {}).unwrap()
+        }
+
+        pub fn plan(&self, device_id: &str) -> DeviceSyncPlan {
+            let prepared = prepare_sync(&self.state, device_id).unwrap();
+            summarize_plan(&prepared.plan, free_space(&prepared.root).unwrap()).unwrap()
+        }
+
+        pub fn on_device(&self, relative_path: &str) -> Option<String> {
+            fs::read_to_string(to_device_path(&self.device_root, relative_path)).ok()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::test_fixture::Fixture;
     use super::*;
     use crate::device::PlaylistFormat;
     use crate::device::{find_device, update_device_config};
@@ -900,116 +1023,6 @@ mod tests {
             transcode_for(&setting(TranscodeMode::AboveBitrate), &track),
             None
         );
-    }
-    use crate::models::Track;
-    use crate::test_support::TempDir;
-
-    /// ライブラリのフォルダ（実ファイルを置く）と、デバイスのフォルダ
-    struct Fixture {
-        _dir: TempDir,
-        state: AppState,
-        library: PathBuf,
-        device_root: PathBuf,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            let dir = TempDir::new();
-            let library = dir.path().join("library");
-            let device_root = dir.path().join("device");
-            fs::create_dir_all(&library).unwrap();
-            fs::create_dir_all(&device_root).unwrap();
-
-            let conn = crate::db::open_in_memory();
-            Self {
-                _dir: dir,
-                state: AppState::new(conn),
-                library,
-                device_root,
-            }
-        }
-
-        /// ライブラリにファイルを置き、トラックとして登録する
-        fn add_track(
-            &self,
-            id: &str,
-            artist: &str,
-            album: &str,
-            number: i32,
-            title: &str,
-        ) -> String {
-            let file_name = format!("{}.mp3", id);
-            let path = self.library.join(&file_name);
-            fs::write(&path, format!("audio data of {}", title)).unwrap();
-            let track = Track {
-                title: Some(title.to_string()),
-                artist: Some(artist.to_string()),
-                album: Some(album.to_string()),
-                track_number: Some(number),
-                duration: Some(200),
-                format: "MP3".to_string(),
-                ..crate::test_support::track(id, &path)
-            };
-            self.state
-                .with_db(|db| crate::repository::insert_track(db, &track, None))
-                .unwrap();
-            id.to_string()
-        }
-
-        fn add_playlist(&self, name: &str, track_ids: &[&str]) -> String {
-            self.state
-                .with_db(|db| {
-                    let playlist = crate::playlist::create_playlist(db, name).unwrap();
-                    let track_ids: Vec<String> =
-                        track_ids.iter().map(|id| id.to_string()).collect();
-                    crate::playlist::add_tracks_to_playlist(db, &playlist.id, &track_ids).unwrap();
-                    Ok(playlist.id)
-                })
-                .unwrap()
-        }
-
-        /// デバイスを登録し、同期する対象を設定する
-        fn register(&self, sync_all: bool, playlist_ids: &[&str]) -> String {
-            let device_id = register_device(&self.state, &self.device_root, "SD").unwrap();
-            self.configure(&device_id, sync_all, playlist_ids, true);
-            device_id
-        }
-
-        fn configure(
-            &self,
-            device_id: &str,
-            sync_all: bool,
-            playlist_ids: &[&str],
-            remove_unselected: bool,
-        ) {
-            let config = SyncDeviceConfig {
-                name: "SD".to_string(),
-                sync_all,
-                playlist_ids: playlist_ids.iter().map(|id| id.to_string()).collect(),
-                smart_playlist_ids: Vec::new(),
-                remove_unselected,
-                path_template: crate::device::DEFAULT_DEVICE_TEMPLATE.to_string(),
-                copy_extras: true,
-                transcode: DeviceTranscode::default(),
-                playlist_format: PlaylistFormat::default(),
-            };
-            self.state
-                .with_db(|db| update_device_config(db, device_id, &config))
-                .unwrap();
-        }
-
-        fn sync(&self, device_id: &str) -> DeviceSyncResult {
-            sync_device(&self.state, device_id, &AtomicBool::new(false), &mut |_| {}).unwrap()
-        }
-
-        fn plan(&self, device_id: &str) -> DeviceSyncPlan {
-            let prepared = prepare_sync(&self.state, device_id).unwrap();
-            summarize_plan(&prepared.plan, free_space(&prepared.root).unwrap()).unwrap()
-        }
-
-        fn on_device(&self, relative_path: &str) -> Option<String> {
-            fs::read_to_string(to_device_path(&self.device_root, relative_path)).ok()
-        }
     }
 
     #[test]
@@ -1678,7 +1691,7 @@ mod tests {
             3,
             "Three",
         );
-        let secret = fixture._dir.path().join("secret.txt");
+        let secret = fixture.dir.path().join("secret.txt");
         fs::write(&secret, "secret").unwrap();
         #[cfg(unix)]
         {

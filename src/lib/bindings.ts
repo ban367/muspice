@@ -296,6 +296,26 @@ export const commands = {
 	 * ファイル単位の失敗は結果の`errors`に入れて続ける。
 	 */
 	runDeviceSync: (deviceId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeviceSyncResult>("run_device_sync", { deviceId }, options),
+	/**
+	 * デバイスの側で変えられて、ライブラリと違うタグを持つ曲を調べる（ライブラリは変えない）
+	 * 
+	 * コピーした後に変わったデバイスのファイルだけを読む。読んで同じだった曲は、次から読まないように、
+	 * デバイスの管理ファイルに記録する。`DeviceTagProgress`を送り、`cancel_device_sync`で中止できる。
+	 * デバイスが接続されていない場合は`NOT_FOUND`、同期などの実行中は`BUSY`。
+	 */
+	scanDeviceTags: (deviceId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeviceTagScan_Serialize>("scan_device_tags", { deviceId }, options),
+	/**
+	 * デバイスの側のタグを、選んだ曲のライブラリのファイルへ反映する（音声・画像は変えない）
+	 * 
+	 * 違う項目だけを、デバイスの値にする（デバイスに値のない項目は、取り除く）。反映できなかった曲は、
+	 * 結果の`errors`へ理由を入れて、残りを続ける。反映した曲は、音声をコピーし直さなくてよいように、
+	 * 管理ファイルの記録を直す。設定「音楽フォルダを整理された状態に保つ」がオンなら、音楽フォルダの中の
+	 * 曲を、書式どおりの場所へ移し直す（`organized`）。
+	 * 
+	 * `DeviceTagProgress`を送り、`cancel_device_sync`で中止できる（それまでの曲は、反映したまま）。
+	 * デバイスが接続されていない場合は`NOT_FOUND`、同期などの実行中は`BUSY`。
+	 */
+	importDeviceTags: (deviceId: string, trackIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<DeviceTagImportResult_Serialize>("import_device_tags", { deviceId, trackIds }, options),
 	/** 実行中の同期を中止する（コピー中のファイルの途中でも止める。実行中でなければ何もしない） */
 	cancelDeviceSync: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_device_sync", undefined, options),
 	/**
@@ -950,6 +970,7 @@ export const events = {
 	clearPlayQueue: makeEvent<ClearPlayQueue, ClearPlayQueue>("clear-play-queue"),
 	convertProgress: makeEvent<ConvertProgress, ConvertProgress>("convert-progress"),
 	deviceSyncProgress: makeEvent<DeviceSyncProgress, DeviceSyncProgress>("device-sync-progress"),
+	deviceTagProgress: makeEvent<DeviceTagProgress, DeviceTagProgress>("device-tag-progress"),
 	importFilesRequested: makeEvent<ImportFilesRequested, ImportFilesRequested>("import-files-requested"),
 	importProgress: makeEvent<ImportProgress, ImportProgress>("import-progress"),
 	libraryChanged: makeEvent<LibraryChanged, LibraryChanged>("library-changed"),
@@ -1565,6 +1586,114 @@ export type DeviceSyncResult = {
 	errorCount: number,
 	errors: string[],
 	/**  途中で中止された */
+	cancelled: boolean,
+};
+
+/**  ライブラリとデバイスで、タグが違う曲 */
+export type DeviceTagDifference = DeviceTagDifference_Serialize;
+
+/**  ライブラリとデバイスで、タグが違う曲 */
+export type DeviceTagDifference_Deserialize = {
+	trackId: string,
+	/**  ライブラリの側の値（一覧に出す） */
+	title?: string | null,
+	artist?: string | null,
+	album?: string | null,
+	/**  デバイス上の場所（デバイスのフォルダからの相対パス） */
+	devicePath: string,
+	/**  値の違う項目（画面に出す順） */
+	fields: TagValueDifference_Deserialize[],
+	rating?: RatingDifference | null,
+	/**  ライブラリの側のファイルも、コピーした後に変わっているか */
+	libraryChanged: boolean,
+	/**  反映しない時、この同期で、デバイスの側の変更がなくなるか（ライブラリの曲で上書きするか、曲を消す） */
+	lostBySync: boolean,
+};
+
+/**  ライブラリとデバイスで、タグが違う曲 */
+export type DeviceTagDifference_Serialize = {
+	trackId: string,
+	/**  ライブラリの側の値（一覧に出す） */
+	title: string | null,
+	artist: string | null,
+	album: string | null,
+	/**  デバイス上の場所（デバイスのフォルダからの相対パス） */
+	devicePath: string,
+	/**  値の違う項目（画面に出す順） */
+	fields: TagValueDifference_Serialize[],
+	rating: RatingDifference | null,
+	/**  ライブラリの側のファイルも、コピーした後に変わっているか */
+	libraryChanged: boolean,
+	/**  反映しない時、この同期で、デバイスの側の変更がなくなるか（ライブラリの曲で上書きするか、曲を消す） */
+	lostBySync: boolean,
+};
+
+/**  デバイスのタグを、ライブラリへ反映した結果 */
+export type DeviceTagImportResult = DeviceTagImportResult_Serialize;
+
+/**  デバイスのタグを、ライブラリへ反映した結果 */
+export type DeviceTagImportResult_Deserialize = {
+	/**  ライブラリのファイルへ反映した曲数 */
+	importedCount: number,
+	/**  そのうち、評価を反映した曲数（評価は「元に戻す」の対象にならない。ADR-178） */
+	ratingCount: number,
+	/**  反映できなかった曲数と、その理由（`場所: 理由`） */
+	failedCount: number,
+	errors: string[],
+	/**  タグの書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録がなければnull。ADR-178） */
+	undoId?: string | null,
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized?: KeepOrganizedResult | null,
+	/**  途中で中止された（それまでの曲は、反映したまま） */
+	cancelled: boolean,
+};
+
+/**  デバイスのタグを、ライブラリへ反映した結果 */
+export type DeviceTagImportResult_Serialize = {
+	/**  ライブラリのファイルへ反映した曲数 */
+	importedCount: number,
+	/**  そのうち、評価を反映した曲数（評価は「元に戻す」の対象にならない。ADR-178） */
+	ratingCount: number,
+	/**  反映できなかった曲数と、その理由（`場所: 理由`） */
+	failedCount: number,
+	errors: string[],
+	/**  タグの書き込みを元に戻すためのID（`undo_tag_write`に渡す。記録がなければnull。ADR-178） */
+	undoId: string | null,
+	/**  音楽フォルダの曲を、書式どおりの場所へ移し直した結果（移し直さない場合はnull。ADR-071） */
+	organized: KeepOrganizedResult | null,
+	/**  途中で中止された（それまでの曲は、反映したまま） */
+	cancelled: boolean,
+};
+
+/**  デバイスのタグの確認（`scan_device_tags`）・ライブラリへの反映（`import_device_tags`）の進捗（ADR-195） */
+export type DeviceTagProgress = {
+	deviceId: string,
+	/**  済んだ曲数 */
+	current: number,
+	/**  読む・反映する曲数 */
+	total: number,
+};
+
+/**  デバイスの曲のタグを調べた結果 */
+export type DeviceTagScan = DeviceTagScan_Serialize;
+
+/**  デバイスの曲のタグを調べた結果 */
+export type DeviceTagScan_Deserialize = {
+	/**  タグが違う曲（ライブラリのアルバムの曲順） */
+	differences: DeviceTagDifference_Deserialize[],
+	/**  タグを読めず、比べられなかった曲数 */
+	unreadableCount: number,
+	/**  途中で中止された（`differences`は、中止するまでに見つけた分） */
+	cancelled: boolean,
+};
+
+/**  デバイスの曲のタグを調べた結果 */
+export type DeviceTagScan_Serialize = {
+	/**  タグが違う曲（ライブラリのアルバムの曲順） */
+	differences: DeviceTagDifference_Serialize[],
+	/**  タグを読めず、比べられなかった曲数 */
+	unreadableCount: number,
+	/**  途中で中止された（`differences`は、中止するまでに見つけた分） */
 	cancelled: boolean,
 };
 
@@ -2896,6 +3025,12 @@ export type PlaylistsExportResult = {
 	playlistCount: number,
 };
 
+/**  評価の違い（半分の星の単位。0は評価なし） */
+export type RatingDifference = {
+	library: number,
+	device: number,
+};
+
 /**  評価を付けられなかったトラック */
 export type RatingFailure = RatingFailure_Serialize;
 
@@ -3752,6 +3887,27 @@ export type TagUndoResult_Serialize = {
 	organized: KeepOrganizedResult | null,
 };
 
+/**  値の違う項目（値がなければNone） */
+export type TagValueDifference = TagValueDifference_Serialize;
+
+/**  値の違う項目（値がなければNone） */
+export type TagValueDifference_Deserialize = {
+	field: TagField,
+	/**  ライブラリの側の値 */
+	library?: string | null,
+	/**  デバイスの側の値 */
+	device?: string | null,
+};
+
+/**  値の違う項目（値がなければNone） */
+export type TagValueDifference_Serialize = {
+	field: TagField,
+	/**  ライブラリの側の値 */
+	library: string | null,
+	/**  デバイスの側の値 */
+	device: string | null,
+};
+
 /**
  *  ジャンル・作曲者の一覧の1件（値ごとに曲をまとめたもの）
  * 
@@ -3773,7 +3929,9 @@ export type TagWriteKind =
 /**  タグの一括ツール */
 "tools" | 
 /**  前の書き込みを元に戻した */
-"undo";
+"undo" | 
+/**  転送先デバイスの側で変えられたタグの反映（ADR-195） */
+"device";
 
 /**  1回の書き込みの要約（画面の一覧に出す） */
 export type TagWriteSummary = {

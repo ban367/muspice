@@ -12,6 +12,7 @@ mod ai;
 mod album_art;
 mod backup;
 mod convert;
+mod device_tags;
 mod devices;
 mod import;
 mod library_export;
@@ -73,6 +74,8 @@ pub use devices::{
     plan_device_sync, register_sync_device, relink_sync_device, remove_sync_device,
     run_device_sync, update_sync_device,
 };
+// デバイスの側で変えられたタグの確認と、ライブラリへの反映（ADR-195）
+pub use device_tags::{import_device_tags, scan_device_tags};
 
 // トラック取得・検索・フィルタリング・一覧（アルバム・アーティスト・ジャンル・作曲者）・削除
 pub use tracks::{

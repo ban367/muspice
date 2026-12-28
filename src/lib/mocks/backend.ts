@@ -25,6 +25,7 @@ import { albumArtHandlers, albumArtOf } from './backend/albumArt.js';
 import { backupHandlers } from './backend/backup.js';
 import { convertHandlers } from './backend/convert.js';
 import { devicesHandlers } from './backend/devices.js';
+import { deviceTagsHandlers } from './backend/deviceTags.js';
 import {
   copyDestination,
   DROPPED_FILES_FOLDER,
@@ -86,6 +87,7 @@ export const MOCK_EVENT_NAMES = {
   clearPlayQueue: 'clear-play-queue',
   convertProgress: 'convert-progress',
   deviceSyncProgress: 'device-sync-progress',
+  deviceTagProgress: 'device-tag-progress',
   importFilesRequested: 'import-files-requested',
   importProgress: 'import-progress',
   libraryChanged: 'library-changed',
@@ -268,6 +270,7 @@ export function createMockBackend(options: MockBackendOptions): MockBackend {
     ...backupHandlers(s),
     ...convertHandlers(s),
     ...devicesHandlers(s),
+    ...deviceTagsHandlers(s),
     ...importHandlers(s),
     ...libraryExportHandlers(s),
     ...libraryFoldersHandlers(s),

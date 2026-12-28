@@ -56,7 +56,7 @@ export const overlappingDevice = (s: MockState, folder: string) =>
     (device) => isSameOrWithin(folder, device.path) || isSameOrWithin(device.path, folder)
   );
 
-function findSyncDevice(s: MockState, deviceId: string): MockSyncDevice {
+export function findSyncDevice(s: MockState, deviceId: string): MockSyncDevice {
   if (!UUID_PATTERN.test(deviceId)) fail('VALIDATION', '不正なデバイスID形式です');
   const device = s.syncDevices.find((d) => d.id === deviceId);
   if (!device) fail('NOT_FOUND', 'デバイスが見つかりません');
@@ -168,7 +168,7 @@ function deviceSizeOf(device: MockSyncDevice, track: Track): number {
 }
 
 /** 同期でコピー・削除する曲を決める */
-function planSync(s: MockState, device: MockSyncDevice) {
+export function planSync(s: MockState, device: MockSyncDevice) {
   if (!device.connected) {
     fail(
       'NOT_FOUND',
@@ -248,6 +248,7 @@ async function runDeviceSync(s: MockState, deviceId: string): Promise<DeviceSync
     for (const id of toDelete) {
       device.copied.delete(id);
       device.copiedPaths.delete(id);
+      device.tagEdits.delete(id);
     }
     // 名前の変更（実装の順は、削除 → 名前の変更 → コピー）
     for (const id of toRename) {
@@ -348,7 +349,8 @@ export function devicesHandlers(
         totalBytes: 64 * GIB,
         otherUsedBytes: 0,
         copied: new Map(),
-        copiedPaths: new Map()
+        copiedPaths: new Map(),
+        tagEdits: new Map()
       };
       s.syncDevices.push(device);
       return toSyncDevice(s, device);

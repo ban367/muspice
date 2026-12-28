@@ -55,7 +55,7 @@ fn normalize_metadata(mut metadata: Metadata) -> Metadata {
     metadata
 }
 
-fn validate_metadata_input(metadata: &Metadata) -> AppResult<()> {
+pub(super) fn validate_metadata_input(metadata: &Metadata) -> AppResult<()> {
     validate_metadata(metadata)?;
     validate_string_length(&metadata.title, "タイトル", 255)?;
     validate_string_length(&metadata.artist, "アーティスト", 255)?;
@@ -192,7 +192,7 @@ pub async fn update_track_metadata(
 }
 
 /// 書き込めた曲の記録を作る（後から元に戻すため。ADR-178）
-fn recorded_edit(track_id: &str, path: &Path, edit: TagEdit) -> TrackTagEdit {
+pub(super) fn recorded_edit(track_id: &str, path: &Path, edit: TagEdit) -> TrackTagEdit {
     TrackTagEdit {
         track_id: track_id.to_string(),
         file_path: path.to_string_lossy().into_owned(),

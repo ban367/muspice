@@ -75,7 +75,7 @@ const METADATA_TEXT_LIMITS: [keyof Metadata, string, number][] = [
   ['movement', '楽章名', 255]
 ];
 
-function validateMetadataInput(metadata: Metadata): void {
+export function validateMetadataInput(metadata: Metadata): void {
   validateMetadata(metadata);
   for (const [field, name, limit] of METADATA_TEXT_LIMITS) {
     const value = metadata[field];
@@ -121,7 +121,7 @@ const yearOf = ({ releaseDate, year }: Metadata) =>
   releaseDate ? Number(releaseDate.slice(0, 4)) : year;
 
 /** すべての項目を置き換える（値のない項目は空にする） */
-function replaceMetadata(s: MockState, track: Track, metadata: Metadata): void {
+export function replaceMetadata(s: MockState, track: Track, metadata: Metadata): void {
   track.title = metadata.title ?? null;
   track.artist = normalizeMultiValue(metadata.artist) || null;
   track.album = metadata.album ?? null;
@@ -152,7 +152,7 @@ function replaceMetadata(s: MockState, track: Track, metadata: Metadata): void {
 }
 
 /** タグの項目（画面に出す順。Rustの`TagField::ALL`と同じ） */
-const TAG_FIELDS: TagField[] = [
+export const TAG_FIELDS: TagField[] = [
   'title',
   'artist',
   'album',
@@ -187,7 +187,7 @@ const TAG_FIELDS: TagField[] = [
 const MAX_TAG_WRITES = 10;
 
 /** 項目の値（年は、同じタグの項目の月日まで含めて比べる） */
-const valueOf = (tags: Metadata, field: TagField) =>
+export const valueOf = (tags: Metadata, field: TagField) =>
   (field === 'year' ? (tags.releaseDate ?? tags.year) : tags[field]) ?? null;
 
 const changedFields = (before: Metadata, after: Metadata): TagField[] =>
@@ -198,7 +198,7 @@ const changedFields = (before: Metadata, after: Metadata): TagField[] =>
  *
  * @returns 元に戻すためのID（値の変わった曲がなければnull）
  */
-function recordTagWrite(
+export function recordTagWrite(
   s: MockState,
   kind: TagWriteKind,
   tracks: Track[],
@@ -307,7 +307,10 @@ function undoTagWrite(s: MockState, id: string): TagUndoResult {
  * タグを保存した曲のうち、音楽フォルダの中の曲を、書式どおりの場所へ移し直す（Rustの
  * `keep_music_folder_organized`。設定がオフ・音楽フォルダの中の曲がなければnull）
  */
-function keepMusicFolderOrganized(s: MockState, trackIds: string[]): KeepOrganizedResult | null {
+export function keepMusicFolderOrganized(
+  s: MockState,
+  trackIds: string[]
+): KeepOrganizedResult | null {
   if (!s.settings.keepMusicFolderOrganized) return null;
   const musicFolder = s.libraryFolders.find((folder) => folder.isMusicFolder);
   if (!musicFolder || !musicFolder.exists) return null;
@@ -425,7 +428,7 @@ function getTrackTags(s: MockState, trackId: string): Metadata {
 }
 
 /** 曲のファイルのタグに書かれていることにする値（値のない項目は、キーごとない） */
-function tagsOf(s: MockState, track: Track): Metadata {
+export function tagsOf(s: MockState, track: Track): Metadata {
   const tags: Metadata = { ...s.fileOnlyTags.get(track.id) };
   if (track.title !== null) tags.title = track.title;
   if (track.artist !== null) tags.artist = track.artist;

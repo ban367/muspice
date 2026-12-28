@@ -863,6 +863,13 @@ pub(crate) fn is_dst_shift(recorded: i64, current: i64) -> bool {
     ((current - recorded).abs() - DST_SHIFT_SECONDS).abs() <= MTIME_TOLERANCE_SECONDS
 }
 
+/// 記録した更新日時と、今の更新日時が同じか（FAT系の精度と、夏時間の切り替えによるずれを見込む）
+///
+/// FAT系のファイルの更新日時は、書いた直後は細かい値で読めて、付け直した後は2秒の単位になる。
+pub(crate) fn is_same_modified_at(recorded: i64, current: i64) -> bool {
+    (current - recorded).abs() <= MTIME_TOLERANCE_SECONDS || is_dst_shift(recorded, current)
+}
+
 /// ディスク上のファイルとライブラリのトラックを比べて、再スキャンで行う処理を決める
 ///
 /// 読み直すのはサイズか更新日時が変わったファイルだけにする（ファイルが変わっていない曲の、

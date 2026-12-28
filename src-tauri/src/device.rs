@@ -5,8 +5,9 @@
 //!
 //! - デバイス上にコピーしたファイルの一覧は、DBではなくデバイス側の管理ファイルに記録する
 //!   （`device_manifest`）。DBを作り直した場合や、別のPCから同期する場合も引き継げる
-//! - 同期は一方向（ライブラリ → デバイス）。差分の計算は`device_sync`、コピーの実行は
-//!   `device_transfer`が行う
+//! - 曲の同期は一方向（ライブラリ → デバイス）。差分の計算は`device_sync`、コピーの実行は
+//!   `device_transfer`が行う。デバイスの側で変えられたタグは、選んだ曲だけをライブラリへ反映できる
+//!   （`device_tags`。ADR-195）
 
 use crate::error::{AppError, AppResult, db_error};
 use crate::settings::DEFAULT_MUSIC_FOLDER_TEMPLATE;
