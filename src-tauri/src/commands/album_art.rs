@@ -18,6 +18,7 @@ use crate::metadata::{
     sniff_image_mime_type,
 };
 use crate::models::AlbumArtInfo;
+use crate::quit_guard::{self, Work};
 use crate::settings::Language;
 use crate::state::AppState;
 use crate::validation::validate_track_id;
@@ -181,6 +182,7 @@ pub async fn set_album_art(
     })?;
 
     run_blocking(move || {
+        let _work = quit_guard::begin(&app, Work::TagWrite);
         let state = app.state::<AppState>();
         let result = embed_album_art(&state, &track_ids, &picture)?;
         forget_now_playing_artwork(&app, &track_ids);
@@ -202,6 +204,7 @@ pub async fn remove_album_art(
     super::reject_cue_tracks(&app, &track_ids)?;
 
     run_blocking(move || {
+        let _work = quit_guard::begin(&app, Work::TagWrite);
         let state = app.state::<AppState>();
         let result = strip_album_art(&state, &track_ids)?;
         forget_now_playing_artwork(&app, &track_ids);

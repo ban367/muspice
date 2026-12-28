@@ -38,15 +38,15 @@
     - `dialog:allow-message`: 確認のダイアログ（`confirmDestructive`）。dialogプラグインの `open` / `save` はWebViewに許可せず、ESLint（`no-restricted-imports`）でも使えないようにしている
     - アプリのコマンド（`commands.xxx()`）は、capabilityなしで呼べる。メニュー・トレイ・ウィンドウはRust側だけで作る。fs / opener / window-state / global-shortcut / notification プラグインはWebViewに公開しない（Rust側だけで使う）
   - 設定ウィンドウ（`settings`）は別のcapability（`settings.json`）で、`core:event:allow-listen`・`core:event:allow-unlisten`（設定の変更・フォーカス）、`core:window:allow-close`（キャンセルボタンでウィンドウを閉じる）、`dialog:allow-message`（音量の解析・タグの書き出しの確認）のみ
-  - 曲の情報の編集画面（`track-editor`）は別のcapability（`track-editor.json`）で、`core:window:allow-close`（キャンセル・保存の後にウィンドウを閉じる）のみ。編集する曲はRust側が預かり、画像はRust側のダイアログで選ぶ（WebViewからパス・画像データを受け取らない）
+  - 曲の情報の編集画面（`track-editor`）は別のcapability（`track-editor.json`）で、`core:event:allow-listen`・`core:event:allow-unlisten`（設定の変更と、閉じる操作を止めた知らせ。ADR-193）、`core:window:allow-close`（キャンセル・保存の後にウィンドウを閉じる）のみ。確かめた後に閉じるのも`close`で行い、`core:window:allow-destroy`は足さない。編集する曲はRust側が預かり、画像はRust側のダイアログで選ぶ（WebViewからパス・画像データを受け取らない）
   - 権限を変えた時は、実アプリ（デバッグビルド。capabilityは開発サーバーから読む画面にも効く）で、使う機能が許可され、外した機能が`not allowed`になることを確かめる（引数を渡さずに呼ぶと、許可されていれば引数のエラー、されていなければ`not allowed`が返り、ダイアログなどを開かずに見分けられる）
   - assetプロトコルは無効にしている。WebViewは音声ファイルを読まず、再生はRust側の再生エンジンが行う（ADR-027）。CSPでも、音声・動画の読み込み先を許可していない（`media-src 'none'`）
 - デバイスへの転送（ADR-020）
   - 転送先のフォルダは、登録と転送先の変更でRust側のダイアログから選ぶ（ADR-065）。同期などの操作はデバイスのIDで行う
-  - デバイス上で削除・上書きするのは、管理ファイルに記録のあるファイルだけ。例外は、曲を消して空になったフォルダに残る、OSの表示用のファイル（`.DS_Store`・`Thumbs.db`・`desktop.ini`。フォルダと一緒に消す）と、異常終了で残った変換の途中のファイル（`.<UUID>.converting.m4a`。ADR-149）。管理ファイルは外部メディア上にあり書き換えられている可能性があるため、記録されたパスがデバイスのフォルダの外を指さないことを、読み込み時（`..`・絶対パスなどの拒否）と実行時（親フォルダのシンボリックリンクを解決して確認）に検証する
+  - デバイス上で削除・上書きするのは、管理ファイルに記録のあるファイルだけ。例外は、曲を消して空になったフォルダに残る、OSの表示用のファイル（`.DS_Store`・`Thumbs.db`・`desktop.ini`。フォルダと一緒に消す）と、異常終了で残ったコピー・変換の途中のファイル（`.<UUID>.copying.part`・`.<UUID>.converting.m4a`。ADR-149）。管理ファイルは外部メディア上にあり書き換えられている可能性があるため、記録されたパスがデバイスのフォルダの外を指さないことを、読み込み時（`..`・絶対パスなどの拒否）と実行時（親フォルダのシンボリックリンクを解決して確認）に検証する
   - デバイス上のシンボリックリンクも書き換えられている可能性があるため、書き込みでリンクをたどってフォルダの外を書き換えない
     - フォルダを作る前に、すでにある所までのリンクを解決してフォルダの中かを確かめる（途中のリンクの先にフォルダを作らない）
-    - 一時ファイル（曲・プレイリストの`<転送先>.part`と、管理ファイルの`.muspice/manifest.json.tmp`）は、同じ名前のものを消してから`create_new`で作る（`File::create`はリンクをたどってリンク先を書き換えるため使わない）。消せないもの（フォルダなど）がある場合は、その書き込みを失敗にする
+    - 一時ファイルは、`create_new`で作る。曲・プレイリストは、毎回違う名前（`.<UUID>.copying.part`）。管理ファイル（`.muspice/manifest.json.tmp`）は、同じ名前のものを消してから作る（`File::create`はリンクをたどってリンク先を書き換えるため使わない）。消せないもの（フォルダなど）がある場合は、その書き込みを失敗にする
     - 置き換え（`rename`）と削除（`remove_file`）は、対象がリンクならリンク自体を置き換える・消す
     - 管理ファイルのフォルダ（`.muspice`）を解決した先がデバイスのフォルダの外なら、管理ファイルを書かずにエラーにする（登録・同期は失敗する）
     - 確かめてから書き込むまでの間に、別のプログラムがデバイス上のフォルダをリンクに差し替える場合（同期の最中の書き換え）は防がない
@@ -61,6 +61,7 @@
     - 音声・動画（`media-src`）・プラグイン（`object-src`）: 書かないと `default-src 'self'` を引き継ぐ
     - `<base>`（`base-uri`）・フォームの送信先（`form-action`）: `default-src` を引き継がず、書かないとどこでも許す。アプリのフォームは、送信を `preventDefault` で止めてコマンドを呼ぶ（送信先へ移動しない）
   - 画像は`img-src`で`data:`と`albumart`プロトコルのみ許可する。`albumart`はDBに登録済みのトラックのアート（埋め込みの画像と、同じフォルダの決まった名前の画像）だけを配信し、任意のファイルは読めない
+  - カスタムプロトコル（`albumart:`・IPCの`ipc:`）は、macOS（とCIのLinux）の形だけを許可する。Windows・Androidの形（`http://albumart.localhost`・`http://ipc.localhost`）は、対応しないOSのもの（ADR-090）のため入れない
   - 本番は `script-src 'self'`（SvelteKitの起動用インラインscriptはTauriがビルド時にハッシュを付与）
   - `style-src`は`'unsafe-inline'`を許す。Bits UIの浮く部品（メニュー・パネル）は、表示する位置を`style`の属性で渡し、Svelteはそれを`setAttribute('style', …)`で設定するため（`'unsafe-inline'`がないと、位置が付かずに出る）。値は表示するたびに変わるため、`'unsafe-hashes'`では許可できない。アプリの`.svelte`には静的な`style="…"`はなく、動的な`style="width: {…}%"`はSvelteが`style.cssText`で設定するため、CSPに掛からない
   - Vite開発サーバー（HMR）向けの許可は `devCsp` に分離

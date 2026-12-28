@@ -21,9 +21,8 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-  <!-- アクセントカラーも反映する（`restoreTheme`は、配色だけを戻す）。このウィンドウは、イベントを受け取る
-       権限を持たないため（`capabilities/track-editor.json`）、開いた時の設定だけを反映する -->
-  <SettingsSync live={false} />
+  <!-- アクセントカラーも反映する（`restoreTheme`は、配色だけを戻す） -->
+  <SettingsSync />
   <Toast />
   {@render children()}
 </QueryClientProvider>

@@ -105,7 +105,8 @@ export const MOCK_EVENT_NAMES = {
   toggleSidebar: 'toggle-sidebar',
   trackEditorChanged: 'track-editor-changed',
   tracksEdited: 'tracks-edited',
-  tracksOpened: 'tracks-opened'
+  tracksOpened: 'tracks-opened',
+  windowCloseBlocked: 'window-close-blocked'
 } as const satisfies Record<MockEventName, string>;
 
 export interface MockBackend {

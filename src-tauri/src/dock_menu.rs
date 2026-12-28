@@ -4,22 +4,22 @@
 //! 前の曲を足す（ウィンドウの一覧・「オプション」・「終了」などは、OSが出す）。文言は、メニューバーの
 //! アイコンのメニュー（`tray`）と共有し、操作も同じく`PlaybackControl`でフロントエンドへ送る。
 //!
-//! メニューは、アプリのデリゲートの`applicationDockMenu:`で渡す。デリゲートはTauriの土台（tao）が
-//! 持っていて、このメソッドを実装していない。デリゲートは差し替えず、そのクラスへ、メソッドを
-//! 1つ足す（Objective-Cの公開のAPI `class_addMethod`）。taoが実装するようになったら、足さずに
-//! ログへ残す（taoの動きを変えない）。
+//! メニューは、アプリのデリゲートの`applicationDockMenu:`で渡す（デリゲートへの足し方は
+//! `app_delegate`）。
 //!
 //! OSは、メニューを開くたびに`applicationDockMenu:`を呼ぶ。そのたびに今の内容で作るため、曲が
 //! 変わった時・言語を変えた時に、書き換えなくてよい。
 
+use crate::app_delegate;
 use crate::events::PlaybackControl;
 use crate::tray::{self, PlaybackItemTexts};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, ffi, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+use objc2::runtime::{AnyObject, Imp, NSObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 use std::cell::Cell;
+use std::ffi::CStr;
 use std::ptr;
 use tauri::AppHandle;
 
@@ -32,6 +32,9 @@ const CONTROLS: [PlaybackControl; 3] = [
 
 /// `applicationDockMenu:`の関数の型（デリゲート・セレクター・アプリを受け取り、メニューを返す）
 type DockMenuMethod = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> *mut NSMenu;
+
+/// `DockMenuMethod`の、Objective-Cの型の表記（戻り値・デリゲート・セレクター・アプリ）
+const DOCK_MENU_TYPES: &CStr = c"@@:@";
 
 thread_local! {
     /// 項目の操作を受け取るオブジェクト（メインスレッドだけで使う）
@@ -88,40 +91,28 @@ pub fn install(app: &AppHandle) {
         log::error!("Cannot add the Dock menu outside the main thread");
         return;
     };
-    let Some(delegate) = NSApplication::sharedApplication(mtm).delegate() else {
-        log::error!("Cannot add the Dock menu: the application has no delegate");
-        return;
-    };
 
     // メニューの項目は、操作を受け取るオブジェクトを持ち続けない（弱い参照）ため、終了まで残す
     let target = Retained::into_raw(DockMenuTarget::new(app.clone(), mtm));
     // SAFETY: 直前に作ったオブジェクトで、参照を手放していないため、解放されない
     TARGET.set(Some(unsafe { &*target }));
 
-    let delegate: &AnyObject = delegate.as_ref();
-    if add_dock_menu_method(delegate.class()) {
+    // SAFETY: `DOCK_MENU_TYPES`は、`dock_menu_method`の関数の型と同じ
+    if unsafe {
+        app_delegate::add_method(
+            sel!(applicationDockMenu:),
+            dock_menu_method(),
+            DOCK_MENU_TYPES,
+        )
+    } {
         log::info!("Added the Dock menu");
-    } else {
-        log::warn!("The application delegate already provides a Dock menu");
     }
 }
 
-/// デリゲートのクラスに`applicationDockMenu:`を足す（すでにあれば、変えずに`false`を返す）
-fn add_dock_menu_method(class: &AnyClass) -> bool {
-    // SAFETY: 関数のポインターどうしの変換。OSは、下で渡す型（戻り値がオブジェクト、引数が
-    // デリゲート・セレクター・アプリ）で呼ぶ
-    let method = unsafe { std::mem::transmute::<DockMenuMethod, Imp>(application_dock_menu) };
-    // SAFETY: 登録済みのクラスと、静的な文字列を渡す。`class_addMethod`は、すでにあるメソッドを
-    // 置き換えない
-    unsafe {
-        ffi::class_addMethod(
-            ptr::from_ref(class).cast_mut(),
-            sel!(applicationDockMenu:),
-            method,
-            c"@@:@".as_ptr(),
-        )
-    }
-    .as_bool()
+/// デリゲートに足すメソッド
+fn dock_menu_method() -> Imp {
+    // SAFETY: 関数のポインターどうしの変換。OSは、`DOCK_MENU_TYPES`の型で呼ぶ
+    unsafe { std::mem::transmute::<DockMenuMethod, Imp>(application_dock_menu) }
 }
 
 /// `applicationDockMenu:`の本体（OSが、Dockのアイコンのメニューを開く時に、メインスレッドで呼ぶ）
@@ -175,7 +166,19 @@ fn menu_item(title: &str, action: Option<Sel>, mtm: MainThreadMarker) -> Retaine
 mod tests {
     use super::*;
     use objc2::ClassType;
-    use objc2::runtime::ClassBuilder;
+    use objc2::runtime::{AnyClass, ClassBuilder};
+
+    fn add_dock_menu_method(class: &AnyClass) -> bool {
+        // SAFETY: `DOCK_MENU_TYPES`は、`dock_menu_method`の関数の型と同じ
+        unsafe {
+            app_delegate::add_class_method(
+                class,
+                sel!(applicationDockMenu:),
+                dock_menu_method(),
+                DOCK_MENU_TYPES,
+            )
+        }
+    }
 
     /// 項目のタグから、その項目の操作を送る（範囲の外は、何も送らない）
     #[test]

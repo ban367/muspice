@@ -7,6 +7,7 @@ use crate::events::{LoudnessScanFinished, LoudnessScanProgress};
 use crate::loudness_scan::{
     LoudnessScanResult, LoudnessScanState, ScanScope, plan_units, scan_units,
 };
+use crate::quit_guard::{self, Work};
 use crate::state::AppState;
 use crate::validation::validate_track_id;
 use serde::Serialize;
@@ -79,6 +80,7 @@ pub async fn start_loudness_scan(
         let _running = scan.begin().ok_or_else(|| {
             AppError::Busy(crate::error::reason::LOUDNESS_SCAN_RUNNING.to_string())
         })?;
+        let _work = quit_guard::begin(&app, Work::LoudnessScan);
         let state = app.state::<AppState>();
 
         let tracks = state.with_db(|db| crate::repository::find_all_tracks(db))?;

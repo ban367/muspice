@@ -202,7 +202,7 @@ pub struct DeviceSyncPlan {
     #[specta(type = specta_typescript::Number)]
     pub extra_copy_bytes: i64,
     pub extra_delete_count: u32,
-    /// デバイスの空き容量と、同期で増える容量（バイト。曲に添えるファイルを含む）
+    /// デバイスの空き容量と、同期に要る空き容量（バイト。曲に添えるファイルを含む）
     #[specta(type = specta_typescript::Number)]
     pub free_bytes: i64,
     #[specta(type = specta_typescript::Number)]
