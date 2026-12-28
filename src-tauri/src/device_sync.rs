@@ -130,6 +130,8 @@ pub struct ExtraCopyOp {
     pub dest: String,
     pub size: i64,
     pub modified_at: Option<i64>,
+    /// コピーできた後に空く容量（上書きするファイルの、デバイス上のサイズ）
+    pub frees: i64,
 }
 
 /// 元のファイルのサイズと更新日時（UNIX時間の秒）
@@ -167,6 +169,8 @@ pub struct CopyOp {
     /// コピーできた後に削除する、同じ曲の古いファイル（変換の設定を変えて拡張子が変わった曲。
     /// 変換に失敗した・中止した時に、デバイスに曲が1つもなくならないよう、先に消さない）
     pub replaces: Option<ManifestFile>,
+    /// コピーできた後に空く容量（上書きするファイルか、`replaces`の、デバイス上のサイズ）
+    pub frees: i64,
 }
 
 /// デバイス上で名前を変えるファイル（タグが変わって配置が変わった曲）
@@ -231,6 +235,29 @@ impl SyncPlan {
     /// コピーするファイルの、デバイス上のサイズの合計（変換する曲は見積もり）
     pub fn copy_bytes(&self) -> i64 {
         self.to_copy.iter().map(|op| op.device_size).sum()
+    }
+
+    /// 同期に要る空き容量（同期の途中で、いちばん多く使う時の、今より増える分）
+    ///
+    /// 削除はコピーより先に行うため、その分は始めに空く。上書き・置き換えでは、新しいファイルを
+    /// 別名で書き終えてから古いファイルがなくなるため、その間は両方の分を使う。
+    pub fn required_bytes(&self) -> i64 {
+        let replaced: i64 = self
+            .to_copy
+            .iter()
+            .filter(|op| op.replaces.is_some())
+            .map(|op| op.frees)
+            .sum();
+        let mut used = replaced - self.delete_bytes - self.extra_delete_bytes;
+        let mut peak = 0;
+        let copies = self.to_copy.iter().map(|op| (op.device_size, op.frees));
+        let extras = self.extras_to_copy.iter().map(|op| (op.size, op.frees));
+        for (size, frees) in copies.chain(extras) {
+            used += size;
+            peak = peak.max(used);
+            used -= frees;
+        }
+        peak
     }
 
     /// 削除する曲（先に削除する曲と、コピーできた後に削除する古いファイル）
@@ -431,6 +458,7 @@ fn copy_op(source: &SourceTrack, file: &SourceFile, dest: String) -> CopyOp {
             transcode.estimated_size(source.track.duration, file.size)
         }),
         replaces: None,
+        frees: 0,
     }
 }
 
@@ -467,6 +495,8 @@ pub fn plan_sync(
     device_file_size: impl Fn(&str) -> Option<i64>,
 ) -> SyncPlan {
     let mut plan = SyncPlan::default();
+    // 消す・上書きすると空く容量（ファイル以外のものがある場所は、空かない）
+    let bytes_on_device = |path: &str| device_file_size(path).unwrap_or(0).max(0);
     let track_index: HashMap<&str, usize> = tracks
         .iter()
         .enumerate()
@@ -514,7 +544,10 @@ pub fn plan_sync(
             plan.kept.push(entry.clone());
         } else {
             // 元のファイル・変換の設定が変わったか、デバイス上のファイルがない・壊れている
-            plan.to_copy.push(copy_op(source, file, entry.path.clone()));
+            plan.to_copy.push(CopyOp {
+                frees: bytes_on_device(&entry.path),
+                ..copy_op(source, file, entry.path.clone())
+            });
         }
     }
 
@@ -576,15 +609,17 @@ pub fn plan_sync(
             }
             // 変換の設定が変わった: 新しい場所にコピー（変換）できてから、古いファイルを消す
             Some(entry) if !is_same_transcode(entry, source) => {
-                plan.delete_bytes += device_file_size(&entry.path).unwrap_or(0);
+                let frees = bytes_on_device(&entry.path);
+                plan.delete_bytes += frees;
                 plan.to_copy.push(CopyOp {
                     replaces: Some(entry.clone()),
+                    frees,
                     ..copy_op(source, file, dest)
                 });
             }
             Some(entry) => {
                 // 元のファイルも変わっている: 古いファイルを消して、新しい場所にコピーする
-                plan.delete_bytes += device_file_size(&entry.path).unwrap_or(0);
+                plan.delete_bytes += bytes_on_device(&entry.path);
                 plan.to_delete.push(entry.clone());
                 plan.to_copy.push(copy_op(source, file, dest));
             }
@@ -600,7 +635,7 @@ pub fn plan_sync(
             continue;
         }
         if remove_unselected {
-            plan.delete_bytes += device_file_size(&entry.path).unwrap_or(0);
+            plan.delete_bytes += bytes_on_device(&entry.path);
             plan.to_delete.push(entry.clone());
         } else {
             plan.kept.push(entry.clone());
@@ -724,7 +759,10 @@ fn plan_extras(
             {
                 plan.kept_extras.push((*entry).clone());
             }
-            Some(_) => plan.extras_to_copy.push(extra_copy_op(extra, dest)),
+            Some(entry) => plan.extras_to_copy.push(ExtraCopyOp {
+                frees: device_file_size(&entry.path).unwrap_or(0).max(0),
+                ..extra_copy_op(extra, dest)
+            }),
             None => match device_file_size(&dest) {
                 None => plan.extras_to_copy.push(extra_copy_op(extra, dest)),
                 Some(size) if size == extra.file.size => plan.kept_extras.push(ManifestExtra {
@@ -746,7 +784,7 @@ fn plan_extras(
         if belongs_to_left_track(&entry.path, &left_paths) {
             plan.kept_extras.push(entry.clone());
         } else {
-            plan.extra_delete_bytes += device_file_size(&entry.path).unwrap_or(0);
+            plan.extra_delete_bytes += device_file_size(&entry.path).unwrap_or(0).max(0);
             plan.extras_to_delete.push(entry.clone());
         }
     }
@@ -793,6 +831,7 @@ fn extra_copy_op(extra: &SourceExtra, dest: String) -> ExtraCopyOp {
         dest,
         size: extra.file.size,
         modified_at: extra.file.modified_at,
+        frees: 0,
     }
 }
 
