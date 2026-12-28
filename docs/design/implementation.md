@@ -68,7 +68,7 @@ src/
     └── utils/
 
 src-tauri/
-├── Info.plist             # バンドルの`Info.plist`に足す項目（AppleScriptを有効にする。ADR-186）
+├── Info.plist             # バンドルの`Info.plist`に足す項目（対応する言語の宣言（ADR-109）・AppleScriptを有効にする（ADR-186））
 └── scripting/Muspice.sdef # AppleScriptの辞書（バンドルの`Resources`へ入れる）
 
 src-tauri/swift/
