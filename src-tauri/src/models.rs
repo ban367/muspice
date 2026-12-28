@@ -45,6 +45,11 @@ pub struct Track {
     pub compilation: bool,
     /// 一覧の列・検索に使う、タグとファイルの情報のうち、詳しい項目（ADR-115）
     pub details: TrackDetails,
+    /// ファイルに埋め込まれたアルバムアート・歌詞があるか（ADR-192）
+    ///
+    /// オートプレイリストの条件（SQL）だけで使うため、フロントエンドへは渡さない。
+    #[serde(skip)]
+    pub embedded: EmbeddedContent,
     /// CUEシートの曲（アルバム1ファイルの中の1曲）の、元の音声ファイルと範囲（ふつうの曲はnull。ADR-123）
     ///
     /// CUEシートの曲の`file_path`は、仮のパス（`アルバム.cue#03`。`cue::virtual_path`）。
@@ -84,6 +89,16 @@ pub struct TrackDetails {
     pub analyzed_bpm: Option<f64>,
     /// 曲の解析で求めたキー（主音の0〜11。短調は12を足す。なしの扱いは`analyzed_bpm`と同じ）
     pub analyzed_key: Option<i32>,
+}
+
+/// ファイルに埋め込まれたアルバムアート・歌詞があるか（ADR-192）
+///
+/// フォルダの画像・歌詞ファイルは含まない（`sidecar`が、別の列に記録する）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EmbeddedContent {
+    /// 表示できる画像
+    pub art: bool,
+    pub lyrics: bool,
 }
 
 /// コンピレーションの印があり、アルバムアーティストのない曲をまとめるアルバムアーティスト

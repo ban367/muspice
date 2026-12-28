@@ -16,7 +16,8 @@ use std::path::PathBuf;
 ///
 /// - 3: リリースの前の移行をやめ、表を最終の形で作り直した（ADR-129）
 /// - 4: 転送先デバイスに、プレイリストの形式（`sync_devices.playlist_format`）を足した（ADR-138）
-pub const DB_SCHEMA_VERSION: i64 = 4;
+/// - 5: 曲に、アルバムアート・歌詞があるかの印（`embedded_art`・`folder_art`など）を足した（ADR-192）
+pub const DB_SCHEMA_VERSION: i64 = 5;
 
 /// DBの情報を持つ表（キーと値）
 const APP_META_TABLE: &str = "app_meta";
@@ -227,6 +228,13 @@ fn schema_sql() -> String {
             cue_source TEXT,
             cue_start INTEGER,
             cue_end INTEGER,
+            -- アルバムアート・歌詞があるか（オートプレイリストの条件に使う。ADR-192）。`embedded_*`は
+            -- ファイルに埋め込まれたもの。`folder_art`（フォルダの画像）・`lyrics_file`（`.lrc`）は
+            -- 曲のフォルダにあるもので、確かめるまではNULL（`sidecar`）
+            embedded_art INTEGER NOT NULL DEFAULT 0,
+            embedded_lyrics INTEGER NOT NULL DEFAULT 0,
+            folder_art INTEGER,
+            lyrics_file INTEGER,
             is_favorite INTEGER NOT NULL DEFAULT 0,
             -- お気に入りにした日時（お気に入りの一覧を、最近お気に入りにした順に並べる）
             favorited_at TEXT,
@@ -580,7 +588,7 @@ mod tests {
     /// 表の定義の指紋を記録した時の、版と指紋
     ///
     /// `schema_sql`を変えたら、`DB_SCHEMA_VERSION`を上げてから、ここを新しい組に書き換える。
-    const RECORDED_SCHEMA: (i64, u64) = (4, 0xfcc4_6eea_a8d6_169b);
+    const RECORDED_SCHEMA: (i64, u64) = (5, 0x5420_13d8_44a9_6705);
 
     /// 表の定義を変えて、版を上げ忘れると落ちる（ADR-129）
     ///

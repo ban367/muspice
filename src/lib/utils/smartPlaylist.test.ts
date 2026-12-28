@@ -54,6 +54,8 @@ describe('opsFor', () => {
     ]);
     expect(opsFor('favorite')).toEqual(['is', 'isNot']);
     expect(opsFor('compilation')).toEqual(['is', 'isNot']);
+    expect(opsFor('albumArt')).toEqual(['is', 'isNot']);
+    expect(opsFor('lyrics')).toEqual(['is', 'isNot']);
     expect(opsFor('inMusicFolder')).toEqual(['is', 'isNot']);
     expect(opsFor('lastPlayedAt')).toEqual([
       'inLast',
@@ -167,6 +169,8 @@ describe('needsValue', () => {
     expect(needsValue({ field: 'favorite', op: 'is' })).toBe(false);
     expect(needsValue({ field: 'inMusicFolder', op: 'isNot' })).toBe(false);
     expect(needsValue({ field: 'compilation', op: 'is' })).toBe(false);
+    expect(needsValue({ field: 'albumArt', op: 'isNot' })).toBe(false);
+    expect(needsValue({ field: 'lyrics', op: 'is' })).toBe(false);
     expect(needsValue({ field: 'year', op: 'isEmpty' })).toBe(false);
     expect(needsValue({ field: 'createdAt', op: 'between' })).toBe(true);
     expect(needsValue({ field: 'genre', op: 'is' })).toBe(true);
@@ -195,7 +199,9 @@ describe('toSmartRules', () => {
             valueTo: '2026-12-31'
           }),
           draft({ key: 9, field: 'lastPlayedAt', op: 'between', valueTo: '2026-12-31' }),
-          draft({ key: 10, field: 'compilation', op: 'is' })
+          draft({ key: 10, field: 'compilation', op: 'is' }),
+          draft({ key: 11, field: 'albumArt', op: 'isNot' }),
+          draft({ key: 12, field: 'lyrics', op: 'is' })
         ],
         isLimited: true,
         limit: '50',
@@ -235,7 +241,9 @@ describe('toSmartRules', () => {
             from: null,
             to: '2026-12-31'
           },
-          { kind: 'compilation', value: true }
+          { kind: 'compilation', value: true },
+          { kind: 'albumArt', value: false },
+          { kind: 'lyrics', value: true }
         ],
         order: { field: 'playCount', descending: true },
         limit: 50
@@ -588,6 +596,10 @@ describe('describeRule・describeOrder', () => {
     [{ kind: 'number', field: 'bpm', op: 'isNotEmpty', value: 0, valueTo: null }, 'BPM: あり'],
     [{ kind: 'compilation', value: true }, 'コンピレーション'],
     [{ kind: 'compilation', value: false }, 'コンピレーションではない'],
+    [{ kind: 'albumArt', value: true }, 'アルバムアートがある'],
+    [{ kind: 'albumArt', value: false }, 'アルバムアートがない'],
+    [{ kind: 'lyrics', value: true }, '歌詞がある'],
+    [{ kind: 'lyrics', value: false }, '歌詞がない'],
     [{ kind: 'favorite', value: true }, 'お気に入り'],
     [{ kind: 'favorite', value: false }, 'お気に入りではない'],
     [{ kind: 'inMusicFolder', value: true }, '音楽フォルダの中にある'],

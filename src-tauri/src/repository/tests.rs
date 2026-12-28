@@ -2671,6 +2671,86 @@ fn test_update_track_metadata_records_the_compilation_flag() {
     assert!(!compilation(&conn));
 }
 
+/// アルバムアート・歌詞があるかの印（埋め込みのアート・歌詞・フォルダの画像・歌詞ファイル。ADR-192）
+fn content_flags(conn: &Connection, id: &str) -> (bool, bool, Option<bool>, Option<bool>) {
+    conn.query_row(
+        "SELECT embedded_art, embedded_lyrics, folder_art, lyrics_file FROM tracks WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )
+    .unwrap()
+}
+
+/// 埋め込みの印は、ファイルを読む・書く時に変わり、フォルダの印は、ファイルを移すと空に戻る
+#[test]
+fn test_album_art_and_lyrics_flags_follow_writes() {
+    let conn = setup_test_db();
+    let mut track = Track {
+        embedded: EmbeddedContent {
+            art: true,
+            lyrics: true,
+        },
+        ..crate::test_support::track("t1", "/test/t1.mp3")
+    };
+    insert_track(&conn, &track, None).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), (true, true, None, None));
+    // 読み書きの往復で失わない
+    assert_eq!(
+        find_track_by_id(&conn, "t1").unwrap().embedded,
+        track.embedded
+    );
+
+    let both = Sidecars {
+        folder_art: true,
+        lyrics_file: false,
+    };
+    set_track_sidecars(&conn, "t1", both).unwrap();
+    set_track_embedded_art(&conn, "t1", false).unwrap();
+    let recorded = (Some(true), Some(false));
+    let flags = |art, lyrics| (art, lyrics, recorded.0, recorded.1);
+    assert_eq!(content_flags(&conn, "t1"), flags(false, true));
+
+    // 1曲の編集は渡した値（ない・空なら、歌詞なし）、一括編集は歌詞を入れた時だけ変える
+    let now = "2026-01-01T00:00:00+00:00";
+    update_track_metadata(&conn, "t1", &empty_metadata()).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), flags(false, false));
+    let lyrics = |text: &str| Metadata {
+        lyrics: Some(text.to_string()),
+        ..empty_metadata()
+    };
+    update_track_metadata_partial(&conn, "t1", &lyrics("歌詞"), now).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), flags(false, true));
+    let genre = Metadata {
+        genre: Some("ポップ".to_string()),
+        ..empty_metadata()
+    };
+    update_track_metadata_partial(&conn, "t1", &genre, now).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), flags(false, true));
+    update_track_metadata_partial(&conn, "t1", &lyrics("  "), now).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), flags(false, false));
+
+    // ファイルの読み直しは、埋め込みの印だけを変える
+    update_track_by_file_path(&conn, &track, None).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), flags(true, true));
+
+    // 移したファイルは、埋め込みはそのままで、フォルダの印を確かめ直すまで空にする
+    relink_track(&conn, "t1", "/test/b/t1.mp3", "t1.mp3", None, None).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), (true, true, None, None));
+
+    // ファイルの入れ替えは、埋め込みの印も新しいファイルのものにする
+    set_track_sidecars(&conn, "t1", both).unwrap();
+    track.file_path = "/test/c/t1.m4a".to_string();
+    track.embedded.lyrics = false;
+    replace_track_file(&conn, "t1", &track, None).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), (true, false, None, None));
+
+    set_track_sidecars(&conn, "t1", both).unwrap();
+    track.file_path = "/test/d/t1.m4a".to_string();
+    track.embedded.art = false;
+    relink_track_to_file(&conn, "t1", &track, None).unwrap();
+    assert_eq!(content_flags(&conn, "t1"), (false, false, None, None));
+}
+
 /// 文字列の項目に空の値を渡すと、その項目を空（NULL）にする
 #[test]
 fn test_update_track_metadata_partial_clears_fields_with_empty_values() {

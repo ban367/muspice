@@ -47,6 +47,20 @@ pub fn has_timestamps(text: &str) -> bool {
     })
 }
 
+/// ファイル名が、歌詞ファイル（`.lrc`）の名前か（大文字と小文字は区別しない）
+pub(crate) fn is_lrc_name(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lrc"))
+}
+
+/// 歌詞として読める大きさの`.lrc`ファイルか（中身は読まない。`read_lrc_file`と同じ大きさの決まり）
+pub(crate) fn is_readable_lrc_file(path: &Path) -> bool {
+    is_lrc_name(path)
+        && fs::metadata(path).is_ok_and(|metadata| {
+            metadata.is_file() && (1..=MAX_LRC_FILE_BYTES).contains(&metadata.len())
+        })
+}
+
 /// 曲と同じフォルダにある、同じ名前の`.lrc`ファイルを探す（拡張子は、大文字と小文字を区別しない）
 fn find_lrc_file(track_path: &Path) -> Option<PathBuf> {
     let stem = track_path.file_stem()?;
@@ -54,13 +68,7 @@ fn find_lrc_file(track_path: &Path) -> Option<PathBuf> {
     entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
-        .find(|path| {
-            path.file_stem() == Some(stem)
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("lrc"))
-                && path.is_file()
-        })
+        .find(|path| path.file_stem() == Some(stem) && is_lrc_name(path) && path.is_file())
 }
 
 /// `.lrc`ファイルの歌詞を読む（ない・大きすぎる・空の場合は値なし）

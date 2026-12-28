@@ -701,6 +701,11 @@ fn refresh_library_metadata_blocking(state: &AppState) -> AppResult<RefreshMetad
         error_count
     );
 
+    // フォルダの画像・歌詞ファイルの有無も、確かめ直す（失敗しても、曲の更新は済んでいる）
+    if let Err(e) = crate::sidecar::refresh(state, |_| true) {
+        log::warn!("Failed to check folder images and lyrics files: {}", e);
+    }
+
     if updated_count > 0 {
         // ファイルの画像が差し替わった可能性があるため、アルバムアートを読み直させる
         state.clear_album_art_cache();

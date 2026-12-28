@@ -237,6 +237,7 @@ pub async fn convert_tracks(
             }
         }
         if library_changed {
+            crate::sidecar::refresh_unchecked(&state);
             // 置き換えた曲は、曲のIDが同じまま、ファイルが変わる。画像を読み直させる
             state.clear_album_art_cache();
             notify_library_changed(&app);

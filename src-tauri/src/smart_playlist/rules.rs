@@ -217,6 +217,11 @@ pub enum SmartRule {
     Favorite { value: bool },
     /// コンピレーションの印があるか（ADR-093）
     Compilation { value: bool },
+    /// アルバムアートがあるか（埋め込みの画像か、フォルダの画像。まだフォルダを確かめていない、埋め込みの
+    /// ない曲は、どちらにも入らない。ADR-192）
+    AlbumArt { value: bool },
+    /// 歌詞があるか（埋め込みの歌詞か、歌詞ファイル。確かめていない曲の扱いは、`AlbumArt`と同じ）
+    Lyrics { value: bool },
     /// 音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084）
     InMusicFolder { value: bool },
     /// 曲の解析で求めたキー（`value`は、主音の音名 + 12 × 調（0は長調・1は短調）。0はハ長調、
@@ -442,6 +447,8 @@ fn validate_rule(rule: &SmartRule) -> AppResult<()> {
         }
         SmartRule::Favorite { .. }
         | SmartRule::Compilation { .. }
+        | SmartRule::AlbumArt { .. }
+        | SmartRule::Lyrics { .. }
         | SmartRule::InMusicFolder { .. }
         | SmartRule::Missing { .. } => {}
     }
@@ -740,6 +747,16 @@ impl<'a> Resolver<'a> {
             SmartRule::Compilation { value } => {
                 Condition::new("compilation = ?", vec![Box::new(i32::from(*value))])
             }
+            // フォルダにあるものの印は、確かめるまでNULL（NULLを含む`OR`は、片方が1なら1、
+            // ほかはNULLになり、「ある」「ない」のどちらにも合わない）
+            SmartRule::AlbumArt { value } => Condition::new(
+                "(embedded_art OR folder_art) = ?",
+                vec![Box::new(i32::from(*value))],
+            ),
+            SmartRule::Lyrics { value } => Condition::new(
+                "(embedded_lyrics OR lyrics_file) = ?",
+                vec![Box::new(i32::from(*value))],
+            ),
             // 曲の場所が、音楽フォルダのパス＋区切り文字で始まるか（印はDBに持たず、場所から求める）
             SmartRule::InMusicFolder { value } => Condition::new(
                 format!("{IN_MUSIC_FOLDER_SQL} = ?"),
@@ -1515,6 +1532,31 @@ mod tests {
         };
         assert_eq!(compilation(true), ["b"]);
         assert_eq!(compilation(false), ["a", "c", "d"]);
+    }
+
+    /// アルバムアート・歌詞は、埋め込みでもフォルダのファイルでも「ある」とする。フォルダをまだ
+    /// 確かめていない、埋め込みのない曲は、「ある」「ない」のどちらにも入らない
+    #[test]
+    fn test_album_art_and_lyrics_rules() {
+        let find = |conn: &Connection, rule| ids(conn, &rules(MatchMode::All, vec![rule]));
+        for (embedded, sidecar, rule) in [
+            (
+                "embedded_art",
+                "folder_art",
+                (|value| SmartRule::AlbumArt { value }) as fn(bool) -> SmartRule,
+            ),
+            ("embedded_lyrics", "lyrics_file", |value| {
+                SmartRule::Lyrics { value }
+            }),
+        ] {
+            let conn = library();
+            // a: 埋め込みだけ（フォルダは未確認）、b: フォルダだけ、c: どちらもない、d: 未確認
+            set(&conn, "a", embedded, &1);
+            set(&conn, "b", sidecar, &1);
+            set(&conn, "c", sidecar, &0);
+            assert_eq!(find(&conn, rule(true)), ["a", "b"], "{embedded}");
+            assert_eq!(find(&conn, rule(false)), ["c"], "{embedded}");
+        }
     }
 
     /// 音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない）

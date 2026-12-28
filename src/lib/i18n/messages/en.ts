@@ -1508,6 +1508,14 @@ export const en: Messages = {
         is: 'is true',
         isNot: 'is false'
       },
+      albumArt: {
+        is: 'is present',
+        isNot: 'is missing'
+      },
+      lyrics: {
+        is: 'are present',
+        isNot: 'are missing'
+      },
       inMusicFolder: {
         is: 'contains the track',
         isNot: 'does not contain the track'
@@ -1566,6 +1574,8 @@ export const en: Messages = {
             : `${from} to ${to}`,
       favorite: (value: boolean) => (value ? 'Favorite' : 'Not a favorite'),
       compilation: (value: boolean) => (value ? 'Compilation' : 'Not a compilation'),
+      albumArt: (value: boolean) => (value ? 'Has album art' : 'No album art'),
+      lyrics: (value: boolean) => (value ? 'Has lyrics' : 'No lyrics'),
       group: (rules: string[], matchMode: 'all' | 'any') =>
         rules.join(matchMode === 'all' ? ' and ' : ' or '),
       inMusicFolder: (value: boolean) =>

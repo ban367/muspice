@@ -489,6 +489,11 @@ pub fn build_track(virtual_path: &str) -> AppResult<crate::models::Track> {
             channels: info.details.channels,
             ..Default::default()
         },
+        // 画像は、音声ファイルに埋め込まれたものを表示する。歌詞は、CUEシートの曲には読まない（ADR-123）
+        embedded: crate::models::EmbeddedContent {
+            art: info.embedded.art,
+            lyrics: false,
+        },
         cue: Some(crate::models::TrackCue {
             source: source.audio_path.to_string_lossy().into_owned(),
             start: i64::try_from(source.start).unwrap_or(i64::MAX),

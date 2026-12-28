@@ -284,23 +284,25 @@ fn embed_album_art(
     track_ids: &[String],
     picture: &EmbeddedPicture,
 ) -> AppResult<BulkUpdateResult> {
-    write_album_art(state, track_ids, |path| {
+    write_album_art(state, track_ids, true, |path| {
         set_file_album_art(path, picture).map(|()| true)
     })
 }
 
 /// 各トラックのファイルから、埋め込みの画像を取り除く
 fn strip_album_art(state: &AppState, track_ids: &[String]) -> AppResult<BulkUpdateResult> {
-    write_album_art(state, track_ids, remove_file_album_art)
+    write_album_art(state, track_ids, false, remove_file_album_art)
 }
 
 /// 各トラックのファイルのアルバムアートを書き換え、ファイルの状態を記録する
 ///
 /// `write`は、ファイルを書き換えたかを返す（書き換えなかったトラックは、件数に数えない）。
-/// 書き換えたトラックは、アルバムアートのキャッシュから捨てる。
+/// 書き換えたトラックは、アルバムアートのキャッシュから捨てる。`has_art`は、書き換えた後のファイルに、
+/// 埋め込みの画像があるか（オートプレイリストの条件のために記録する。ADR-192）。
 fn write_album_art(
     state: &AppState,
     track_ids: &[String],
+    has_art: bool,
     write: impl Fn(&Path) -> AppResult<bool>,
 ) -> AppResult<BulkUpdateResult> {
     let mut result = BulkUpdateResult::default();
@@ -341,9 +343,10 @@ fn write_album_art(
         let written_ids: Vec<String> = written.iter().map(|(id, _, _)| id.clone()).collect();
         state.invalidate_album_art(&written_ids);
 
-        // 3. ロック内: ファイルのサイズ・更新日時をまとめて記録する
+        // 3. ロック内: ファイルのサイズ・更新日時と、画像があるかを、まとめて記録する
         state.with_transaction(|tx| {
             for (track_id, file_size, file_modified_at) in &written {
+                crate::repository::set_track_embedded_art(tx, track_id, has_art)?;
                 if let Some(file_size) = file_size {
                     crate::repository::set_track_file_state(
                         tx,
@@ -420,6 +423,15 @@ mod tests {
                 .unwrap()
         }
 
+        /// 埋め込みのアルバムアートがあるかの記録（ADR-192）
+        fn has_embedded_art(&self, id: &str) -> bool {
+            self.state
+                .with_db(|db| crate::repository::find_track_by_id(db, id))
+                .unwrap()
+                .embedded
+                .art
+        }
+
         fn updated_at(&self, id: &str) -> String {
             self.state
                 .with_db(|db| {
@@ -469,6 +481,7 @@ mod tests {
             let (size, modified_at) = fixture.file_state(id);
             assert_eq!(size, std::fs::metadata(path).unwrap().len() as i64);
             assert_eq!(modified_at, crate::library::get_file_modified_at(path));
+            assert!(fixture.has_embedded_art(id));
             // タグの内容（一覧に出す項目）は変わらないため、更新日時は変えない
             assert_eq!(
                 fixture.updated_at(id),
@@ -477,6 +490,7 @@ mod tests {
         }
         assert!(extract_album_art(&untouched).unwrap().is_none());
         assert_eq!(fixture.file_state("c"), (1, Some(1)));
+        assert!(!fixture.has_embedded_art("c"));
     }
 
     #[test]
@@ -514,6 +528,7 @@ mod tests {
         // 埋め込みの画像がないトラックは書き換えず、件数にも数えない
         assert_eq!((result.updated_count, result.failed_count), (1, 0));
         assert!(extract_album_art(&with_art).unwrap().is_none());
+        assert!(!fixture.has_embedded_art("a"));
         assert_eq!(fixture.file_state("b"), plain_state);
         let (size, _) = fixture.file_state("a");
         assert_eq!(size, std::fs::metadata(&with_art).unwrap().len() as i64);

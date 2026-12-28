@@ -3450,6 +3450,13 @@ export type SmartRule_Deserialize =
 { kind: "favorite"; value: boolean } | 
 /**  コンピレーションの印があるか（ADR-093） */
 { kind: "compilation"; value: boolean } | 
+/**
+ *  アルバムアートがあるか（埋め込みの画像か、フォルダの画像。まだフォルダを確かめていない、埋め込みの
+ *  ない曲は、どちらにも入らない。ADR-192）
+ */
+{ kind: "albumArt"; value: boolean } | 
+/**  歌詞があるか（埋め込みの歌詞か、歌詞ファイル。確かめていない曲の扱いは、`AlbumArt`と同じ） */
+{ kind: "lyrics"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**
@@ -3481,6 +3488,13 @@ export type SmartRule_Serialize =
 { kind: "favorite"; value: boolean } | 
 /**  コンピレーションの印があるか（ADR-093） */
 { kind: "compilation"; value: boolean } | 
+/**
+ *  アルバムアートがあるか（埋め込みの画像か、フォルダの画像。まだフォルダを確かめていない、埋め込みの
+ *  ない曲は、どちらにも入らない。ADR-192）
+ */
+{ kind: "albumArt"; value: boolean } | 
+/**  歌詞があるか（埋め込みの歌詞か、歌詞ファイル。確かめていない曲の扱いは、`AlbumArt`と同じ） */
+{ kind: "lyrics"; value: boolean } | 
 /**  音楽フォルダの中にあるか（音楽フォルダが未設定なら、どの曲も中にない。ADR-084） */
 { kind: "inMusicFolder"; value: boolean } | 
 /**

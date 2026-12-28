@@ -840,7 +840,10 @@ pub fn move_files(planned: &PlannedMove) -> AppResult<Option<String>> {
     crate::own_writes::record(&planned.to);
 
     Ok(planned.lyrics.as_ref().and_then(|(from, to)| {
-        move_no_replace(from, to)
+        let moved = move_no_replace(from, to);
+        crate::own_writes::record(from);
+        crate::own_writes::record(to);
+        moved
             .err()
             .map(|e| format!("歌詞ファイルを移せませんでした: {}", e))
     }))
@@ -924,6 +927,7 @@ pub fn copy_for_move(planned: &PlannedMove, buffer: &mut [u8]) -> AppResult<Copi
             sync_file(to).inspect_err(|_| {
                 fs::remove_file(to).ok();
             })?;
+            crate::own_writes::record(to);
             Ok(written)
         })
     });
@@ -1083,8 +1087,12 @@ fn move_folder_images(from_dir: &Path, to_dir: &Path, transfer: ImageTransfer<'_
                 .and_then(|()| discard(&image).map(|_| ()).map_err(|e| e.to_string())),
             ImageTransfer::Copy => copy(&mut buffer),
         };
-        if let Err(e) = moved {
-            log::info!("Did not move folder image: {}: {}", image.display(), e);
+        match moved {
+            Ok(()) => {
+                crate::own_writes::record(&image);
+                crate::own_writes::record(&to);
+            }
+            Err(e) => log::info!("Did not move folder image: {}: {}", image.display(), e),
         }
     }
 }

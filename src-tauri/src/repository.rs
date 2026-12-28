@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::models::{
-    AlbumGroup, AlbumSummary, ArtistSummary, MAX_PLAY_COUNT, Metadata, PlayHistoryEntry,
-    PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays, ReplayGain, SortTags, TagValueSummary,
-    Track, TrackCue, TrackDetails,
+    AlbumGroup, AlbumSummary, ArtistSummary, EmbeddedContent, MAX_PLAY_COUNT, Metadata,
+    PlayHistoryEntry, PlayHistoryId, PlayStats, PlayStatsChange, RemovedPlays, ReplayGain,
+    SortTags, TagValueSummary, Track, TrackCue, TrackDetails,
 };
 use crate::track_relink::MissingTrack;
 
@@ -66,6 +66,14 @@ fn stored_comment(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|value| !value.trim().is_empty())
 }
 
+/// 編集で渡された歌詞があるか（空白だけの歌詞は、タグを読む時と同じく、ないものとする）
+fn has_lyrics(metadata: &Metadata) -> bool {
+    metadata
+        .lyrics
+        .as_deref()
+        .is_some_and(|lyrics| !lyrics.trim().is_empty())
+}
+
 /// 曲の解析で求めたテンポ（BPM。REAL）を返すSQLの式（`TRACK_COLUMNS`とオートプレイリストの条件で使う）
 ///
 /// 失敗した解析と、解析したあとで長さが変わった（ファイルを置き換えた）曲の古い解析は使わない。
@@ -106,7 +114,7 @@ pub const TRACK_COLUMNS: &str = concat!(
     analyzed_bpm_sql!(),
     ", ",
     analyzed_key_sql!(),
-    ", cue_source, cue_start, cue_end"
+    ", cue_source, cue_start, cue_end, embedded_art, embedded_lyrics"
 );
 
 /// SQLiteの行からTrack構造体にマッピングする
@@ -171,6 +179,10 @@ pub fn map_track_row(row: &Row) -> rusqlite::Result<Track> {
                 })
             })
             .transpose()?,
+        embedded: EmbeddedContent {
+            art: row.get(44)?,
+            lyrics: row.get(45)?,
+        },
     })
 }
 
@@ -1006,8 +1018,9 @@ pub fn update_track_metadata(
                 grouping = ?15,
                 comment = ?16,
                 bpm = ?17,
-                updated_at = ?18
-             WHERE id = ?19",
+                embedded_lyrics = ?18,
+                updated_at = ?19
+             WHERE id = ?20",
             rusqlite::params![
                 stored_text(&metadata.title),
                 stored_text(&metadata.artist),
@@ -1026,6 +1039,7 @@ pub fn update_track_metadata(
                 stored_text(&metadata.grouping),
                 stored_comment(&metadata.comment),
                 metadata.bpm,
+                has_lyrics(metadata),
                 now,
                 track_id,
             ],
@@ -1103,6 +1117,12 @@ pub fn update_track_metadata_partial(
         }
     }
 
+    // 歌詞はDBに持たず、埋め込みの歌詞があるかだけを記録する（ADR-192）
+    if metadata.lyrics.is_some() {
+        update_parts.push("embedded_lyrics = ?");
+        params.push(Box::new(has_lyrics(metadata)));
+    }
+
     // コンピレーションの印: 付ける・外すを選んだ時だけ変える
     if let Some(compilation) = metadata.compilation {
         update_parts.push("compilation = ?");
@@ -1162,9 +1182,10 @@ pub fn insert_track(
             rating, album_artist,
             title_sort, artist_sort, album_sort, album_artist_sort, compilation,
             composer, grouping, comment, bpm, bit_depth, channels,
-            cue_source, cue_start, cue_end
+            cue_source, cue_start, cue_end, embedded_art, embedded_lyrics
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
-                  ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)",
+                  ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38,
+                  ?39, ?40)",
         rusqlite::params![
             track.id,
             track.file_path,
@@ -1204,6 +1225,8 @@ pub fn insert_track(
             track.cue.as_ref().map(|cue| &cue.source),
             track.cue.as_ref().map(|cue| cue.start),
             track.cue.as_ref().and_then(|cue| cue.end),
+            track.embedded.art,
+            track.embedded.lyrics,
         ],
     )
     .map_err(db_error("トラックの保存"))?;
@@ -1236,6 +1259,7 @@ pub fn update_track_by_file_path(
             composer = ?28, grouping = ?29, comment = ?30, bpm = ?31, bit_depth = ?32,
             channels = ?33,
             cue_source = ?34, cue_start = ?35, cue_end = ?36,
+            embedded_art = ?37, embedded_lyrics = ?38,
             missing_since = NULL
         WHERE file_path = ?1",
         rusqlite::params![
@@ -1275,6 +1299,8 @@ pub fn update_track_by_file_path(
             track.cue.as_ref().map(|cue| &cue.source),
             track.cue.as_ref().map(|cue| cue.start),
             track.cue.as_ref().and_then(|cue| cue.end),
+            track.embedded.art,
+            track.embedded.lyrics,
         ],
     )
     .map_err(db_error("トラックの更新"))?;
@@ -1501,7 +1527,8 @@ pub fn find_missing_tracks(conn: &Connection) -> AppResult<Vec<MissingTrack>> {
 /// 再スキャンで見つかった、見つからない曲の移動・改名の先と、ファイルの整理（`file_organize`）で
 /// アプリが移した先に使う。パス・ファイルの更新日時と、CUEシートの曲の音声ファイルと区切り
 /// （`cue`。CUEシートのフォルダを移した時は、音声ファイルの場所も変わる。ADR-123）だけを変え、
-/// 見つかる曲に戻す。トラックのID・お気に入り・再生回数・プレイリストへの登録などは変えない
+/// 見つかる曲に戻す。フォルダが変わるため、フォルダの画像・歌詞ファイルの印は、確かめ直すまで空にする
+/// （`sidecar`）。トラックのID・お気に入り・再生回数・プレイリストへの登録などは変えない
 /// （同じファイルのため、タグの内容も読み直さない）。
 pub fn relink_track(
     conn: &Connection,
@@ -1514,7 +1541,8 @@ pub fn relink_track(
     let rows_affected = conn
         .execute(
             "UPDATE tracks SET file_path = ?2, file_name = ?3, file_modified_at = ?4,
-                 cue_source = ?5, cue_start = ?6, cue_end = ?7, missing_since = NULL
+                 cue_source = ?5, cue_start = ?6, cue_end = ?7,
+                 folder_art = NULL, lyrics_file = NULL, missing_since = NULL
              WHERE id = ?1",
             rusqlite::params![
                 track_id,
@@ -1541,7 +1569,7 @@ pub fn relink_track(
 /// 見つからない曲を、利用者が選んだファイルに結び付ける（「ファイルの場所を指定」。ADR-117）
 ///
 /// パス・ファイルの更新日時と、選んだファイルから読んだ大きさ・形式・長さ・ビットレート・
-/// サンプルレート・ビット深度・チャンネル数（`file`）を変え、見つかる曲に戻す。タグの内容（ライブラリでの値）・評価・
+/// サンプルレート・ビット深度・チャンネル数・埋め込みのアートと歌詞の有無（`file`）を変え、見つかる曲に戻す。タグの内容（ライブラリでの値）・評価・
 /// お気に入り・再生回数・プレイリストへの登録は変えない（別の版のファイルを選んでも、
 /// ライブラリで編集した値を残す）。
 pub fn relink_track_to_file(
@@ -1554,7 +1582,8 @@ pub fn relink_track_to_file(
         .execute(
             "UPDATE tracks SET file_path = ?2, file_name = ?3, file_modified_at = ?4,
                  file_size = ?5, format = ?6, duration = ?7, bitrate = ?8, sample_rate = ?9,
-                 bit_depth = ?10, channels = ?11, cue_source = NULL, cue_start = NULL,
+                 bit_depth = ?10, channels = ?11, embedded_art = ?12, embedded_lyrics = ?13,
+                 folder_art = NULL, lyrics_file = NULL, cue_source = NULL, cue_start = NULL,
                  cue_end = NULL, missing_since = NULL
              WHERE id = ?1",
             rusqlite::params![
@@ -1568,7 +1597,9 @@ pub fn relink_track_to_file(
                 file.bitrate,
                 file.sample_rate,
                 file.details.bit_depth,
-                file.details.channels
+                file.details.channels,
+                file.embedded.art,
+                file.embedded.lyrics,
             ],
         )
         .map_err(db_error("トラックのパスの更新"))?;
@@ -1712,7 +1743,8 @@ pub fn replace_track_file(
                  sample_rate = ?6, duration = ?7, file_size = ?8, file_modified_at = ?9,
                  replay_gain_track_gain = ?10, replay_gain_track_peak = ?11,
                  replay_gain_album_gain = ?12, replay_gain_album_peak = ?13,
-                 updated_at = ?14, missing_since = NULL
+                 updated_at = ?14, embedded_art = ?15, embedded_lyrics = ?16,
+                 folder_art = NULL, lyrics_file = NULL, missing_since = NULL
              WHERE id = ?1",
             rusqlite::params![
                 track_id,
@@ -1729,6 +1761,8 @@ pub fn replace_track_file(
                 file.replay_gain.album_gain,
                 file.replay_gain.album_peak,
                 file.updated_at,
+                file.embedded.art,
+                file.embedded.lyrics,
             ],
         )
         .map_err(db_error("トラックのファイルの更新"))?;
@@ -1795,6 +1829,78 @@ pub fn set_track_file_state(
         rusqlite::params![track_id, file_size, file_modified_at],
     )
     .map_err(db_error("ファイルの状態の記録"))?;
+    Ok(())
+}
+
+/// 埋め込みのアルバムアートがあるかを記録する（アプリがファイルの画像を書き換えた後。ADR-192）
+pub fn set_track_embedded_art(
+    conn: &Connection,
+    track_id: &str,
+    embedded_art: bool,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE tracks SET embedded_art = ?2 WHERE id = ?1",
+        rusqlite::params![track_id, embedded_art],
+    )
+    .map_err(db_error("アルバムアートの有無の記録"))?;
+    Ok(())
+}
+
+/// 曲のフォルダにある、アルバムアート・歌詞のファイルの有無（ADR-192）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sidecars {
+    /// フォルダの画像（`cover.jpg`など）
+    pub folder_art: bool,
+    /// 曲と同じ名前の歌詞ファイル（`.lrc`）
+    pub lyrics_file: bool,
+}
+
+/// 曲のフォルダの画像・歌詞ファイルの印を確かめるための、曲の場所と今の印
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidecarState {
+    pub id: String,
+    pub file_path: String,
+    /// 音声ファイルの場所（CUEシートの曲は、元の音声ファイル。ほかの曲は`file_path`と同じ）
+    pub audio_path: String,
+    pub is_cue: bool,
+    /// 記録してある印（まだ確かめていない曲はNone）
+    pub recorded: Option<Sidecars>,
+}
+
+/// すべての曲（見つからない曲を除く）の、フォルダの画像・歌詞ファイルの印（ADR-192）
+pub fn find_sidecar_states(conn: &Connection) -> AppResult<Vec<SidecarState>> {
+    query_rows(
+        conn,
+        "SELECT id, file_path, COALESCE(cue_source, file_path), cue_source IS NOT NULL,
+             folder_art, lyrics_file
+         FROM tracks WHERE missing_since IS NULL",
+        &[],
+        |row| {
+            let folder_art: Option<bool> = row.get(4)?;
+            let lyrics_file: Option<bool> = row.get(5)?;
+            Ok(SidecarState {
+                id: row.get(0)?,
+                file_path: row.get(1)?,
+                audio_path: row.get(2)?,
+                is_cue: row.get(3)?,
+                recorded: folder_art
+                    .zip(lyrics_file)
+                    .map(|(folder_art, lyrics_file)| Sidecars {
+                        folder_art,
+                        lyrics_file,
+                    }),
+            })
+        },
+    )
+}
+
+/// フォルダの画像・歌詞ファイルの印を記録する（ADR-192）
+pub fn set_track_sidecars(conn: &Connection, track_id: &str, sidecars: Sidecars) -> AppResult<()> {
+    conn.execute(
+        "UPDATE tracks SET folder_art = ?2, lyrics_file = ?3 WHERE id = ?1",
+        rusqlite::params![track_id, sidecars.folder_art, sidecars.lyrics_file],
+    )
+    .map_err(db_error("アルバムアート・歌詞のファイルの記録"))?;
     Ok(())
 }
 

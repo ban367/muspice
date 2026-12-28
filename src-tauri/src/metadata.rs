@@ -1,6 +1,6 @@
 use crate::ape_tag;
 use crate::error::{AppError, AppResult};
-use crate::models::{Metadata, ReplayGain, TrackDetails};
+use crate::models::{EmbeddedContent, Metadata, ReplayGain, TrackDetails};
 use crate::multi_value;
 use crate::ogg_flac;
 use crate::rating_tag;
@@ -628,6 +628,8 @@ pub struct FileInfo {
     pub rating: i32,
     /// 作曲者・グループ・コメント・BPM・ビット深度・チャンネル数（解析の項目は含まない。ADR-115）
     pub details: TrackDetails,
+    /// 埋め込みのアルバムアート・歌詞があるか（ADR-192）
+    pub embedded: EmbeddedContent,
 }
 
 /// タグとオーディオの情報から、一覧に使う後から足した項目（作曲者など。ADR-115）を取り出す
@@ -679,6 +681,7 @@ pub fn extract_all_file_info(file_path: &Path) -> AppResult<FileInfo> {
         .and_then(|b| i32::try_from(b).ok());
     let sample_rate = properties.sample_rate().and_then(|s| i32::try_from(s).ok());
     let details = track_details(tag, Some(properties));
+    let embedded = tag.map(embedded_content).unwrap_or_default();
 
     Ok(FileInfo {
         metadata,
@@ -688,7 +691,20 @@ pub fn extract_all_file_info(file_path: &Path) -> AppResult<FileInfo> {
         replay_gain,
         rating,
         details,
+        embedded,
     })
+}
+
+/// 埋め込みのアルバムアート・歌詞があるか（表示する時（`extract_album_art`・`read_file_lyrics`）と同じ決まり）
+fn embedded_content(tag: &Tag) -> EmbeddedContent {
+    let pictures = tag.pictures();
+    EmbeddedContent {
+        art: displayed_picture_index(pictures)
+            .is_some_and(|index| is_displayable(&pictures[index])),
+        lyrics: [ItemKey::UnsyncLyrics, ItemKey::Lyrics]
+            .into_iter()
+            .any(|key| extract_text(tag, key).is_some()),
+    }
 }
 
 /// 埋め込める画像・フォルダの画像として読む画像のサイズの上限
@@ -775,9 +791,14 @@ pub fn extract_album_art(file_path: &Path) -> AppResult<Option<EmbeddedPicture>>
     }))
 }
 
-/// 表示する画像にする（`MAX_DISPLAYED_ART_BYTES`より大きい画像はNone）
+/// 表示できる大きさの画像か（`MAX_DISPLAYED_ART_BYTES`まで）
+fn is_displayable(picture: &Picture) -> bool {
+    picture.data().len() <= MAX_DISPLAYED_ART_BYTES
+}
+
+/// 表示する画像にする（表示できない大きさの画像はNone）
 fn embedded_picture(picture: &Picture) -> Option<EmbeddedPicture> {
-    (picture.data().len() <= MAX_DISPLAYED_ART_BYTES).then(|| EmbeddedPicture {
+    is_displayable(picture).then(|| EmbeddedPicture {
         data: picture.data().to_vec(),
         mime_type: picture_mime_type(picture),
     })

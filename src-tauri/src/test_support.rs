@@ -79,6 +79,7 @@ pub fn track(id: impl Into<String>, file_path: impl AsRef<Path>) -> Track {
         is_missing: false,
         compilation: false,
         details: Default::default(),
+        embedded: Default::default(),
         cue: None,
     }
 }

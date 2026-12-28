@@ -87,6 +87,7 @@ fn restore(state: &AppState, ids: &[String]) -> AppResult<RestoreRemovedResult> 
     let files: Vec<PathBuf> = found.iter().map(PathBuf::from).collect();
 
     let imported = import_audio_files(&files, DuplicateAction::Skip, state, &|_| {})?;
+    crate::sidecar::refresh_unchecked(state);
     Ok(RestoreRemovedResult {
         restored_count: imported.imported_count + imported.relinked_count + imported.skipped_count,
         missing_count: to_count(missing.len())?,

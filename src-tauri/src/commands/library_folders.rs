@@ -661,12 +661,13 @@ pub async fn rescan_outside_tracks(app_handle: AppHandle) -> AppResult<RescanRes
 /// `rescan_outside_tracks`の本体（同期処理。自動の再スキャンも使う）
 pub(crate) fn rescan_outside(state: &AppState, app_handle: &AppHandle) -> AppResult<RescanResult> {
     let _scan = state.lock_library_scan();
-    let tracks = state.with_db(|db| {
+    let (tracks, folders) = state.with_db(|db| {
         let folders = find_all_folders(db)?;
-        Ok(crate::library_folder::outside_tracks(
+        let tracks = crate::library_folder::outside_tracks(
             crate::repository::find_all_track_file_states(db)?,
             &folders,
-        ))
+        );
+        Ok((tracks, folders))
     })?;
     if tracks.is_empty() {
         return Ok(RescanResult::default());
@@ -683,6 +684,16 @@ pub(crate) fn rescan_outside(state: &AppState, app_handle: &AppHandle) -> AppRes
             read_and_write_tracks(&plan, state, None, newly_missing, &mut result)
         })
         .map(|_| ());
+    // フォルダの画像・歌詞ファイルの印を、今のフォルダの中身に合わせる（ADR-192）
+    let prefixes: Vec<String> = folders
+        .iter()
+        .map(|folder| track_path_prefix(&folder.path))
+        .collect();
+    let sidecar_changes = refresh_sidecars(state, outcome.is_ok() && !result.cancelled, |path| {
+        !prefixes
+            .iter()
+            .any(|prefix| path.starts_with(prefix.as_str()))
+    });
     if result.updated_count > 0
         || result.missing_count > 0
         || result.restored_count > 0
@@ -696,19 +707,36 @@ pub(crate) fn rescan_outside(state: &AppState, app_handle: &AppHandle) -> AppRes
             result.error_count
         );
     }
-    if result.updated_count > 0 || result.restored_count > 0 {
+    if result.updated_count > 0 || result.restored_count > 0 || sidecar_changes > 0 {
         state.clear_album_art_cache();
     }
-    if result.updated_count > 0 || result.missing_count > 0 || result.restored_count > 0 {
+    if result.updated_count > 0
+        || result.missing_count > 0
+        || result.restored_count > 0
+        || sidecar_changes > 0
+    {
         notify_library_changed(app_handle);
     }
     outcome.map(|()| result)
 }
 
-/// ライブラリフォルダを再スキャンする（同期処理。`rescan_library_folder`と自動の再スキャンが使う）
+/// 再スキャンの最後に、フォルダの画像・歌詞ファイルの印を、今のフォルダの中身に合わせる（ADR-192）
 ///
-/// 他のインポート・再スキャンが終わるまで待ってから始める。
-/// `report_progress`がtrueなら`LibraryScanProgress`を送る（設定ウィンドウの手動の再スキャン用）。
+/// 曲のファイルが変わらなくても、画像・歌詞ファイルは増えたり消えたりするため、対象の曲（`applies`に
+/// 曲の場所を渡す）をすべて確かめる。途中でやめた再スキャン（`completed`がfalse）では、読み込んだ曲の分
+/// だけにする。失敗しても、曲の再スキャンは済んでいるため、ログに残すだけにする。
+/// @returns 印を書き換えた曲の数
+fn refresh_sidecars(state: &AppState, completed: bool, applies: impl Fn(&str) -> bool) -> usize {
+    if !completed {
+        crate::sidecar::refresh_unchecked(state);
+        return 0;
+    }
+    crate::sidecar::refresh(state, |track| applies(&track.file_path)).unwrap_or_else(|e| {
+        log::warn!("Failed to check folder images and lyrics files: {}", e);
+        0
+    })
+}
+
 /// 走査で見つけたファイルの、大きさと更新日時（取得できなければNone）
 ///
 /// CUEシートの曲（仮のパス）は、CUEシートと音声ファイルの状態（`cue::file_state`。ADR-123）。
@@ -730,6 +758,10 @@ pub(crate) fn disk_file_of(path: &Path) -> Option<DiskFile> {
     })
 }
 
+/// ライブラリフォルダを再スキャンする（同期処理。`rescan_library_folder`と自動の再スキャンが使う）
+///
+/// 他のインポート・再スキャンが終わるまで待ってから始める。
+/// `report_progress`がtrueなら`LibraryScanProgress`を送る（設定ウィンドウの手動の再スキャン用）。
 pub(crate) fn rescan_folder(
     folder_id: &str,
     state: &AppState,
@@ -804,6 +836,11 @@ pub(crate) fn rescan_folder(
             }
             state.with_db(|db| crate::library_folder::mark_scanned(db, &folder.id))
         });
+    // 5. フォルダの画像・歌詞ファイルの印を、今のフォルダの中身に合わせる（走査しなかった場所の曲は除く）
+    let prefix = track_path_prefix(&folder.path);
+    let sidecar_changes = refresh_sidecars(state, outcome.is_ok() && !result.cancelled, |path| {
+        path.starts_with(prefix.as_str()) && !exclusions.skips(folder_path, Path::new(path))
+    });
 
     // 失敗した場合も、それまでに書き込んだバッチはライブラリに反映されているため、通知する
     log::info!(
@@ -817,8 +854,13 @@ pub(crate) fn rescan_folder(
         result.error_count
     );
 
-    if result.updated_count > 0 || result.relinked_count > 0 || result.restored_count > 0 {
-        // 同じトラックのファイルが差し替わった・見つかったため、アルバムアートを読み直させる
+    if result.updated_count > 0
+        || result.relinked_count > 0
+        || result.restored_count > 0
+        || sidecar_changes > 0
+    {
+        // 同じトラックのファイルが差し替わった・見つかった・フォルダの画像が増減したため、
+        // アルバムアートを読み直させる
         state.clear_album_art_cache();
     }
     if result.added_count > 0
@@ -826,6 +868,7 @@ pub(crate) fn rescan_folder(
         || result.relinked_count > 0
         || result.missing_count > 0
         || result.restored_count > 0
+        || sidecar_changes > 0
     {
         notify_library_changed(app_handle);
     }
