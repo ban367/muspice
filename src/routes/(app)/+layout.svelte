@@ -39,6 +39,7 @@
     watchMenuCommands
   } from '#lib/stores/menuCommands.js';
   import { watchTrackCopy } from '#lib/stores/trackCopy.js';
+  import { watchTrackDrag } from '#lib/stores/trackDragFiles.js';
   import { reloadLibrary } from '#lib/stores/libraryReload.js';
   import {
     showStartupNotices,
@@ -112,6 +113,8 @@
     const stopWatchingMenuCommands = watchMenuCommands();
     // ⌘C・メニューバーの「コピー」（文字を選んでいなければ、選んでいる曲をコピーする。ADR-190）
     const stopWatchingTrackCopy = watchTrackCopy();
+    // 曲のドラッグ（ウィンドウの外へ落とした時に、曲のファイルを渡す。ADR-191）
+    const stopWatchingTrackDrag = watchTrackDrag(queryClient);
     // メニュー「ライブラリの再読み込み...」（読み込んだら、曲のキャッシュを取り直させる。ADR-128）
     const stopProvidingReload = provideMenuCommand('reloadLibrary', () =>
       reloadLibrary(queryClient)
@@ -181,6 +184,7 @@
       stopWatchingOpenedFiles();
       stopWatchingMenuCommands();
       stopWatchingTrackCopy();
+      stopWatchingTrackDrag();
       stopProvidingReload();
       stopProvidingRating();
       stopWatchingLoudnessScan();

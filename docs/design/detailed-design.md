@@ -1060,10 +1060,13 @@ iTunes形式のライブラリXML（MusicBee・iTunes / ミュージックが書
 | `clear_play_history`     | なし                                                     | `number`                |
 | `show_in_folder`         | `trackId`                                                | `void`                  |
 | `copy_tracks`            | `trackIds: string[]`                                     | `CopiedTracks`          |
+| `attach_files_to_drag`   | `trackIds: string[]`                                     | `void`                  |
 | `open_project_page`      | なし                                                     | `void`                  |
 | `log_frontend_message`   | `level: 'error' \| 'warn'`, `message`                    | `void`                  |
 
 `copy_tracks`は、曲のファイルと曲名の一覧（1行に1曲。`アーティスト - 曲名`）を、渡した順でOSのペーストボードへ入れる（macOS。ADR-190）。`CopiedTracks`は`copiedCount`（ファイルと曲名を入れた曲）・`missingCount`（見つからず、曲名だけを入れた曲）。CUEシートの曲は、音声ファイルとCUEシートを入れる（同じファイルは1回だけ）。ライブラリにない曲は飛ばし、1曲もなければ、ペーストボードを変えずに`NOT_FOUND`。
+
+`attach_files_to_drag`は、始めたばかりの曲のドラッグに、`copy_tracks`と同じ内容（ファイルと曲名）を入れる（macOS。ADR-191）。ほかのアプリへ落とした時に使われる。ドラッグがもう終わっている時・見つからない曲だけの時は、何もしない（`copy_tracks`と違い、曲名だけは入れない）。macOS以外でも、何もしない。
 
 `log_frontend_message`は、画面（WebView）で起きたエラー・警告を、アプリのログファイルに残す（ADR-089）。文は1行にして（改行は`|`に、ほかの制御文字は空白にする）4000文字で切り、1分に30件を超えた分は書かない。書き込む先はアプリのログだけで、WebViewから場所は選べない。メニューの「ヘルプ」→「ログのフォルダを開く」（`open_log_folder`）は、Rust側でログのフォルダを開く（コマンドではない）。
 

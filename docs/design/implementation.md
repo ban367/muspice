@@ -185,6 +185,7 @@ src-tauri/src/
 ├── tag_history.rs         # タグの書き込みの記録（直近の10回。アプリデータの`tag-history/`。ADR-178）
 ├── test_support.rs        # テストの共通の部品（`#[cfg(test)]`。既定値つきの曲・DBへの登録・一時フォルダ・確認用のファイルの場所。ADR-165）
 ├── track_copy.rs          # 選んだ曲のファイルと曲名の、OSのペーストボードへのコピー（macOS。ADR-190）
+├── track_drag/            # 曲のファイルの、アプリの外へのドラッグ（macOS。WebViewのドラッグのメソッドを包む。ADR-191）
 ├── track_notification.rs  # 曲が変わった時の通知（ADR-046）
 ├── track_relink.rs        # 移動・改名されたファイルと、見つからない曲の対応付け（再スキャンと「フォルダから探す」で使う）
 ├── transcode.rs           # 形式の変換（デコードした音声の一時ファイル・afconvertでのエンコード・出力先の計画。ADR-054）
@@ -216,7 +217,7 @@ src-tauri/src/
 ### 共有する状態（Runesのモジュール）
 
 - コンポーネントをまたいで共有する状態は`src/lib/stores/*.svelte.ts`に、`$state`のフィールドを持つクラスのインスタンスとして置く（例: `ui.svelte.ts`の`ui`、`error.svelte.ts`の`notifications`、`equalizer.svelte.ts`の`equalizer`、`player.svelte.ts`の`player`）。ユーティリティに付随する状態は、そのユーティリティの`*.svelte.ts`に置く（例: `#lib/utils/dialog.svelte.ts`のテキスト入力の要求`textPrompt`）。`svelte/store`（`writable`など）は使わない（ESLintの`no-restricted-imports`で禁止）
-- 再生コントローラー（`playback.svelte.ts`）の補助で、状態を持たない関数のモジュール（`nowPlaying.ts`・`playTracker.ts`・`resumePositions.ts`・`openedFiles.ts`）と、メニューバーの操作を受け取る`menuCommands.ts`・⌘Cでの曲のコピーを受け取る`trackCopy.ts`・ライブラリの再読み込みの`libraryReload.ts`も`stores/`に置く（状態・コマンドと一緒に読むため）。拡張子は`.ts`（`$state`を使わない）
+- 再生コントローラー（`playback.svelte.ts`）の補助で、状態を持たない関数のモジュール（`nowPlaying.ts`・`playTracker.ts`・`resumePositions.ts`・`openedFiles.ts`）と、メニューバーの操作を受け取る`menuCommands.ts`・⌘Cでの曲のコピーを受け取る`trackCopy.ts`・曲のドラッグにファイルを入れる`trackDragFiles.ts`・ライブラリの再読み込みの`libraryReload.ts`も`stores/`に置く（状態・コマンドと一緒に読むため）。拡張子は`.ts`（`$state`を使わない）
 - コンポーネント（`.svelte`）の中では`Map`・`Set`を作らない（`$derived`の中で作り直す集まりは、`#lib/utils/collections`の`setOf`・`idSetOf`・`mapById`・`indexById`で作る。書き換える集まりは`svelte/reactivity`の`SvelteSet`・`SvelteMap`）
 - イベントの購読（`events.xxx.listen()`・`onFocusChanged()`）は、`#lib/utils/listen`の`stopListening`で解除する（購読に失敗していた場合に、未処理の拒否にしない）
 - 読み書きはプロパティを直接使う（例: `ui.isSidebarOpen = false`）。`$`接頭辞や`get()`は不要で、コンポーネント外の`.ts`からも同じように読める
@@ -435,6 +436,7 @@ src-tauri/src/
 - 運ぶ曲は`TrackSelection.beginDrag(trackId)`で決める。選択中の曲の上で始めた場合は選択中の曲すべて（一覧の並び順）、そうでなければその曲だけ
 - アルバム・アーティスト・ジャンル・作曲者のまとまりもドラッグできる（ADR-134）。曲を持たない一覧（`LibraryGrid`のカードと行・リスト表示の左の`ArtistList`・最近追加した曲のアルバムのカード）は、`startTrackGroupDrag`でまとまり（`TrackDragGroup`。種類と名前、アルバムはまとめたアーティストも）を別の種類（`TRACK_GROUP_DRAG_TYPE`）のデータとして運び、落とした時に`resolveDraggedTrackIds`が曲を表示順で取得する（`fetchGroupTracks`・`fetchAlbumArtistTracks`。キャッシュがあれば使う）。曲を取得済みのまとまり（`ArtistAlbumsView`のアルバムの見出しと一覧の見出しの名前・右サイドバーのアルバム情報パネルの見出し）は、その曲のIDを`startTrackDrag`で運ぶ
 - ドラッグ中の画像は、曲数（曲）か、名前と曲数（まとまり）を出す。カード・行の中のアルバムアート（`AlbumArt`の`img`）は`draggable="false"`にし、画像そのもののドラッグにしない
+- 曲・まとまりのドラッグは、ウィンドウの外へも落とせる（macOS。ADR-191）。一覧の側で行うことはない。`startTrackDrag`・`startTrackGroupDrag`で始めれば、レイアウトの`watchTrackDrag`が`dragstart`を受け取り、曲のファイルをOSのドラッグに入れる。画面に届く`dragover`・`drop`の内容（種類・データ）は変わらない
 - Tauriのファイルドロップ（`tauri.conf.json`の`dragDropEnabled`）は無効にする。有効だとWebViewに`dragover`・`drop`が届かない（ADR-018）
 
 ### ダイアログ

@@ -798,6 +798,12 @@ describe('曲のコピー', () => {
     await expect(commands.copyTracks([mockTrackId(999)])).rejects.toMatchObject({
       code: 'NOT_FOUND'
     });
+
+    // 外へのドラッグ（コピーと同じ曲。入れるファイルはコンソールに出す）
+    await expect(commands.attachFilesToDrag(ids)).resolves.toBeNull();
+    await expect(commands.attachFilesToDrag([mockTrackId(999)])).rejects.toMatchObject({
+      code: 'NOT_FOUND'
+    });
   });
 });
 
