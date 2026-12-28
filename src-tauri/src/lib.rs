@@ -6,6 +6,7 @@ mod backup;
 mod backup_folder;
 mod cancel_scope;
 mod commands;
+mod copy_temp;
 mod cue;
 mod datetime;
 mod db;

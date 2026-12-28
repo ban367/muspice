@@ -1194,3 +1194,79 @@ fn test_track_label_replaces_control_characters() {
     track.artist = None;
     assert_eq!(track_label(&track), "Line1 Line2");
 }
+
+#[test]
+fn test_required_bytes_counts_the_most_space_used_during_the_sync() {
+    let overwritten = "Music/Artist/Album/01 One.mp3";
+    let changed = SourceTrack {
+        file: Some(SourceFile {
+            size: 120,
+            modified_at: Some(99),
+        }),
+        ..source("t1", "Artist", "Album", 1, "One")
+    };
+
+    // 上書き: 新しいファイルを書き終えるまで、古いファイルも残る
+    let plan = plan_sync(
+        std::slice::from_ref(&changed),
+        &[],
+        &manifest(vec![entry(overwritten, "t1")]),
+        true,
+        device(&[(overwritten, 100)]),
+    );
+    assert_eq!(copy_dests(&plan), [overwritten]);
+    assert_eq!(plan.required_bytes(), 120);
+
+    // 2曲目の前に、1曲目の古いファイルの分が空く（合計の240にはならない）
+    let second = "Music/Artist/Album/02 Two.mp3";
+    let changed_second = SourceTrack {
+        file: changed.file,
+        ..source("t2", "Artist", "Album", 2, "Two")
+    };
+    let files = vec![entry(overwritten, "t1"), entry(second, "t2")];
+    let on_device = [(overwritten, 100), (second, 100)];
+    let plan = plan_sync(
+        &[changed.clone(), changed_second],
+        &[],
+        &manifest(files.clone()),
+        true,
+        device(&on_device),
+    );
+    assert_eq!(plan.required_bytes(), 140);
+
+    // 削除は先に行うため、始めに空く
+    let plan = plan_sync(&[changed], &[], &manifest(files), true, device(&on_device));
+    assert_eq!(plan.delete_bytes, 100);
+    assert_eq!(plan.required_bytes(), 20);
+}
+
+#[test]
+fn test_required_bytes_does_not_free_replaced_files_before_the_copy() {
+    // 変換の設定が変わった曲は、変換できてから古いファイルを消す
+    let old = "Music/Artist/Album/01 One.mp3";
+    let on_device = [(old, 100_000_000)];
+    let plan = plan_sync(
+        &[transcoded("t1", "One", 256)],
+        &[],
+        &manifest(vec![entry(old, "t1")]),
+        true,
+        device(&on_device),
+    );
+    assert_eq!(plan.delete_bytes, 100_000_000);
+    assert!(plan.to_copy[0].device_size > 0);
+    assert_eq!(plan.required_bytes(), plan.to_copy[0].device_size);
+}
+
+#[test]
+fn test_plan_does_not_count_folders_as_freed_space() {
+    // 記録された場所に、ファイルではないもの（サイズは-1で渡される）がある
+    let plan = plan_sync(
+        &[],
+        &[],
+        &manifest(vec![entry("Music/Artist/Album/01 One.mp3", "t1")]),
+        true,
+        device(&[("Music/Artist/Album/01 One.mp3", -1)]),
+    );
+    assert_eq!(plan.to_delete.len(), 1);
+    assert_eq!((plan.delete_bytes, plan.required_bytes()), (0, 0));
+}

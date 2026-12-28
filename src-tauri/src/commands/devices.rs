@@ -549,9 +549,7 @@ fn source_extras(dir_cache: &mut DirCache, track_path: &Path) -> Vec<SourceExtra
 fn summarize_plan(plan: &SyncPlan, free_bytes: i64) -> AppResult<DeviceSyncPlan> {
     let copy_bytes = plan.copy_bytes();
     let extra_copy_bytes = plan.extra_copy_bytes();
-    // 削除を先に行うため、削除で空く容量を差し引く
-    let required_bytes =
-        (copy_bytes + extra_copy_bytes - plan.delete_bytes - plan.extra_delete_bytes).max(0);
+    let required_bytes = plan.required_bytes();
     Ok(DeviceSyncPlan {
         copy_count: to_count(plan.to_copy.len())?,
         copy_bytes,

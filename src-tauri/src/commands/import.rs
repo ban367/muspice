@@ -929,6 +929,11 @@ fn import_with_copy(
     // 4. コピーして登録する（3の途中で中止した場合は、コピーしない）
     let mut buffer = vec![0u8; COPY_BUFFER_SIZE];
     let copies: &[PlannedCopy] = if result.cancelled { &[] } else { &plan.copies };
+    // 前のコピーが異常終了して残ったファイルを消す
+    crate::copy_temp::remove_leftovers(
+        copies.iter().map(|planned| planned.target.as_path()),
+        crate::copy_temp::STALE_AGE,
+    );
     let (copied, failure) =
         copy_and_register(copies, &copy.folder, state, on_progress, &mut result)?;
     for planned in &copied {

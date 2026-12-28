@@ -1512,7 +1512,7 @@ export type DeviceSyncPlan = {
 	extraCopyCount: number,
 	extraCopyBytes: number,
 	extraDeleteCount: number,
-	/**  デバイスの空き容量と、同期で増える容量（バイト。曲に添えるファイルを含む） */
+	/**  デバイスの空き容量と、同期に要る空き容量（バイト。曲に添えるファイルを含む） */
 	freeBytes: number,
 	requiredBytes: number,
 	/**  空き容量が足りるか */

@@ -160,7 +160,7 @@ export interface SmartPlaylist {
 
 - `SyncDevice`: `id`, `name`, `path`（転送先のフォルダ）, `syncAll`（全曲を同期するか。全曲か、選んだプレイリストかのどちらか一方。ADR-135）, `playlistIds`（同期するプレイリスト。`syncAll`の間は使わないが、選んだプレイリストで同期する設定に戻した時のために残す）, `smartPlaylistIds`（同期するオートプレイリスト。ADR-127）, `removeUnselected`（対象から外れた曲をデバイスから削除するか）, `pathTemplate`（デバイス上の配置の書式。下の「デバイス上の配置」）, `copyExtras`（歌詞ファイル・フォルダの画像もコピーするか。下の「曲に添えるファイル」）, `transcode`（転送する時の変換。`{ mode: 'off' | 'lossless' | 'aboveBitrate', bitrateKbps }`。下の「転送する時の変換」）, `playlistFormat`（書き出すプレイリストの形式。`'m3u8' | 'm3u'`。ADR-138）, `ejectable`（取り出せるか。macOSで、転送先のフォルダが`/Volumes`の下のドライブにあり、接続されている）, `connected`（転送先のフォルダに、このデバイスの管理ファイルがあるか）, `freeBytes` / `totalBytes`（接続されていなければnull）, `createdAt`, `lastSyncedAt`
 - `SyncDeviceConfig`: `name`, `syncAll`, `playlistIds`, `smartPlaylistIds`, `removeUnselected`, `pathTemplate`, `copyExtras`, `transcode`, `playlistFormat`
-- `DeviceSyncPlan`: `copyCount` / `copyBytes`, `deleteCount` / `deleteBytes`, `renameCount`, `unchangedCount`, `playlistCount`, `transcodeCount`（コピーする曲のうち、AACに変換する曲数。変換する曲の`copyBytes`は見積もり）, `missingSourceCount`（元のファイルが見つからない曲数）, `extraCopyCount` / `extraCopyBytes` / `extraDeleteCount`（曲に添えるファイルのコピー・削除）, `freeBytes`, `requiredBytes`（コピーする容量（曲に添えるファイルを含む）から、削除で空く容量を引いたもの）, `hasEnoughSpace`, `copyPaths` / `deletePaths` / `renames`（`{ from, to }`）（コピー・削除・名前を変える曲のデバイス上の場所。確認の画面の「曲の一覧を見る」で出す。それぞれ先頭の1000件（`PLAN_ITEMS_LIMIT`）まで）
+- `DeviceSyncPlan`: `copyCount` / `copyBytes`, `deleteCount` / `deleteBytes`, `renameCount`, `unchangedCount`, `playlistCount`, `transcodeCount`（コピーする曲のうち、AACに変換する曲数。変換する曲の`copyBytes`は見積もり）, `missingSourceCount`（元のファイルが見つからない曲数）, `extraCopyCount` / `extraCopyBytes` / `extraDeleteCount`（曲に添えるファイルのコピー・削除）, `freeBytes`, `requiredBytes`（要る空き容量。同期の途中でいちばん多く使う時の、今より増える分。曲に添えるファイルを含む）, `hasEnoughSpace`, `copyPaths` / `deletePaths` / `renames`（`{ from, to }`）（コピー・削除・名前を変える曲のデバイス上の場所。確認の画面の「曲の一覧を見る」で出す。それぞれ先頭の1000件（`PLAN_ITEMS_LIMIT`）まで）
 - `DeviceSyncResult`: `copiedCount`, `deletedCount`, `renamedCount`, `extraCopiedCount` / `extraDeletedCount`（曲に添えるファイル）, `playlistCount`, `errorCount`, `errors[]`, `cancelled`
 
 ## データベース仕様（SQLite）
@@ -305,7 +305,7 @@ export interface SmartPlaylist {
   - コピー先は、音楽フォルダからの書式どおりの場所（書式に`/`がなくても、音楽フォルダの直下）。置き方の決まり（値のない項目・ファイル名に使えない文字）は、ファイルの整理と同じ（`file_organize::Template`）
   - 上書きしない: コピー先に同じ名前のファイルがある曲（見つからない曲として登録されている場所を含む）・取り込む曲の中で同じコピー先になる曲（大文字と小文字・文字の形だけが違う場所を含む）は、取り込まずに`notCopied`で知らせる。「置き換え」でも、ファイルは置き換えない。コピー先のファイルが元と同じ内容なら、コピー済みとしてコピー先を参照する（同じファイルを2回取り込んだ場合。登録済みならスキップ）
   - 曲と同じ名前の歌詞ファイル（`.lrc`）は一緒にコピーする（歌詞ファイルのコピー先にファイルがあれば、曲もコピーしない）。フォルダの画像（`cover.jpg`など）は、元のフォルダの曲がすべてコピーされ、コピー先が1つのフォルダで、そのフォルダへコピーされた曲がすべて同じフォルダから来た場合に、一緒にコピーする（同じ名前の画像があればコピーしない）。登録が途中のバッチで失敗した場合も、それまでに登録した曲のフォルダの画像はコピーしてから、エラーを返す。コピーできなかった曲のために作ったフォルダは、空なら片付ける
-  - コピーは別名（`.part`）に書いてから、上書きしない移動（ハードリンク。作れないファイルシステムでは、ないことを確かめてから名前を変える）で置く。一時ファイルの名前のリンクはたどらない。`std::fs::copy`は使わない（macOSの拡張属性をコピーしないため）。更新日時は元に合わせる。ドライブをまたいでもよい
+  - コピーは別名（`.<UUID>.copying.part`。`copy_temp`）に書いてから、上書きしない移動（ハードリンク。作れないファイルシステムでは、ないことを確かめてから名前を変える）で置く。異常終了で残った別名のファイル（最後に書かれてから1時間より古いもの）は、次に同じフォルダへコピーする時に消す。`std::fs::copy`は使わない（macOSの拡張属性をコピーしないため）。更新日時は元に合わせる。ドライブをまたいでもよい
   - 順序: `lock_library_scan`の中で、音楽フォルダがあるかを確かめ（なければ`musicFolderMissing`）、コピーする曲を読んでコピー先を決め、要る容量（曲と歌詞ファイル。64 MiBの余裕を足す）と空き容量を比べ（足りなければ`notEnoughSpace`）、どちらの場合も何も取り込まない。その後、ライブラリにある曲を参照して登録し、コピーしてから50件ずつ登録する（コピーはDBロックの外）。登録できなかった曲のコピーは消す。コピー先の曲が見つからない曲と同じ曲なら、その曲に結び付ける（`relinkedCount`）
   - `ImportProgress`の`phase`は、ファイルを読む間は`reading`、コピーする間は`copying`（段階ごとに数え直す）
 - ライブラリから削除した曲（`removed_tracks.rs`・`commands/removed_tracks.rs`。ADR-141）
@@ -505,10 +505,10 @@ export interface SmartPlaylist {
 #### 同期の実行（`device_transfer::execute_plan`）
 
 - 順序は「削除（曲・曲に添えるファイル） → リネーム → コピー（曲 → 曲に添えるファイル） → プレイリスト」。空になったフォルダ（`Music`・`Playlists`フォルダを含む）は削除する（`.DS_Store`・`Thumbs.db`・`desktop.ini`だけが残るフォルダも、空とみなす。ファイルの整理と同じ`file_organize::remove_empty_folders`）。`Playlists`フォルダは、書き出す時になければ作る。中止された場合と、デバイスの容量が足りなくなった場合は、曲に添えるファイルをコピーしない
-- コピーは別名（`.part`）に書き、ディスクへ書き出してから（`sync_all`）置き換える（変換した曲も同じ。取り出さずに外した時に、記録はあるのに中身の欠けた曲を残さない。ADR-149）。一時ファイルの名前にあるものは消してから新しく作る（シンボリックリンクをたどらない。`device_manifest::create_temp_file`）。アルバムの曲順にコピーする
+- コピーは別名（`.<UUID>.copying.part`。`copy_temp`）に書き、ディスクへ書き出してから（`sync_all`）置き換える（変換した曲も同じ。取り出さずに外した時に、記録はあるのに中身の欠けた曲を残さない。ADR-149）。前の同期が異常終了して残った別名のファイルは、同期の始めに、書き込むフォルダから消す。アルバムの曲順にコピーする
 - 管理ファイルは、削除・リネームの後、50曲コピーするごと、変換した曲は1曲ごと、最後に保存する（別名で書いてから置き換える）。変換した曲は、記録がないと次の同期で引き継げず（変換後のサイズが分からない）、別の名前でもう一度変換するため
 - 中止された場合と、デバイスの容量が足りなくなった場合は、プレイリストを書き出さずに終わる（コピー済みの曲は記録する）。最終同期の日時は、中止されなかった場合だけ記録する
-- 空き容量は、コピーする容量から削除で空く容量を引いたものに1MiBを足して判定する
+- 空き容量は、同期の途中でいちばん多く使う時の、今より増える分（`SyncPlan::required_bytes`）に1MiBを足して判定する。削除で空く分は始めに、上書き・置き換えで空く分は、その曲のコピーが済んだ後に引く（ADR-149）
 
 #### デバイス側の管理ファイル（`device_manifest.rs`）
 
@@ -877,7 +877,7 @@ macOS 27のMusicUnderstandingで曲のテンポ・キー・ペースを求め、
   - 再スキャン（自動のものを含む）と同時に動かないよう、`library_scan_lock`を取ってから計画を立て直す
   - ファイルは、上書きしない方法で移す: ハードリンクを作ってから元を消す（リンクは、移動先があると失敗する）。ハードリンクを作れないファイルシステム（FAT32・exFATなど）では、移動先がないことを確かめてから`rename`する。移せるのは、同じボリュームの中だけ
   - 50曲ごとに、ファイルを移してから、DBの場所（`file_path`・`file_name`・`file_modified_at`）をトランザクションで書き換える（`repository::relink_track`。トラックのID・お気に入り・再生回数・プレイリストへの登録は変えない）。書き換えられなかった曲は、ファイルを元の場所へ戻す
-  - ボリュームをまたぐ曲（音楽フォルダへ集める時）: 始める前に、要る容量（64 MiBの余裕を足す）と音楽フォルダのドライブの空き容量を比べ、足りなければ何も移さずに`VALIDATION`。曲（と歌詞ファイル）を別名（`.part`）に書いてから上書きしない方法で置き（`file_organize::copy_no_replace`。取り込みのコピーと同じ）、大きさが元と同じかを確かめて、ディスクへ書き出す（`sync_all`。書き出す前に電源が落ちる・ドライブが外れると、コピーが欠けたまま元だけがなくなるため） → DBの場所を書き換える → 元の曲（とコピーした歌詞ファイルの元）を消す（`library::discard_track_file`。macOSではゴミ箱へ移し、ほかのOSでは削除する）。DBを書き換えられなかった曲は、コピーを消す（元は残る）。元を消せなかった曲は、コピー先へ移した曲として扱い、理由を`errors`に入れる。フォルダの画像は、コピーしてディスクへ書き出してから元を消す（ライブラリフォルダの外から集めた曲の画像は、元を残す）
+  - ボリュームをまたぐ曲（音楽フォルダへ集める時）: 始める前に、要る容量（64 MiBの余裕を足す）と音楽フォルダのドライブの空き容量を比べ、足りなければ何も移さずに`VALIDATION`。曲（と歌詞ファイル）を別名（`.<UUID>.copying.part`）に書いてから上書きしない方法で置き（`file_organize::copy_no_replace`。取り込みのコピーと同じ）、大きさが元と同じかを確かめて、ディスクへ書き出す（`sync_all`。書き出す前に電源が落ちる・ドライブが外れると、コピーが欠けたまま元だけがなくなるため） → DBの場所を書き換える → 元の曲（とコピーした歌詞ファイルの元）を消す（`library::discard_track_file`。macOSではゴミ箱へ移し、ほかのOSでは削除する）。DBを書き換えられなかった曲は、コピーを消す（元は残る）。元を消せなかった曲は、コピー先へ移した曲として扱い、理由を`errors`に入れる。フォルダの画像は、コピーしてディスクへ書き出してから元を消す（ライブラリフォルダの外から集めた曲の画像は、元を残す）
   - 曲ごとに`OrganizeProgress`（`{ current, total, currentFile }`）を送る。`cancel_file_organize`で、次の曲の前で止まる（`cancelled`）
   - 終わったら、アルバムアートのキャッシュを捨てる（フォルダの画像を使う曲は、フォルダが変わると画像も変わるため）
 
