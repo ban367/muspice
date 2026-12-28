@@ -8,7 +8,8 @@
 //! 実行中の処理と画面は動き続ける。ただし、taoのイベントの処理の中で待つと、次のイベントを処理できない
 //! ため、アプリの側から終了を始める時は、その処理が終わってから`terminate:`を送る（`request_termination`）。
 
-use super::{ConfirmTexts, QuitGuard, confirm_texts};
+use super::QuitGuard;
+use super::texts::{ConfirmTexts, confirm_texts};
 use crate::app_delegate;
 use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{MainThreadMarker, sel};

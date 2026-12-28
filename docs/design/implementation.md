@@ -168,7 +168,8 @@ src-tauri/src/
 ├── playlist.rs
 ├── playlist_export.rs     # 通常のプレイリストの、選んだフォルダへのM3U8の一括書き出し（フォルダの構成のまま。ADR-087）
 ├── quit_guard/            # アプリを終了する前・ウィンドウを閉じる前の確認（ADR-193）
-│   ├── mod.rs             # 実行中の処理の印（`begin`）・保存していない変更のあるウィンドウの記録・文言
+│   ├── mod.rs             # 実行中の処理の印（`begin`）・保存していない変更のあるウィンドウの記録
+│   ├── texts.rs           # 確認のダイアログの文言
 │   └── macos.rs           # OSからの終了の問い合わせ（`applicationShouldTerminate:`）への答えと、確認のダイアログ
 ├── rating_tag.rs          # 評価（半分の星）のタグの読み書き（ID3v2の`POPM`・MP4の`rate`を、loftyが丸める前の値で読み書きする。ADR-082）
 ├── smart_playlist/        # オートプレイリスト（プレイリストとは別の枠組み。ADR-127）
