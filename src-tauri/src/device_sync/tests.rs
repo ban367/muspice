@@ -49,6 +49,7 @@ fn entry(path: &str, track_id: &str) -> ManifestFile {
         modified_at: Some(10),
         device_size: None,
         transcode: None,
+        device_modified_at: None,
     }
 }
 

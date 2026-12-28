@@ -10,7 +10,9 @@ import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-qu
 import { commands } from '#lib/bindings.js';
 import type { SyncDevice, SyncDeviceConfig } from '#lib/types/models.js';
 import { queryKeys } from './keys.js';
+import { invalidateTagQueries, invalidateTrackListQueries } from './invalidation.js';
 import { withErrorToast } from './shared.js';
+import { notifyNotOrganized } from './tracks.js';
 import { m } from '#lib/i18n/i18n.svelte.js';
 
 /** デバイスのページを開いている間に、接続の状態を読み直す間隔（ms） */
@@ -188,7 +190,40 @@ export function useRunDeviceSyncMutation() {
 }
 
 /**
- * 実行中の同期を中止する
+ * デバイスの側で変えられたタグを調べるミューテーション（ADR-195）
+ *
+ * 結果は同期の直前の確認にだけ使うため、キャッシュしない。エラーは呼び出し側
+ * （`DeviceSyncDialog`）がダイアログの中に表示する。
+ */
+export function useScanDeviceTagsMutation() {
+  return createMutation(() => ({
+    mutationFn: (deviceId: string) => commands.scanDeviceTags(deviceId)
+  }));
+}
+
+/**
+ * 選んだ曲のデバイス側のタグを、ライブラリの曲へ反映するミューテーション（ADR-195）
+ *
+ * 反映できなかった曲は結果の`failedCount`・`errors`で返る（残りは反映される）。エラーは呼び出し側
+ * （`DeviceSyncDialog`）がダイアログの中に表示する。
+ */
+export function useImportDeviceTagsMutation() {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: ({ deviceId, trackIds }: { deviceId: string; trackIds: string[] }) =>
+      commands.importDeviceTags(deviceId, trackIds),
+    onSuccess: (result) => {
+      if (result.importedCount === 0) return;
+      invalidateTrackListQueries(queryClient);
+      invalidateTagQueries(queryClient);
+      notifyNotOrganized(result.organized);
+    }
+  }));
+}
+
+/**
+ * 実行中の同期（デバイス側のタグの確認・反映も含む）を中止する
  */
 export function cancelDeviceSync(): Promise<null> {
   return withErrorToast(m.operations.cancelDeviceSync, () => commands.cancelDeviceSync());

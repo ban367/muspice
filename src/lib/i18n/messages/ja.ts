@@ -907,13 +907,14 @@ export const ja = {
 
   /** タグの書き込みを、元に戻す（タグの一括ツールの「直近の書き込み」と、書き込んだ後の通知。ADR-178） */
   tagUndo: {
-    hint: '直近の10回の、タグの書き込みを元に戻せます（1曲の編集・複数の曲の編集・一括ツール）。書き込んだ後に値が変わった項目は、そのままにします。評価とアルバムアートの変更は、元に戻せません。',
+    hint: '直近の10回の、タグの書き込みを元に戻せます（1曲の編集・複数の曲の編集・一括ツール・デバイスのタグの反映）。書き込んだ後に値が変わった項目は、そのままにします。評価とアルバムアートの変更は、元に戻せません。',
     empty: 'タグの書き込みは、まだありません',
     kinds: {
       single: '1曲の編集',
       bulk: '複数の曲の編集',
       tools: 'タグの一括ツール',
-      undo: '元に戻した操作'
+      undo: '元に戻した操作',
+      device: 'デバイスのタグの反映'
     },
     /** 書き込んだ曲（最初の曲のファイル名と、曲数） */
     tracks: (firstFileName: string, count: number) =>
@@ -2114,6 +2115,49 @@ export const ja = {
       playlistsWritten: 'プレイリスト:',
       errors: 'エラー:',
       errorDetails: 'エラー詳細:'
+    },
+
+    /** 同期の確認の画面の、デバイス側で変えられたタグ（ADR-195） */
+    tagDifferences: {
+      title: 'デバイス側で変更されたタグ',
+      hint: 'チェックした曲のタグを、同期の前にMacの曲へ反映します（音声とアルバムアートは変えません）。曲を選ぶと、違う内容を確認できます。',
+      scanning: 'デバイス側のタグを確認しています...',
+      scanningCount: (current: number, total: number) =>
+        `デバイス側のタグを確認しています... (${current}/${total})`,
+      stopScan: '確認をやめる',
+      scanStopped: '確認を途中でやめたため、デバイス側で変更された曲が、ほかにもあるかもしれません',
+      scanFailed: (message: string) => `デバイス側のタグを確認できませんでした: ${message}`,
+      scanAgain: 'もう一度確認',
+      unreadable: (count: number) => `${count}曲は、タグを読めないため、比べられませんでした`,
+      selectAll: 'すべて選択',
+      selectedCount: (selected: number, total: number) => `${selected} / ${total}曲を選択中`,
+      /** 行のチェックボックスの、読み上げの名前 */
+      selectTrack: (title: string) => `「${title}」のタグをMacへ反映`,
+      libraryChanged: 'Mac側も変更あり',
+      libraryChangedHint:
+        '前回の同期の後に、Mac側の曲も変更されています。反映すると、次の項目はデバイス側の値になります。',
+      /** 反映しないと、デバイス側の変更がなくなる曲（一覧の下と、曲の詳細） */
+      lostCount: (count: number) =>
+        `チェックしていない${count}曲は、この同期でデバイス側の変更がなくなります（Macの曲で上書きするか、デバイスから削除するため）`,
+      lostHint: '反映しないと、この同期でデバイス側の変更がなくなります。',
+      field: '項目',
+      library: 'Mac',
+      device: 'デバイス',
+      noValue: '（なし）',
+      on: 'オン',
+      start: '反映して同期を開始',
+      importing: 'デバイス側のタグをMacへ反映しています...',
+      importingCount: (current: number, total: number) =>
+        `デバイス側のタグをMacへ反映しています... (${current}/${total})`,
+      imported: 'Macへ反映したタグ:',
+      ratingNotUndoable: '反映した評価は、「元に戻す」の対象になりません（ほかのタグは戻せます）',
+      /** 反映が済まなかった時は、同期を始めない（デバイス側の変更を上書きしないため） */
+      importFailed: (message: string) =>
+        `タグを反映できませんでした: ${message}（同期は、まだ始めていません）`,
+      partiallyImported: (imported: number, failed: number) =>
+        `${failed}曲のタグを反映できませんでした（反映できた曲: ${imported}曲）。同期は、まだ始めていません。反映しない曲は、チェックを外してから同期してください。`,
+      importStopped: (imported: number) =>
+        `タグの反映を中止しました（反映した曲: ${imported}曲）。同期は、まだ始めていません。`
     }
   }
 };

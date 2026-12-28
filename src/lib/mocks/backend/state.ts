@@ -91,6 +91,16 @@ export interface MockSyncDevice extends Omit<SyncDevice, 'freeBytes' | 'totalByt
    * 書式から求めた今の場所と違う曲は、次の同期で名前を変える（Rustの`device_sync::plan_sync`）。
    */
   copiedPaths: Map<string, string>;
+  /** デバイス側で変えられたタグ（トラックID → 変えられた値。ADR-195） */
+  tagEdits: Map<string, MockDeviceTagEdit>;
+}
+
+/** デバイス側で変えられたタグ（値がnullの項目は、デバイス側で消された） */
+export interface MockDeviceTagEdit {
+  tags: Metadata;
+  rating?: number;
+  /** ライブラリの側のファイルも、コピーした後に変わっているか */
+  libraryChanged?: boolean;
 }
 
 /** タグの書き込みの記録（Rustの`tag_history.rs`の`TagWriteEntry`。値は、編集画面に出す形で持つ） */
@@ -388,7 +398,13 @@ export function createMockState(options: MockBackendOptions): MockState {
       otherUsedBytes: 20 * GIB,
       // プレイリストの5曲のうち2曲と、プレイリストから外した1曲がコピー済み
       copied: copiedTracks(s, [7, 8, 2]),
-      copiedPaths: copiedPathsOf(s, [7, 8, 2], '%artist%/%album%/[%disc%-]%track% %title%')
+      copiedPaths: copiedPathsOf(s, [7, 8, 2], '%artist%/%album%/[%disc%-]%track% %title%'),
+      // コピー済みの曲のタグが、デバイス側で変えられている（2は、この同期で削除される曲）
+      tagEdits: new Map([
+        [mockTrackId(7), { tags: { genre: 'Night Drive', comment: '車で聴く' }, rating: 9 }],
+        [mockTrackId(8), { tags: { title: 'Renamed on the Device' }, libraryChanged: true }],
+        [mockTrackId(2), { tags: { year: 2001, releaseDate: '2001-07-20', trackNumber: null } }]
+      ])
     },
     {
       id: crypto.randomUUID(),
@@ -408,7 +424,8 @@ export function createMockState(options: MockBackendOptions): MockState {
       totalBytes: 16 * GIB,
       otherUsedBytes: 0,
       copied: new Map(),
-      copiedPaths: new Map()
+      copiedPaths: new Map(),
+      tagEdits: new Map()
     }
   ];
   s.isSyncRunning = false;

@@ -87,7 +87,7 @@ graph TD
 - 重い同期処理（インポート、メタデータ再読込、ファイルへのタグ書き込み、アルバムアート抽出、ファイル削除）は `run_blocking`（`spawn_blocking`）でブロッキング処理用スレッドへ逃がし、非同期ランタイムのワーカーを占有しない。アルバムアート抽出はセマフォで同時実行数を4に制限する
 - 曲とファイルの削除は、DBのロックの中でパスを求め、ロックの外でファイルを消し（macOSではゴミ箱へ移す）、消せた曲の行だけを短いトランザクションで削除する（ADR-061）。DBは、開く時に外部キーを有効にする（`db::setup_connection`）
 - バックエンド→フロントエンドの通知は `events.rs` の型付きイベント（tauri-specta）で行い、フロントは `bindings.ts` の `events.xxx.listen()` で受け取る
-- デバイスへの転送: 曲はデバイスのフォルダの中の`Music`フォルダへ、プレイリストは`Playlists`フォルダへ置き、同期する内容は全曲か選んだプレイリストのどちらか一方（ADR-135）。`device.rs`（デバイスの記録。デバイスごとの配置の書式を含む。ADR-111）・`device_manifest.rs`（デバイス側の管理ファイル）・`device_sync.rs`（配置と差分の計算。配置は、ファイルの整理と同じ書式（`file_organize::Template`）で決める。ファイルシステムに触れない）・`device_transfer.rs`（削除・リネーム・コピー・曲に添えるファイル（歌詞ファイル・フォルダの画像。ADR-112）のコピー・プレイリストの書き出し。AACに変換してコピーする曲は`transcode::convert_file`で変換する。ADR-118）に分ける。同時に実行する同期は1つ（`DeviceSyncState`）で、DBロックは曲・プレイリストの読み出しの間だけ持つ（コピー中は持たない）
+- デバイスへの転送: 曲はデバイスのフォルダの中の`Music`フォルダへ、プレイリストは`Playlists`フォルダへ置き、同期する内容は全曲か選んだプレイリストのどちらか一方（ADR-135）。`device.rs`（デバイスの記録。デバイスごとの配置の書式を含む。ADR-111）・`device_manifest.rs`（デバイス側の管理ファイル）・`device_sync.rs`（配置と差分の計算。配置は、ファイルの整理と同じ書式（`file_organize::Template`）で決める。ファイルシステムに触れない）・`device_transfer.rs`（削除・リネーム・コピー・曲に添えるファイル（歌詞ファイル・フォルダの画像。ADR-112）のコピー・プレイリストの書き出し。AACに変換してコピーする曲は`transcode::convert_file`で変換する。ADR-118）・`device_tags.rs`（デバイス側でタグが変えられた曲を見つける。ADR-195）に分ける。同時に実行する同期は1つ（`DeviceSyncState`）で、DBロックは曲・プレイリストの読み出しの間だけ持つ（コピー中は持たない）
 - 再生エンジン: `playback/`。エンジンのスレッド（`engine.rs`）がコマンドを順に処理しながら、デコード（`decoder.rs`。`symphonia`とlibopus。WavPack・APEは、ブロックごとにデコードする専用のデコーダー（`block_decoder.rs`・`wavpack.rs`・`ape.rs`。ADR-047。WavPackはブロックをファイルから順に読む。ADR-064）） → 出力の形式への変換（`convert.rs`。ステレオ・出力デバイスのサンプルレート。`rubato`） → 音量の正規化（`normalization.rs`。曲ごとの倍率） → クロスフェード（2曲を重ねる） → リングバッファへの書き込みを行う。出力のコールバック（`render.rs`。`cpal`が呼ぶOSの音声のスレッド）は、リングバッファから取り出して、再生速度（`stretch.rs`。音程を保ったまま長さを変える時間伸縮。1倍の間は通さない） → イコライザ → クロスフィード → 音量・一時停止 → リミッター（`effects.rs`）の順にかけるだけで、ロックの取得・ファイルの読み取りをせず、メモリは作る時に確保した作業領域（1秒分）だけを使う。出力は最初に再生する時に開き、再生していない間は止める（ADR-025・ADR-026）。続けて再生する曲のデコーダーは、別のスレッドで開き、開き終えたらコマンドでエンジンへ渡す（開くのに時間がかかっても、再生中の曲のデコードを止めない。ADR-064）
 - ほかのプレーヤーからの取り込み: `library_xml.rs`が、iTunes形式のライブラリXMLから再生回数・追加日・最終再生日・お気に入り・プレイリストを読む。曲の突き合わせは`m3u.rs`の`TrackMatcher`を使い、値は多い方（日時は新しい方・古い方）を採る（ADR-033）
 - プレイリストの整理: プレイリストは、1階層のフォルダ（`playlist_folders`）に分けられる。並び順（名前・作成日・手動）はフロントエンドが選び、手動の順だけをDB（`position`）に持つ。サイドバー（`SidebarPlaylists`）とプレイリストの一覧の画面は、同じ並びで表示する（ADR-043）
@@ -194,7 +194,15 @@ sequenceDiagram
     Cmd->>DB: デバイス・全トラック・プレイリストを取得
     Cmd->>Device: 管理ファイルを読む（接続の確認）
     Cmd-->>Frontend: DeviceSyncPlan（件数・必要な容量）
-    User->>Frontend: 確認して開始
+    Frontend->>Cmd: scan_device_tags
+    Cmd->>Device: コピーした後に変わった曲のタグを読む
+    Cmd-->>Frontend: DeviceTagScan（ライブラリとタグが違う曲）
+    User->>Frontend: 反映する曲をチェックし、確認して開始
+    opt チェックした曲がある
+        Frontend->>Cmd: import_device_tags
+        Cmd->>DB: ライブラリのファイルへタグを書き、DBに記録する
+        Cmd-->>Frontend: DeviceTagImportResult
+    end
     Frontend->>Cmd: run_device_sync
     Cmd->>Device: 削除 → リネーム → コピー → プレイリスト → 管理ファイル
     Cmd-->>Frontend: DeviceSyncProgressイベント
@@ -205,6 +213,7 @@ sequenceDiagram
 2. デバイスのページ（`(app)/devices/[id]`）で同期する内容（全曲・プレイリスト）と配置（転送先のフォルダ・書式）を選ぶ。変更はすぐに保存する（`update_sync_device`）。名前の変更・取り出し・登録の解除は、サイドバーのデバイスの右クリックのメニュー（`DeviceContextMenu`）で行う（ADR-137）。接続の状態は、ページを開いている間は5秒ごとに、それ以外はウィンドウに戻ったときに読み直す
 3. 「同期」で差分を調べて（`plan_device_sync`）確認のダイアログ（`DeviceSyncDialog`）に表示し、確認の後に同期する（`run_device_sync`）
 4. 差分は、同期する曲・プレイリストと管理ファイルを比べて決める（`device_sync::plan_sync`）。詳細は`detailed-design.md`
+5. 差分の後に、デバイス側でタグが変えられた曲を調べて（`scan_device_tags`）、同じダイアログの一覧に出す。チェックした曲は、同期の前に、タグだけをライブラリへ反映する（`import_device_tags`。ADR-195）
 
 ### 再生
 

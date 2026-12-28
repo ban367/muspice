@@ -15,6 +15,7 @@ mod db;
 mod device;
 mod device_manifest;
 mod device_sync;
+mod device_tags;
 mod device_transfer;
 mod diagnostics;
 #[cfg(target_os = "macos")]
@@ -129,6 +130,7 @@ use commands::{
     get_smart_playlists, reorder_smart_playlists, save_smart_playlist_as_playlist,
     update_smart_playlist_info,
 };
+use commands::{import_device_tags, scan_device_tags};
 use state::AppState;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -183,6 +185,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             remove_sync_device,
             plan_device_sync,
             run_device_sync,
+            scan_device_tags,
+            import_device_tags,
             cancel_device_sync,
             get_sync_selection_summary,
             eject_sync_device,
@@ -323,6 +327,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             events::LoudnessScanFinished,
             events::MusicAnalysisProgress,
             events::DeviceSyncProgress,
+            events::DeviceTagProgress,
             events::LibraryChanged,
             events::ClearPlayQueue,
             events::TracksEdited,

@@ -112,6 +112,17 @@ pub struct DeviceSyncProgress {
     pub converting: bool,
 }
 
+/// デバイスのタグの確認（`scan_device_tags`）・ライブラリへの反映（`import_device_tags`）の進捗（ADR-195）
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceTagProgress {
+    pub device_id: String,
+    /// 済んだ曲数
+    pub current: u32,
+    /// 読む・反映する曲数
+    pub total: u32,
+}
+
 /// 再スキャン・ライブラリフォルダの削除で、ライブラリのトラックが変わった
 ///
 /// 設定ウィンドウでの操作を、メインウィンドウの一覧（Queryのキャッシュ）に反映する。

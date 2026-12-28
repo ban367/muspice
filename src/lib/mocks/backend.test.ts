@@ -3707,6 +3707,50 @@ describe('転送先デバイス', () => {
     expect(await commands.planDeviceSync(device.id)).toMatchObject({ copyCount: 2 });
   });
 
+  it('デバイス側で変えられたタグを調べ、選んだ曲だけをライブラリへ反映する', async () => {
+    const device = await connectedDevice();
+    const { differences, cancelled } = await commands.scanDeviceTags(device.id);
+
+    expect(cancelled).toBe(false);
+    expect(differences.map((d) => d.trackId).sort()).toEqual(
+      [mockTrackId(2), mockTrackId(7), mockTrackId(8)].sort()
+    );
+    const byId = (index: number) => differences.find((d) => d.trackId === mockTrackId(index))!;
+    // 消された項目は、デバイスの値がない
+    expect(byId(2).fields).toEqual([
+      { field: 'year', library: expect.any(String), device: '2001-07-20' },
+      { field: 'trackNumber', library: expect.any(String), device: null }
+    ]);
+    // 2は同期する内容から外れていて、この同期でデバイスから削除される
+    expect(differences.filter((d) => d.lostBySync)).toEqual([byId(2)]);
+    expect(differences.filter((d) => d.libraryChanged)).toEqual([byId(8)]);
+    const progress = events.filter((e) => e.event === 'device-tag-progress');
+    expect(progress.map((e) => (e.payload as { current: number }).current)).toEqual([0, 1, 2, 3]);
+
+    const result = await commands.importDeviceTags(device.id, [mockTrackId(7)]);
+    expect(result).toMatchObject({ importedCount: 1, ratingCount: 1, failedCount: 0 });
+    const track = (await commands.getAllTracks()).find((t) => t.id === mockTrackId(7))!;
+    expect(track).toMatchObject({ genre: 'Night Drive', rating: 9 });
+
+    // 反映した曲は、もう一覧に出ない。タグの書き込みは、元に戻せる
+    const rest = await commands.scanDeviceTags(device.id);
+    expect(rest.differences.map((d) => d.trackId)).not.toContain(mockTrackId(7));
+    const [write] = await commands.getTagWriteHistory();
+    expect(write).toMatchObject({ id: result.undoId, kind: 'device', trackCount: 1 });
+    expect(await commands.undoTagWrite(result.undoId!)).toMatchObject({ restoredCount: 1 });
+  });
+
+  it('デバイスにない曲のタグは反映できず、理由を返す', async () => {
+    const device = await connectedDevice();
+    const result = await commands.importDeviceTags(device.id, [mockTrackId(1), mockTrackId(8)]);
+
+    expect(result).toMatchObject({ importedCount: 1, failedCount: 1, cancelled: false });
+    expect(result.errors[0]).toContain('デバイスに、この曲がありません');
+    await expect(commands.importDeviceTags(device.id, [])).rejects.toMatchObject({
+      code: 'VALIDATION'
+    });
+  });
+
   it('同期する対象がない・接続されていないデバイスは同期できない', async () => {
     const device = await connectedDevice();
     await commands.updateSyncDevice(device.id, { ...device, playlistIds: [] });

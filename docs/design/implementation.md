@@ -81,6 +81,7 @@ src-tauri/src/
 │   ├── album_art.rs       # アルバムアートの埋め込み・取り除き・情報の取得（ADR-035）
 │   ├── backup.rs          # ライブラリのデータのバックアップの保存・復元するファイルの確認と復元（ADR-073）、自動のバックアップの追加の保存先（ADR-180）
 │   ├── convert.rs         # 形式の変換（計画の取得・書き出し・置き換え・実行の状態。ADR-054）
+│   ├── device_tags.rs     # デバイス側で変えられたタグの確認と、ライブラリへの反映（ADR-195）
 │   ├── devices.rs         # 転送先デバイスの登録・設定・同期
 │   ├── import.rs
 │   ├── library_export.rs  # ライブラリの一覧の書き出し（XML・CSV）
@@ -118,6 +119,7 @@ src-tauri/src/
 ├── device.rs              # 転送先デバイスの記録（SQL）と同期の実行状態
 ├── device_manifest.rs     # デバイス側の管理ファイル（.muspice/manifest.json）
 ├── device_sync.rs         # デバイス上の配置と差分の計算（ファイルシステムに触れない）
+├── device_tags.rs         # デバイス側でタグが変えられた曲を見つける処理（ADR-195）
 ├── device_transfer.rs     # 同期の実行（削除・リネーム・コピー・プレイリストの書き出し）
 ├── diagnostics.rs         # panicと、画面で起きたエラーを、ログファイルに残す（panicフック・量の制限。ADR-089）
 ├── dock_menu.rs           # Dockのアイコンのメニュー（再生中の曲と再生の操作。macOSだけでコンパイルする。ADR-182）
@@ -177,6 +179,7 @@ src-tauri/src/
 │   ├── mod.rs             # 表（smart_playlists）の読み書き・曲の取得・通常のプレイリストとしての保存
 │   └── rules.rs           # 条件（検証・条件からのSQLの組み立て・ランダムな並び。ADR-042）
 ├── metadata.rs
+├── metadata/tag_compare.rs # 2つのファイルのタグを比べて、違う項目だけを写す処理（ADR-195）
 ├── metadata/tag_edit.rs   # タグの書き込みの前後の値（`TagEdit`）と、それを使って元に戻す処理（ADR-178）
 ├── mini_player.rs         # ミニプレーヤー（メインウィンドウの大きさの切り替えと、元の大きさの記録。ADR-046）
 ├── models.rs
@@ -269,6 +272,7 @@ src-tauri/src/
 - プレイリスト・オートプレイリストへの操作は、サイドバーのメニューとページで、同じものを呼ぶ: 削除は`#lib/utils/playlistActions`の`deletePlaylistWithConfirm`・`deleteSmartPlaylistWithConfirm`（確認の文は1つ。消したものの画面を開いていたら、プレイリストの一覧へ移る）、M3U8への書き出しは`playlistExportDialog.open(target)`（`#lib/stores/playlistSidebar.svelte`。`(app)/+layout.svelte`が1か所で表示する）、名前と説明の編集は`playlistInfoDialog`。曲の長さの合計は、`#lib/utils/trackTotals`の`trackTotals`を使う（自分で足さない）
 - サイドバーのオートプレイリストの一覧は`SidebarSmartPlaylists`、右クリックのメニューは`SmartPlaylistContextMenu`が表示する（ADR-127）。フォルダはなく、並び順（`playlistSidebar.smartSort`）はプレイリストとは別に覚える。手動の間のドラッグは、専用の種類のデータ（`application/x-muspice-smart-playlist-id`）で運ぶ。クエリとミューテーションは`#lib/queries/smartPlaylists`（キーは`queryKeys.smartPlaylists`・`queryKeys.tracks.smartPlaylist(id)`）
 - サイドバーの転送先デバイスの右クリックのメニュー（名前の変更・取り出し・登録の解除）は`DeviceContextMenu`が表示する。デバイスのページの見出しには同期のボタンだけを置き、転送先のフォルダは配置に置く（ADR-137）。設定の一部を変える時は、`deviceConfigOf`（`#lib/utils/devices`）で設定の全体を作って`update_sync_device`に渡す
+- 同期の確認の画面（`DeviceSyncDialog`）は、差分の後に、デバイス側で変えられたタグを調べ、違う曲を`DeviceTagDifferences`（チェックの付け外しと、選んだ曲の違う項目の表示）で出す。チェックした曲は、同期の前にライブラリへ反映し、済まなかった時は同期を始めない（ADR-195）。タグの書き込みの「元に戻す」付きの通知は、ダイアログの後ろに隠れるため、閉じた時に出す
 - コードの名前は`smart`（`smart_playlist`・`SmartPlaylist`・`SmartRules`・`smartPlaylistDialog`など）、画面の呼び方は「オートプレイリスト」（英語はAuto Playlist）にする（ADR-127）
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
   - 条件には、1段だけのまとまり（`kind: 'group'`。ADR-181）がある。条件の種類を見て回る時は、`rules.rules`を直に見ず、まとまりの中も1つずつ取り出す関数（Rustの`flat_rules`、フロントの`flatRules`・`flatDrafts`）を使う（まとまりの中の条件が抜けないように）

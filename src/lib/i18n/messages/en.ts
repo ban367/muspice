@@ -917,13 +917,14 @@ export const en: Messages = {
   },
 
   tagUndo: {
-    hint: 'You can undo the last 10 tag changes (track edits, multi-track edits, and Tag Tools). Fields changed again afterwards are left as they are. Rating and album art changes cannot be undone.',
+    hint: 'You can undo the last 10 tag changes (track edits, multi-track edits, Tag Tools, and tags from a device). Fields changed again afterwards are left as they are. Rating and album art changes cannot be undone.',
     empty: 'No tag changes yet',
     kinds: {
       single: 'Track edit',
       bulk: 'Multi-track edit',
       tools: 'Tag Tools',
-      undo: 'Undo'
+      undo: 'Undo',
+      device: 'Tags from a device'
     },
     tracks: (firstFileName, count) =>
       count > 1
@@ -2055,6 +2056,45 @@ export const en: Messages = {
       playlistsWritten: 'Playlists:',
       errors: 'Errors:',
       errorDetails: 'Error details:'
+    },
+
+    tagDifferences: {
+      title: 'Tags changed on the device',
+      hint: 'The tags of the checked tracks are copied to your Mac before the sync (audio and album art are not changed). Select a track to see what is different.',
+      scanning: 'Checking the tags on the device...',
+      scanningCount: (current, total) => `Checking the tags on the device... (${current}/${total})`,
+      stopScan: 'Stop Checking',
+      scanStopped:
+        'The check was stopped before it finished, so there may be more tracks changed on the device',
+      scanFailed: (message) => `Could not check the tags on the device: ${message}`,
+      scanAgain: 'Check Again',
+      unreadable: (count) =>
+        `The tags of ${plural(count, 'track', 'tracks')} could not be read, so they were not compared`,
+      selectAll: 'Select All',
+      selectedCount: (selected, total) =>
+        `${selected} of ${plural(total, 'track', 'tracks')} selected`,
+      selectTrack: (title) => `Copy the tags of "${title}" to your Mac`,
+      libraryChanged: 'Also changed on your Mac',
+      libraryChangedHint:
+        'The track on your Mac has also changed since the last sync. If you copy the tags, the following fields take the values from the device.',
+      lostCount: (count) =>
+        `This sync discards the device changes of ${plural(count, 'unchecked track', 'unchecked tracks')} (overwritten by the track on your Mac, or deleted from the device)`,
+      lostHint: 'If you do not copy the tags, this sync discards the changes on the device.',
+      field: 'Field',
+      library: 'Mac',
+      device: 'Device',
+      noValue: '(none)',
+      on: 'On',
+      start: 'Copy Tags and Start Sync',
+      importing: 'Copying the tags to your Mac...',
+      importingCount: (current, total) => `Copying the tags to your Mac... (${current}/${total})`,
+      imported: 'Tags copied to your Mac:',
+      ratingNotUndoable: 'Copied ratings cannot be undone (the other tags can)',
+      importFailed: (message) => `Could not copy the tags: ${message} (the sync has not started)`,
+      partiallyImported: (imported, failed) =>
+        `The tags of ${plural(failed, 'track', 'tracks')} could not be copied (${imported} copied). The sync has not started. Uncheck the tracks you do not want to copy, then sync again.`,
+      importStopped: (imported) =>
+        `Stopped copying the tags (${plural(imported, 'track', 'tracks')} copied). The sync has not started.`
     }
   }
 };

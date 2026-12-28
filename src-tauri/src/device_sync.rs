@@ -419,7 +419,7 @@ fn unique_path(desired: &str, is_free: impl Fn(&str) -> bool) -> String {
 /// サイズが同じで更新日時がちょうど1時間ずれた場合は、夏時間の切り替えによるずれ
 /// （ライブラリが外付けドライブのFAT32にある場合など）とみなす。更新日時を取得できない
 /// 場合は、サイズだけで判定する。
-fn is_source_unchanged(entry: &ManifestFile, file: &SourceFile) -> bool {
+pub(crate) fn is_source_unchanged(entry: &ManifestFile, file: &SourceFile) -> bool {
     if entry.size != file.size {
         return false;
     }
@@ -586,6 +586,7 @@ pub fn plan_sync(
                 modified_at: file.modified_at,
                 device_size: None,
                 transcode: None,
+                device_modified_at: None,
             });
             continue;
         }

@@ -90,7 +90,7 @@ impl TagField {
     ];
 
     /// この項目を書き換える時に、`apply_metadata`が触るタグの項目（すべて）
-    fn keys(self) -> &'static [ItemKey] {
+    pub(super) fn keys(self) -> &'static [ItemKey] {
         match self {
             Self::Title => &[ItemKey::TrackTitle],
             Self::Artist => &[ItemKey::TrackArtist],
@@ -544,7 +544,7 @@ impl OpenedTags {
 }
 
 /// この種類のタグに、この項目を書けるか
-fn can_hold(tag_type: TagType, key: ItemKey) -> bool {
+pub(super) fn can_hold(tag_type: TagType, key: ItemKey) -> bool {
     key.map_key(tag_type).is_some() || (tag_type == TagType::Ape && key == ItemKey::Bpm)
 }
 

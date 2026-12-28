@@ -593,6 +593,10 @@ fn copy_track(
         .as_ref()
         .and_then(modified_at_of)
         .or(op.modified_at);
+    // デバイスの側でタグが変えられたかを、後から見分けるために記録する（ADR-195）
+    let device_modified_at = fs::metadata(&dest)
+        .ok()
+        .and_then(|metadata| modified_at_of(&metadata));
     Ok(Some(match op.transcode {
         // 変換した曲は、元のファイルのサイズと、デバイス上のサイズ・変換の設定を記録する
         Some(transcode) => ManifestFile {
@@ -604,6 +608,7 @@ fn copy_track(
             modified_at,
             device_size: Some(written),
             transcode: Some(transcode.signature()),
+            device_modified_at,
         },
         None => ManifestFile {
             path: op.dest.clone(),
@@ -612,6 +617,7 @@ fn copy_track(
             modified_at,
             device_size: None,
             transcode: None,
+            device_modified_at,
         },
     }))
 }
@@ -884,6 +890,7 @@ mod tests {
                 modified_at: Some(1),
                 device_size: None,
                 transcode: None,
+                device_modified_at: None,
             }
         }
 
@@ -1100,6 +1107,7 @@ mod tests {
             modified_at: None,
             device_size: None,
             transcode: None,
+            device_modified_at: None,
         };
         let plan = SyncPlan {
             to_delete: vec![entry.clone()],
@@ -1360,6 +1368,7 @@ mod tests {
             modified_at: None,
             device_size: None,
             transcode: None,
+            device_modified_at: None,
         };
         let plan = SyncPlan {
             to_delete: vec![entry.clone()],

@@ -21,7 +21,12 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
+mod tag_compare;
 mod tag_edit;
+pub use tag_compare::{
+    RatingDifference, TagDifferences, TagValueDifference, compare_tags, copy_tag_differences,
+    read_comparable_tags,
+};
 use tag_edit::OpenedTags;
 pub use tag_edit::{TagEdit, TagField, undo_file_edit};
 
