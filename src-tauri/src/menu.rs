@@ -171,6 +171,8 @@ fn is_main_window_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
 ///
 /// - 曲の情報の編集画面を開いている間は、送らずに編集画面を前面に出す（メインウィンドウは、覆いを重ねて
 ///   操作を受け付けない。その上にダイアログを開かない。ADR-094）
+/// - メインウィンドウにOSのダイアログ（ファイルを選ぶ・削除の確認など）を出している間は、送らない
+///   （ダイアログの後ろで、別の画面が開いてしまう。アプリの中のダイアログは、画面の側が確かめる。ADR-156）
 /// - ほかは、メインウィンドウを前面に出してから送る（メニューバーに常駐して隠している間・最小化している間に
 ///   選ぶと、見えない所でダイアログが開いてしまう）
 pub fn send_to_main_window<R: Runtime, E: Event + serde::Serialize + Clone>(
@@ -185,9 +187,47 @@ pub fn send_to_main_window<R: Runtime, E: Event + serde::Serialize + Clone>(
         return;
     }
     tray::show_main_window(app);
+    if has_system_dialog(app) {
+        return;
+    }
     if let Err(e) = event.emit(app) {
         log::warn!("Failed to send a menu event to the main window: {}", e);
     }
+}
+
+/// メインウィンドウに、OSのダイアログを出しているか（メインスレッドから呼ぶ）
+///
+/// OSのダイアログは、Rust側のコマンド（ファイルを選ぶ）と画面（削除の確認）の両方が開く。開く側に印を
+/// 持たせず、ウィンドウにシートが付いているかをOSに尋ねる。
+#[cfg(target_os = "macos")]
+fn has_system_dialog<R: Runtime>(app: &AppHandle<R>) -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWindow};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    // ウィンドウに付けずに出したダイアログ
+    if NSApplication::sharedApplication(mtm)
+        .modalWindow()
+        .is_some()
+    {
+        return true;
+    }
+    let Some(window) = app
+        .get_webview_window(tray::MAIN_WINDOW)
+        .and_then(|window| window.ns_window().ok())
+    else {
+        return false;
+    };
+    // SAFETY: Tauriが返す、メインウィンドウの`NSWindow`。メインスレッドで、この間だけ使う
+    unsafe { window.cast::<NSWindow>().as_ref() }
+        .is_some_and(|window| window.attachedSheet().is_some())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn has_system_dialog<R: Runtime>(_app: &AppHandle<R>) -> bool {
+    false
 }
 
 /// メニューの文言

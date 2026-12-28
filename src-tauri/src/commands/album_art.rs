@@ -7,7 +7,7 @@
 //! （再スキャンで、自分の書き込みを外部の変更として読み直さないため）。
 
 use super::metadata_cmd::{BulkUpdateResult, file_state_of};
-use super::{file_dialog, run_blocking};
+use super::run_blocking;
 use crate::error::{AppError, AppResult};
 use crate::events::TracksEdited;
 use crate::held::Held;
@@ -25,7 +25,8 @@ use crate::validation::validate_track_id;
 use serde::Serialize;
 use specta::Type;
 use std::path::Path;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 /// 1回のトランザクションで記録するトラック数（メタデータの一括編集と同じ）
@@ -118,10 +119,17 @@ pub async fn get_album_art_info(
 /// 画像（JPEG・PNG、10MBまで）を確かめて預かり、見本の画像と印を返す。選び直すと、前の画像は捨てる。
 /// 画像を選ばなかった場合はNoneを返す。
 #[tauri::command]
-pub async fn pick_album_art(app: AppHandle) -> AppResult<Option<PickedAlbumArt>> {
+pub async fn pick_album_art(
+    window: WebviewWindow,
+    app: AppHandle,
+) -> AppResult<Option<PickedAlbumArt>> {
     run_blocking(move || {
         let labels = Labels::for_language(crate::menu::current_language(&app));
-        let Some(file) = file_dialog(&app)
+        // 編集画面の上に出す（メインウィンドウの上に出すと、手前にある編集画面に隠れる）
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_parent(&window)
             .set_title(labels.pick_title)
             .add_filter(labels.filter, &["jpg", "jpeg", "png"])
             .blocking_pick_file()
