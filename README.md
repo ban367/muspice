@@ -14,7 +14,7 @@ macOS向けのデスクトップ音楽管理アプリケーション。手元の
 
 ## 対応するOS
 
-macOSだけに対応しています。Linuxは、CIでビルドとテストを通していますが、動作は保証しません。Windowsには対応していません（[設計判断](docs/design/decisions.md)のADR-090）。
+macOS（13.3以降）だけに対応しています。Linuxは、CIでビルドとテストを通していますが、動作は保証しません。Windowsには対応していません（[設計判断](docs/design/decisions.md)のADR-090）。
 
 ## 技術スタック
 

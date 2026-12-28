@@ -734,7 +734,7 @@ GitHubの操作:
 - Build Testもmainへのpushで走らせ、ビルド用（releaseのプロファイル）のキャッシュをmainに作る（PRでしか走らせなかった時は、mainにキャッシュがなく、新しいPRでは毎回キャッシュなしでビルドしていた）
 - どのジョブにも`timeout-minutes`を付ける（普段の数倍。Frontend Checkは15分、Rustのジョブは45分、Xcode 27のジョブは60分、`audit.yml`は15分、`node-version.yml`は10分）。付けないと、止まったジョブが既定の6時間まで走り続ける
 
-対応するOSはmacOSだけ（ADR-090）で、配布の対象（`tauri.conf.json`の`bundle.targets`）は`app`・`dmg`。CIのビルドテストはLinuxで行うため、`tauri.linux.conf.json`で、Linuxの配布物を`.deb`だけにしている（ビルドが通ることの確認。macOSの配布物のビルドは、リリース用のワークフロー（#303）で行う）。
+対応するOSはmacOSだけ（ADR-090）で、配布の対象（`tauri.conf.json`の`bundle.targets`）は`app`・`dmg`、最小の版は13.3（`macOS.minimumSystemVersion`。画面のコードが前提にするSafari 16.4に合わせる。ViteやTailwind CSSの前提が変わったら、見直す）。CIのビルドテストはLinuxで行うため、`tauri.linux.conf.json`で、Linuxの配布物を`.deb`だけにしている（ビルドが通ることの確認。macOSの配布物のビルドは、リリース用のワークフロー（#303）で行う）。
 
 Linuxでは、Tauriの依存に加えて、再生エンジンの出力（`cpal`のALSA）のために`libasound2-dev`を入れる（パッケージを変えたら、`scripts/cloud-setup.sh`も変える）。libopusのビルドにはcmakeが要る（GitHubのランナーには入っている。手元のmacOSでは`brew install cmake`）。
 
