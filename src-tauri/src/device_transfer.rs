@@ -8,7 +8,7 @@
 //! - コピーは`std::fs::copy`を使わず、読み書きを自分で行う。macOSの`fs::copy`は拡張属性も
 //!   コピーするため、FAT32・exFATでは`._`で始まるファイルができ、機器によっては曲として
 //!   表示されてしまう。進捗の通知と、ファイルの途中での中止もできる
-//! - コピーは別名（`.part`）に書いてから置き換える（中断しても、壊れたファイルを曲として残さない）
+//! - コピーは別名（`copy_temp`）に書いてから置き換える（中断しても、壊れたファイルを曲として残さない）
 //! - 変換してコピーする曲（ADR-118）は、デバイスの同じフォルダの一時的な名前に変換してから置き換える
 //!   （`transcode::convert_file`。タグ・アルバムアートも写す）
 //! - ファイル単位の失敗は記録して続ける。デバイスが外れた場合は中止する
@@ -31,9 +31,6 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-/// コピー中の一時ファイルの接尾辞
-const TEMP_SUFFIX: &str = ".part";
 
 /// コピーの読み書きの単位
 const COPY_BUFFER_SIZE: usize = 1024 * 1024;
@@ -171,18 +168,11 @@ impl Device<'_> {
     }
 }
 
-/// 一時ファイルのパス（ファイル名に`.part`を足す）
-fn temp_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(TEMP_SUFFIX);
-    path.with_file_name(name)
-}
-
 /// ファイルを別名で書いてから置き換える
 ///
-/// 一時ファイルの名前にシンボリックリンクなどが置かれていても、たどらずに作り直す
-/// （`create_temp_file`）。置き換え（`rename`）も、置き換え先がリンクならリンク自体を
-/// 置き換える。`write`がfalseを返した（中止された）場合と失敗した場合は、一時ファイルを
+/// 一時ファイルは、呼ぶたびに違う名前（`copy_temp::path_beside`）で、新しく作る（`create_new`。
+/// リンクをたどらない）。置き換え（`rename`）も、置き換え先がリンクならリンク自体を置き換える。
+/// `write`がfalseを返した（中止された）場合と失敗した場合は、一時ファイルを
 /// 消す。置き換えたらtrueを返す。
 ///
 /// 置き換える前に、ディスクへ書き出す（`sync_all`）。管理ファイルはディスクへ書き出してから置き換える
@@ -192,7 +182,7 @@ fn write_atomically(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<bool>,
 ) -> io::Result<bool> {
-    let temp = temp_path(path);
+    let temp = crate::copy_temp::path_beside(path);
     let result = create_temp_file(&temp).and_then(|mut file| {
         let completed = write(&mut file)?;
         if completed {
@@ -299,7 +289,8 @@ pub fn execute_plan(
     let mut outcome = TransferOutcome::default();
     let is_cancelled = || cancel.load(Ordering::SeqCst);
 
-    // 前の同期が異常終了して残った、変換の途中のファイルを消す
+    // 前の同期が異常終了して残った、コピー・変換の途中のファイルを消す
+    remove_stale_copies(&device, plan);
     if plan.to_copy.iter().any(|op| op.transcode.is_some()) {
         remove_stale_conversions(&device, plan);
         remove_stale_decodes(&decode_temp_dir(), STALE_DECODE_AGE);
@@ -651,20 +642,24 @@ fn remove_stale_conversions(device: &Device, plan: &SyncPlan) {
         .filter_map(|dest| dest.parent().map(Path::to_path_buf))
         .collect();
     for dir in dirs {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.filter_map(Result::ok) {
-            let is_stale = entry.file_name().to_str().is_some_and(is_conversion_temp)
-                && entry.file_type().is_ok_and(|kind| kind.is_file());
-            if is_stale && fs::remove_file(entry.path()).is_ok() {
-                log::info!(
-                    "Removed a leftover conversion file from the device: {}",
-                    entry.path().display()
-                );
-            }
-        }
+        crate::copy_temp::remove_matching_files(&dir, is_conversion_temp, Duration::ZERO);
     }
+}
+
+/// 前の同期が異常終了して残った、コピーの途中のファイルを、デバイスから消す
+///
+/// 見るのは、この同期で書き込むフォルダだけ（止まったファイルは、次の同期で同じフォルダへ
+/// もう一度コピーする）。
+fn remove_stale_copies(device: &Device, plan: &SyncPlan) {
+    let dests: Vec<PathBuf> = plan
+        .to_copy
+        .iter()
+        .map(|op| &op.dest)
+        .chain(plan.extras_to_copy.iter().map(|op| &op.dest))
+        .chain(plan.playlists.iter().map(|op| &op.path))
+        .filter_map(|dest| device.resolve(dest, false).ok())
+        .collect();
+    crate::copy_temp::remove_leftovers(dests.iter().map(PathBuf::as_path), Duration::ZERO);
 }
 
 /// 異常終了で残った、デコードした音声（`{UUID}.caf`。大きい）を、Macの一時フォルダから消す
@@ -825,6 +820,19 @@ mod tests {
     use crate::device_sync::{PlaylistEntry, PlaylistOp, RenameOp};
     use crate::test_support::TempDir;
 
+    /// フォルダの直下に残っている、書きかけのファイル
+    fn part_files(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "part")
+            })
+            .collect()
+    }
+
     /// 元のファイルを置くフォルダと、デバイスのフォルダ
     struct Fixture {
         _dir: TempDir,
@@ -860,6 +868,7 @@ mod tests {
                 transcode: None,
                 device_size: content.len() as i64,
                 replaces: None,
+                frees: 0,
             }
         }
 
@@ -943,7 +952,10 @@ mod tests {
             Some("two!")
         );
         // 一時ファイルは残らない
-        assert_eq!(fixture.read("Artist/Album/01 One.mp3.part"), None);
+        assert_eq!(
+            part_files(&fixture.root.join("Artist/Album")),
+            [] as [PathBuf; 0]
+        );
 
         let saved = read_manifest(&fixture.root).unwrap().unwrap();
         assert_eq!(saved.device_id, "device-1");
@@ -988,6 +1000,7 @@ mod tests {
                 dest: "Artist/Album/01 One.lrc".to_string(),
                 size: 12,
                 modified_at: Some(1),
+                frees: 0,
             }],
             extras_to_delete: vec![old_entry.clone()],
             ..SyncPlan::default()
@@ -1031,6 +1044,7 @@ mod tests {
                 dest: "Artist/Album/cover.jpg".to_string(),
                 size: 3,
                 modified_at: Some(1),
+                frees: 0,
             }],
             ..SyncPlan::default()
         };
@@ -1162,7 +1176,10 @@ mod tests {
         assert_eq!(outcome.copied_count, 1);
         assert_eq!(outcome.errors.len(), 1);
         assert_eq!(fixture.read("Artist/Album/01 Missing.mp3"), None);
-        assert_eq!(fixture.read("Artist/Album/01 Missing.mp3.part"), None);
+        assert_eq!(
+            part_files(&fixture.root.join("Artist/Album")),
+            [] as [PathBuf; 0]
+        );
         assert_eq!(fixture.saved_paths(), ["Artist/Album/02 Two.mp3"]);
     }
 
@@ -1223,7 +1240,7 @@ mod tests {
 
         assert_eq!(written, None);
         assert!(!dest.exists());
-        assert!(!temp_path(&dest).exists());
+        assert_eq!(part_files(&fixture.root), [] as [PathBuf; 0]);
     }
 
     #[test]
@@ -1363,25 +1380,27 @@ mod tests {
         assert!(!outside.join("Album").exists());
     }
 
-    #[cfg(unix)]
+    /// 前の同期が異常終了して残ったコピーの途中のファイルは、書き込むフォルダから消す。利用者が置いた
+    /// `.part`のファイルには触れない
     #[test]
-    fn test_does_not_follow_symlinks_at_temp_paths() {
+    fn test_removes_leftover_copies_and_keeps_users_part_files() {
         let fixture = Fixture::new();
-        // 一時ファイルの名前で、デバイスのフォルダの外を指すシンボリックリンクがある
-        // （曲はあるファイルを、プレイリストはまだないファイルを指す）
-        let secret = fixture.library.join("secret.txt");
-        let missing = fixture.library.join("created.txt");
-        fs::write(&secret, "secret").unwrap();
-        let song_temp = to_device_path(&fixture.root, "Artist/Album/01 One.mp3.part");
-        let playlist_temp = fixture.root.join("通勤.m3u8.part");
-        fs::create_dir_all(song_temp.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&secret, &song_temp).unwrap();
-        std::os::unix::fs::symlink(&missing, &playlist_temp).unwrap();
+        let song = to_device_path(&fixture.root, "Artist/Album/01 One.mp3");
+        let playlist = to_device_path(&fixture.root, "Playlists/通勤.m3u8");
+        let untouched = to_device_path(&fixture.root, "Other/Album/01 One.mp3");
+        let leftovers = [&song, &playlist, &untouched].map(|dest| {
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            let leftover = crate::copy_temp::path_beside(dest);
+            fs::write(&leftover, "half").unwrap();
+            leftover
+        });
+        let users_file = to_device_path(&fixture.root, "Artist/Album/01 One.mp3.part");
+        fs::write(&users_file, "mine").unwrap();
         let plan = SyncPlan {
             to_copy: vec![fixture.copy_op("t1", "Artist/Album/01 One.mp3", "one")],
             playlists: vec![PlaylistOp {
                 playlist_id: "p1".to_string(),
-                path: "通勤.m3u8".to_string(),
+                path: "Playlists/通勤.m3u8".to_string(),
                 entries: vec![],
             }],
             ..SyncPlan::default()
@@ -1389,41 +1408,13 @@ mod tests {
 
         let outcome = fixture.execute(fixture.manifest(vec![]), &plan);
 
-        // リンクを消して書き直すため、転送は成功し、リンク先は変わらない
         assert_eq!((outcome.copied_count, outcome.playlist_count), (1, 1));
         assert!(outcome.errors.is_empty());
-        assert_eq!(fs::read_to_string(&secret).unwrap(), "secret");
-        assert!(!missing.exists());
-        assert_eq!(
-            fixture.read("Artist/Album/01 One.mp3").as_deref(),
-            Some("one")
-        );
-        assert_eq!(fixture.read("通勤.m3u8").as_deref(), Some("#EXTM3U\r\n"));
-        assert!(fs::symlink_metadata(&song_temp).is_err());
-        assert!(fs::symlink_metadata(&playlist_temp).is_err());
-    }
-
-    #[test]
-    fn test_copy_fails_when_temp_path_is_a_folder() {
-        let fixture = Fixture::new();
-        // 一時ファイルの名前でフォルダがある（消さずに、そのファイルを失敗にする）
-        let temp = to_device_path(&fixture.root, "Artist/Album/01 One.mp3.part");
-        fs::create_dir_all(&temp).unwrap();
-        let plan = SyncPlan {
-            to_copy: vec![
-                fixture.copy_op("t1", "Artist/Album/01 One.mp3", "one"),
-                fixture.copy_op("t2", "Artist/Album/02 Two.mp3", "two"),
-            ],
-            ..SyncPlan::default()
-        };
-
-        let outcome = fixture.execute(fixture.manifest(vec![]), &plan);
-
-        assert_eq!(outcome.copied_count, 1);
-        assert_eq!(outcome.errors.len(), 1);
-        assert!(temp.is_dir());
-        assert_eq!(fixture.read("Artist/Album/01 One.mp3"), None);
-        assert_eq!(fixture.saved_paths(), ["Artist/Album/02 Two.mp3"]);
+        assert!(!leftovers[0].exists() && !leftovers[1].exists());
+        // この同期で書き込まないフォルダは、見ない
+        assert!(leftovers[2].exists());
+        assert_eq!(fs::read_to_string(&users_file).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(&song).unwrap(), "one");
     }
 
     #[test]
@@ -1503,6 +1494,7 @@ mod tests {
                 transcode: Some(transcode),
                 device_size: 1000,
                 replaces: None,
+                frees: 0,
             }],
             ..SyncPlan::default()
         };
@@ -1666,6 +1658,7 @@ mod tests {
                 transcode: Some(Transcode { bitrate_kbps: 128 }),
                 device_size: 1000,
                 replaces: None,
+                frees: 0,
             }
         };
         let plan = SyncPlan {

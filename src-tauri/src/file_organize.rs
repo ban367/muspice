@@ -45,9 +45,6 @@ const UNKNOWN_GENRE: &str = "Unknown Genre";
 /// 歌詞ファイルの拡張子（大文字と小文字は区別しない）
 pub(crate) const LYRICS_EXTENSION: &str = "lrc";
 
-/// コピー中の一時ファイルの接尾辞
-const TEMP_SUFFIX: &str = ".part";
-
 /// 中身がこれらだけのフォルダは、空とみなして消す（OSが作る、表示用のファイル）
 const JUNK_FILE_NAMES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
@@ -742,16 +739,13 @@ pub(crate) fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 
 /// ファイルをコピーする（コピー先に何かあれば、上書きせずに失敗する）
 ///
-/// 別名（`.part`）に書いてから、`move_no_replace`で置く（途中で止まっても、書きかけのファイルを
-/// 曲として残さない。書いている間にコピー先へファイルが置かれても、上書きしない）。一時ファイルの
-/// 名前にリンクが置かれていても、たどらない（`create_temp_file`）。`std::fs::copy`は使わない
+/// 別名（`copy_temp::path_beside`）に書いてから、`move_no_replace`で置く（途中で止まっても、書きかけのファイルを
+/// 曲として残さない。書いている間にコピー先へファイルが置かれても、上書きしない）。`std::fs::copy`は使わない
 /// （macOSでは拡張属性（ダウンロードしたファイルの検疫の印など）もコピーするため。デバイスへの転送と
 /// 同じ）。更新日時は、元のファイルに合わせる。
 /// @returns コピーしたバイト数
 pub(crate) fn copy_no_replace(from: &Path, to: &Path, buffer: &mut [u8]) -> io::Result<u64> {
-    let mut name = to.file_name().unwrap_or_default().to_os_string();
-    name.push(TEMP_SUFFIX);
-    let temp = to.with_file_name(name);
+    let temp = crate::copy_temp::path_beside(to);
 
     let written = (|| {
         let mut reader = fs::File::open(from)?;

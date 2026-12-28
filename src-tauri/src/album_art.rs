@@ -1,7 +1,6 @@
 //! アルバムアートの配信（`albumart`カスタムプロトコル）
 //!
-//! WebViewは`albumart://localhost/<トラックID>`（Windowsでは
-//! `http://albumart.localhost/<トラックID>`）を`<img>`の`src`に指定して画像を読み込む。
+//! WebViewは`albumart://localhost/<トラックID>`を`<img>`の`src`に指定して画像を読み込む。
 //! base64に変換してIPCで渡す方式と比べ、画像をバイト列のまま返せ、フロントエンドに
 //! 画像データを溜め込む必要もない。
 //!

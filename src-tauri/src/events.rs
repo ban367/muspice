@@ -158,6 +158,14 @@ pub struct TrackEditorChanged {
     pub open: bool,
 }
 
+/// 保存していない変更があるため、ウィンドウを閉じるのを止めた（ADR-193）
+///
+/// `window`（ウィンドウのラベル）の画面が、破棄するかを確かめてから閉じる。
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct WindowCloseBlocked {
+    pub window: String,
+}
+
 /// メニュー「Muspice について」: Aboutダイアログを表示する
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct ShowAboutDialog;

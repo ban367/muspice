@@ -436,7 +436,7 @@ pub fn send_playback_control<R: Runtime>(app: &AppHandle<R>, control: PlaybackCo
 }
 
 /// トレイのメニューの項目が選ばれた時の処理（トレイの項目でなければ`false`）
-pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+pub fn handle_menu_event(app: &AppHandle, id: &str) -> bool {
     let control = match id {
         ITEM_TOGGLE => PlaybackControl::Toggle,
         ITEM_NEXT => PlaybackControl::Next,
@@ -445,7 +445,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
             // 項目のチェックは、押した時点で切り替わる。保存できるまでは、今の状態の表示へ戻しておく
             // （保存できたら、`set_favorite`が`refresh_favorite`で反映する）
             refresh_menu(app);
-            match app.state::<TrayState<R>>().toggled_favorite() {
+            match app.state::<TrayState<tauri::Wry>>().toggled_favorite() {
                 Some(control) => control,
                 // 押すまでの間に、再生中の曲がなくなった
                 None => return true,
@@ -456,7 +456,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
             return true;
         }
         ITEM_QUIT => {
-            app.exit(0);
+            crate::quit_guard::quit(app);
             return true;
         }
         _ => return false,

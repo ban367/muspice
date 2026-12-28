@@ -12,6 +12,7 @@ use crate::library::{get_default_title, to_count};
 use crate::metadata::{TagEdit, TagField, undo_file_edit, update_file_metadata, validate_metadata};
 use crate::models::{Metadata, Track};
 use crate::multi_value;
+use crate::quit_guard::{self, Work};
 use crate::state::AppState;
 use crate::tag_history::{
     TagHistory, TagWriteEntry, TagWriteKind, TagWriteRecorder, TagWriteSummary, TrackTagEdit,
@@ -276,6 +277,7 @@ pub async fn update_multiple_tracks_metadata(
 
     // ファイルの書き込みとバッチ書き込みはブロッキング処理用スレッドで行う
     run_blocking(move || {
+        let _work = quit_guard::begin(&app, Work::TagWrite);
         let updates: Vec<(&String, &Metadata)> =
             track_ids.iter().map(|id| (id, &metadata)).collect();
         let mut result = update_each_recorded(&app, TagWriteKind::Bulk, &updates)?;
@@ -332,6 +334,7 @@ pub async fn apply_metadata_changes(
         .collect();
 
     run_blocking(move || {
+        let _work = quit_guard::begin(&app, Work::TagWrite);
         let updates: Vec<(&String, &Metadata)> = changes
             .iter()
             .map(|change| (&change.track_id, &change.metadata))
@@ -478,6 +481,7 @@ pub async fn get_tag_write_history(app: AppHandle) -> AppResult<Vec<TagWriteSumm
 #[tauri::command]
 pub async fn undo_tag_write(id: String, app: AppHandle) -> AppResult<TagUndoResult> {
     run_blocking(move || {
+        let _work = quit_guard::begin(&app, Work::TagWrite);
         let mut result = undo_tag_write_blocking(
             app.state::<AppState>().inner(),
             app.state::<TagHistory>().inner(),

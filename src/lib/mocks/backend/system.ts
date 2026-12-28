@@ -23,6 +23,7 @@ export function systemHandlers(
   MockCommandHandlers,
   | 'logFrontendMessage'
   | 'takeStartupNotices'
+  | 'setWindowCloseGuard'
   | 'showInFolder'
   | 'copyTracks'
   | 'attachFilesToDrag'
@@ -39,6 +40,9 @@ export function systemHandlers(
       s.startupNotices = [];
       return taken;
     },
+    // 実装は、変更がある間、ウィンドウを閉じるのを止める。ブラウザでは止められないため、覚えずに受け取る
+    // （止めた知らせは、`__MUSPICE_MOCK__.emit('windowCloseBlocked', …)`で確かめる）
+    setWindowCloseGuard: () => null,
     showInFolder: (trackId) => {
       validateTrackId(trackId);
       console.info(`[mock] Reveal in file manager: ${findTrack(s, trackId).filePath}`);

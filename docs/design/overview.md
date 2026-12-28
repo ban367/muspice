@@ -31,7 +31,7 @@ Muspiceは、ローカル音楽ファイルをデスクトップで一元管理�
 
 ## 対応するOS
 
-- **macOS**だけに対応する（ADR-090）。配布の対象（`bundle.targets`）は、macOSのアプリ（`.app`）とディスクイメージ（`.dmg`）。最小のmacOSの版と、対応するCPU（Apple Silicon / Intel）は、リリースの準備（#303）で決める
+- **macOS**だけに対応する（ADR-090）。配布の対象（`bundle.targets`）は、macOSのアプリ（`.app`）とディスクイメージ（`.dmg`）。最小の版はmacOS 13.3（`macOS.minimumSystemVersion`。実機で確かめたのは、開発に使う新しいmacOSだけ）。対応するCPU（Apple Silicon / Intel）は、リリースの準備（#303）で決める
 - Linuxは、CIでチェック（fmt・clippy・テスト）と配布物（`.deb`）のビルドを通すが、動作は保証しない（実機で確かめていない）。OSに頼る機能（メディアキー・Now Playing・形式の変換・ウィンドウへのドロップ・ゴミ箱）は、macOSだけで動く
 - Windowsには対応しない（ビルドも確かめていない）
 

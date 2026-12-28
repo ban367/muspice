@@ -44,6 +44,7 @@
   import { useRemoveAlbumArtMutation, useSetAlbumArtMutation } from '#lib/queries/albumArt.js';
   import { formatDateTime, formatDuration, formatFileSize } from '#lib/utils/format.js';
   import { albumArtUrl } from '#lib/utils/albumArt.js';
+  import { guardWindowClose } from '#lib/utils/windowClose.svelte.js';
   import { toErrorMessage } from '#lib/stores/error.svelte.js';
   import { DiscardConfirm, TabPanel, Tabs, Icon } from '#lib/components/ui/index.js';
   import AlbumArt from './AlbumArt.svelte';
@@ -205,6 +206,9 @@
     return Object.keys(metadataFromForm(form, 'bulk')).length > 0;
   }
 
+  /** 閉じると失う変更があるか（保存した後の知らせを出している間は、もうない） */
+  const hasUnsavedChanges = $derived(notices === null && formLoaded && hasChanges());
+
   const canMovePrevious = $derived(
     onMove !== undefined && position !== null && position.index > 0 && !isSaving && formLoaded
   );
@@ -236,17 +240,19 @@
   let isConfirmingDiscard = $state(false);
 
   /**
-   * 編集画面を閉じる（Esc・「キャンセル」）。変えた内容がある時は、破棄するかを確かめてから閉じる
+   * 編集画面を閉じる（Esc・「キャンセル」・ウィンドウの閉じるボタン）。変えた内容がある時は、破棄するかを確かめてから閉じる
    * （歌詞・タグを入力した後に、弾みで押して失わないように）。保存の間は閉じない。
    */
   function requestClose() {
     if (isSaving) return;
-    if (notices === null && formLoaded && hasChanges()) {
+    if (hasUnsavedChanges) {
       isConfirmingDiscard = true;
       return;
     }
     onClose();
   }
+
+  guardWindowClose(() => isSaving || hasUnsavedChanges, requestClose);
 
   /**
    * 入力を検証して保存する
