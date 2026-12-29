@@ -16,13 +16,22 @@
     disabled?: boolean;
     /** タブの並びを出すか（出さない時は、選ばれている内容だけが出る） */
     showList?: boolean;
+    /** 外側の並べ方など（高さいっぱいに広げる時。Tailwindのクラス） */
+    class?: string;
     children: Snippet;
   }
 
-  let { value = $bindable(), tabs, disabled = false, showList = true, children }: Props = $props();
+  let {
+    value = $bindable(),
+    tabs,
+    disabled = false,
+    showList = true,
+    class: className,
+    children
+  }: Props = $props();
 </script>
 
-<Tabs.Root {value} onValueChange={(next) => (value = next as T)}>
+<Tabs.Root {value} class={className} onValueChange={(next) => (value = next as T)}>
   {#if showList}
     <Tabs.List>
       {#snippet child({ props })}
@@ -45,7 +54,7 @@
   @reference "../../../app.css";
 
   .tab-list {
-    @apply flex gap-1 mb-4 border-b border-border;
+    @apply flex gap-1 shrink-0 mb-4 border-b border-border;
   }
 
   .tab {

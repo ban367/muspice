@@ -2005,11 +2005,17 @@ export const ja = {
     connected: '接続中',
     disconnected: '未接続',
     disconnectedHint:
-      '転送先のフォルダが見つかりません。デバイスを接続してください。フォルダの場所が変わった場合は、下の「配置」の「転送先のフォルダ」で選び直せます',
+      '転送先のフォルダが見つかりません。デバイスを接続してください。フォルダの場所が変わった場合は、「設定」の「転送先のフォルダ」で選び直せます',
     freeSpace: (free: string, total: string) => `空き ${free} / ${total}`,
     lastSynced: (at: string) => `最終同期: ${at}`,
     neverSynced: 'まだ同期していません',
     sync: '同期',
+    /** ページのタブ（ADR-196） */
+    tabs: { sync: '同期', settings: '設定' },
+    syncing: '同期中',
+    /** サイドバーの、同期しているデバイスの進み具合（読み上げの名前） */
+    syncingPercent: (percent: number) => `同期中 ${percent}%`,
+    settingsLocked: '同期中は、設定を変えられません',
     /** サイドバーの右クリックのメニュー（ADR-137） */
     renameEllipsis: '名前を変更...',
     renameTitle: 'デバイス名を変更',
@@ -2070,10 +2076,17 @@ export const ja = {
     },
     transcodeBitrate: 'AACのビットレート',
 
-    syncDialog: {
+    syncView: {
       title: (name: string) => `「${name}」へ同期`,
+      /** 差分を調べる前（同期のボタンを押すまで、デバイスを読まない） */
+      idle: '「同期」を押すと、デバイスとの差分を調べます。内容を確かめてから、同期を始められます',
+      noSource: '「設定」で、同期する内容を選択してください',
+      otherDevice: 'ほかのデバイスを同期しています。終わってから、もう一度お試しください',
       planning: '差分を確認しています...',
       planFailed: (message: string) => `差分を確認できませんでした: ${message}`,
+      /** 調べた後に、ライブラリ・設定などが変わった（調べ直すまで、同期を始めない） */
+      outdated: '確認した後に、ライブラリかデバイスの内容が変わりました',
+      checkAgain: 'もう一度確認',
       copy: 'コピー',
       delete: '削除',
       rename: '名前の変更',
@@ -2109,15 +2122,21 @@ export const ja = {
       completed: '同期が完了しました',
       cancelled: '同期を中止しました',
       cancelledHint: 'コピー済みの曲はデバイスに残ります。もう一度同期すると、続きからコピーします',
-      copied: 'コピー:',
-      deleted: '削除:',
-      renamed: '名前の変更:',
-      playlistsWritten: 'プレイリスト:',
-      errors: 'エラー:',
-      errorDetails: 'エラー詳細:'
+      copied: 'コピー',
+      deleted: '削除',
+      renamed: '名前の変更',
+      playlistsWritten: 'プレイリスト',
+      errors: 'エラー',
+      errorDetails: 'エラー詳細:',
+      /** 終わった時の通知（ほかの画面を見ていることがあるため、デバイスの名前を付ける） */
+      completedNotice: (name: string) => `「${name}」への同期が完了しました`,
+      cancelledNotice: (name: string) => `「${name}」への同期を中止しました`,
+      errorsNotice: (name: string, count: number) =>
+        `「${name}」への同期が終わりました（エラー${count}件。デバイスのページで確認できます）`,
+      failedNotice: (name: string, reason: string) => `「${name}」: ${reason}`
     },
 
-    /** 同期の確認の画面の、デバイス側で変えられたタグ（ADR-195） */
+    /** デバイスのページの「同期」タブの、デバイス側で変えられたタグ（ADR-195） */
     tagDifferences: {
       title: 'デバイス側で変更されたタグ',
       hint: 'チェックした曲のタグを、同期の前にMacの曲へ反映します（音声とアルバムアートは変えません）。曲を選ぶと、違う内容を確認できます。',
@@ -2136,7 +2155,7 @@ export const ja = {
       libraryChanged: 'Mac側も変更あり',
       libraryChangedHint:
         '前回の同期の後に、Mac側の曲も変更されています。反映すると、次の項目はデバイス側の値になります。',
-      /** 反映しないと、デバイス側の変更がなくなる曲（一覧の下と、曲の詳細） */
+      /** 反映しないと、デバイス側の変更がなくなる曲（開始のボタンの横と、曲の内容） */
       lostCount: (count: number) =>
         `チェックしていない${count}曲は、この同期でデバイス側の変更がなくなります（Macの曲で上書きするか、デバイスから削除するため）`,
       lostHint: '反映しないと、この同期でデバイス側の変更がなくなります。',
@@ -2149,7 +2168,7 @@ export const ja = {
       importing: 'デバイス側のタグをMacへ反映しています...',
       importingCount: (current: number, total: number) =>
         `デバイス側のタグをMacへ反映しています... (${current}/${total})`,
-      imported: 'Macへ反映したタグ:',
+      imported: 'Macへ反映したタグ',
       ratingNotUndoable: '反映した評価は、「元に戻す」の対象になりません（ほかのタグは戻せます）',
       /** 反映が済まなかった時は、同期を始めない（デバイス側の変更を上書きしないため） */
       importFailed: (message: string) =>

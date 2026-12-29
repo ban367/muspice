@@ -272,7 +272,11 @@ src-tauri/src/
 - プレイリスト・オートプレイリストへの操作は、サイドバーのメニューとページで、同じものを呼ぶ: 削除は`#lib/utils/playlistActions`の`deletePlaylistWithConfirm`・`deleteSmartPlaylistWithConfirm`（確認の文は1つ。消したものの画面を開いていたら、プレイリストの一覧へ移る）、M3U8への書き出しは`playlistExportDialog.open(target)`（`#lib/stores/playlistSidebar.svelte`。`(app)/+layout.svelte`が1か所で表示する）、名前と説明の編集は`playlistInfoDialog`。曲の長さの合計は、`#lib/utils/trackTotals`の`trackTotals`を使う（自分で足さない）
 - サイドバーのオートプレイリストの一覧は`SidebarSmartPlaylists`、右クリックのメニューは`SmartPlaylistContextMenu`が表示する（ADR-127）。フォルダはなく、並び順（`playlistSidebar.smartSort`）はプレイリストとは別に覚える。手動の間のドラッグは、専用の種類のデータ（`application/x-muspice-smart-playlist-id`）で運ぶ。クエリとミューテーションは`#lib/queries/smartPlaylists`（キーは`queryKeys.smartPlaylists`・`queryKeys.tracks.smartPlaylist(id)`）
 - サイドバーの転送先デバイスの右クリックのメニュー（名前の変更・取り出し・登録の解除）は`DeviceContextMenu`が表示する。デバイスのページの見出しには同期のボタンだけを置き、転送先のフォルダは配置に置く（ADR-137）。設定の一部を変える時は、`deviceConfigOf`（`#lib/utils/devices`）で設定の全体を作って`update_sync_device`に渡す
-- 同期の確認の画面（`DeviceSyncDialog`）は、差分の後に、デバイス側で変えられたタグを調べ、違う曲を`DeviceTagDifferences`（チェックの付け外しと、選んだ曲の違う項目の表示）で出す。チェックした曲は、同期の前にライブラリへ反映し、済まなかった時は同期を始めない（ADR-195）。タグの書き込みの「元に戻す」付きの通知は、ダイアログの後ろに隠れるため、閉じた時に出す
+- デバイスのページは、見出しと、「同期」（`DeviceSyncPanel`）・「設定」（`DeviceSettings`）の2つのタブに分ける（ADR-196）
+  - 同期の前の確認・進捗・結果は、`#lib/stores/deviceSync.svelte`の`deviceSync`が持つ（同時に扱うデバイスは1台）。差分は、見出しの「同期」を押した時だけ調べる（タブやページを開いただけでは、デバイスを読まない）
+  - 差分の後に、デバイス側で変えられたタグを調べ、違う曲を`DeviceTagDifferences`（チェックの付け外しと、選んだ曲の違う項目の表示）で出す。チェックした曲は、同期の前にライブラリへ反映し、済まなかった時は同期を始めない（ADR-195）
+  - 調べた後に、同期する内容が変わったら（設定・ライブラリの変更、デバイスを外した時）、`deviceSync.markOutdated`で確認を古くし、調べ直すまで同期を始めさせない。ライブラリの変更は、`invalidateSyncSummaries`から自動で伝わる（`onSyncContentsChanged`）。デバイスの設定を変える操作を足す時は、`markOutdated`を呼ぶ
+  - 同期している間は、そのデバイスの設定・名前の変更・取り出し・登録の解除を使えなくする（`deviceSync.isSyncingDevice`。Rust側も`BUSY`で断る）
 - コードの名前は`smart`（`smart_playlist`・`SmartPlaylist`・`SmartRules`・`smartPlaylistDialog`など）、画面の呼び方は「オートプレイリスト」（英語はAuto Playlist）にする（ADR-127）
 - オートプレイリスト（ADR-042）の編集画面（`SmartPlaylistDialog`。`smartPlaylistDialog.openNew()`・`openEdit(smartPlaylist)`で開く）は、入力（文字列のままの値。`RuleDraft`）と保存する条件（`SmartRules`）の変換・検証・説明文を`#lib/utils/smartPlaylist`の純粋な関数に分けている。条件に合う曲は、フロントエンドでは求めない（バックエンドの`get_smart_playlist_tracks`・`count_smart_playlist_tracks`を使う。`#lib/mocks/smartPlaylist`は、モックのバックエンドが同じ規則で求めるためのもの）。オートプレイリストの曲のクエリは、開くたびに取り直す（`useSmartPlaylistTracksQuery(id)`）
   - 条件には、1段だけのまとまり（`kind: 'group'`。ADR-181）がある。条件の種類を見て回る時は、`rules.rules`を直に見ず、まとまりの中も1つずつ取り出す関数（Rustの`flat_rules`、フロントの`flatRules`・`flatDrafts`）を使う（まとまりの中の条件が抜けないように）
@@ -289,8 +293,8 @@ src-tauri/src/
   - 取得の状態（読み込み中・失敗）は`QueryState`（`loading`と`error`を渡し、中身に、ある時・ない時の表示を書く）。取得に失敗した時に、ない時の文（「ありません」「見つかりません」）を出さない。数秒おきに取り直す画面・前のデータがある画面は、データがない時だけ`error`を渡す（取り直しの失敗で、表示を失敗に替えない）
   - 進み具合のバーは`ProgressBar`（`percent`と、読み上げ用の`label`。`size="large"`は、進み具合が主役の画面）。割合は`#lib/utils/progress`の`progressPercent(current, total)`で求める（全体が分からない間は0、100を超えない）
 - 時間のかかる処理（進み具合を出す・中止できる）の状態は、画面を閉じても続くかで、持ち方を決める（ADR-161）
-  - **閉じても続く処理は、ストアで持つ**（`stores/convert.svelte.ts`が手本。ほかに音量の解析・取り込み・曲の解析）。`isRunning`・`isCancelling`・`progress`を持ち、進み具合の通知は、メインウィンドウを表示している間、ストアが購読する。結果は、トーストで知らせる
-  - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・デバイスへの同期・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
+  - **閉じても続く処理は、ストアで持つ**（`stores/convert.svelte.ts`が手本。ほかに音量の解析・取り込み・曲の解析・デバイスへの同期）。`isRunning`・`isCancelling`・`progress`を持ち、進み具合の通知は、メインウィンドウを表示している間、ストアが購読する。結果は、トーストで知らせる
+  - **閉じると待てなくなる処理は、部品の中で持つ**（ファイルの整理・音楽フォルダの変更）。進み具合の通知は、`#lib/utils/listen`の`listenWhile(events.xxx, 受け取る関数, 処理)`で、処理の間だけ受け取る（`listen()`と`finally`の解除を、部品ごとに書かない）
   - 中止は、中止中の印（`isCancelling`など）を立ててからコマンドを呼び、**失敗したら、印を戻して知らせる**（もう一度押せるようにする。ストアは`handleError`、ダイアログは画面の中かトースト）。成功した時は、印を戻さない（処理が終わった時に戻す）
   - ページの見出し（アイコン・画面の名前・説明・右側の操作）は`PageHeader`。ライブラリの画面は`screen="favorites"`のように画面のIDを渡し、ほかの画面は`title`と`icon`を渡す。説明は`description`のスニペット、名前の後ろに並べるもの（曲数・ボタン）は中身に書く。`.page-header`・`.page-title`を画面ごとに書かない
 - ライブラリの画面（曲・アルバム・…・重複した曲・見つからない曲）の、パス・サイドバーの見出し・アイコン・名前は、`#lib/utils/libraryNav`の表に置く（ADR-160）。サイドバー（`Sidebar`）・ページの見出し（`PageHeader`）・設定の「サイドバーに表示する項目」は、この表から作る。アイコンは、形（`path`の`d`と`circle`）を表に置き、`Icon`が描く（ほかの所でも使う形は、`#lib/utils/icons`の表から使う）
@@ -385,7 +389,7 @@ src-tauri/src/
 ### 多言語化（i18n）
 
 - 画面に表示する文言は、コンポーネントに直接書かず`src/lib/i18n/messages/ja.ts`（正）と`en.ts`に定義し、`#lib/i18n/i18n.svelte`の`m`から読む（例: `m.common.cancel`、`m.common.trackCount(3)`）。英語は`Messages`型（`typeof ja`）にするため、キーの過不足は型チェックで分かる
-  - 使わなくなった文言は、定義からも消す。ソースから使っていないキーがあると、テストが落ちる（`#lib/testing/messageUsage`。ソースを文字列として読み、`m.common.cancel`の形の参照を集める。ADR-167）。グループは、`const messages = m.libraryFolders;`か`$derived(m.devices.syncDialog)`の形で受けた時だけ、その先の参照を追える（それ以外の形で受けると、グループの下のキーをすべて使っているとみなす）
+  - 使わなくなった文言は、定義からも消す。ソースから使っていないキーがあると、テストが落ちる（`#lib/testing/messageUsage`。ソースを文字列として読み、`m.common.cancel`の形の参照を集める。ADR-167）。グループは、`const messages = m.libraryFolders;`か`$derived(m.devices.syncView)`の形で受けた時だけ、その先の参照を追える（それ以外の形で受けると、グループの下のキーをすべて使っているとみなす）
   - 引数のある文言は関数にし、語順や単数形・複数形は言語ごとの関数で決める（文字列をつなげて文を作らない）
   - コンソールのログ（`console.*`）・Rustのログは英語で書き、言語の設定では切り替えない（利用者に表示しない）
 - `m`は読むたびに今の言語のメッセージを返す。テンプレート・`$derived`・イベント処理の中で読む。スクリプトの初期化時に文字列として取り出すと、言語を切り替えても変わらない（選択肢は値の配列にして、ラベルをテンプレートで`m`から読む。propsの既定値に文言を書かず、テンプレートで`??`で補う）

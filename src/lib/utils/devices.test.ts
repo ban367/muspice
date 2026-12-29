@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SyncDevice } from '#lib/types/models.js';
 import {
   deviceConfigOf,
+  hasSyncSource,
   isDeviceNameTooLong,
   isDeviceUpToDate,
   missingSpaceBytes,
@@ -45,6 +46,17 @@ describe('deviceConfigOf', () => {
       name: 'Walkman',
       playlistIds: ['p1']
     });
+  });
+});
+
+describe('hasSyncSource', () => {
+  const none = { syncAll: false, playlistIds: [], smartPlaylistIds: [] };
+
+  it('全曲か、1つ以上のプレイリスト・オートプレイリストを選んでいるかを返す', () => {
+    expect(hasSyncSource(none)).toBe(false);
+    expect(hasSyncSource({ ...none, syncAll: true })).toBe(true);
+    expect(hasSyncSource({ ...none, playlistIds: ['a'] })).toBe(true);
+    expect(hasSyncSource({ ...none, smartPlaylistIds: ['a'] })).toBe(true);
   });
 });
 

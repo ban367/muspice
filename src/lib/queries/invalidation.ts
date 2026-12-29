@@ -30,6 +30,23 @@ export function invalidateDeviceSelections(queryClient: QueryClient): void {
  */
 export function invalidateSyncSummaries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.syncSelectionSummaries });
+  for (const listener of syncContentListeners) listener();
+}
+
+const syncContentListeners = new Set<() => void>();
+
+/**
+ * デバイスが同期する内容が変わった（`invalidateSyncSummaries`）ことを受け取る
+ *
+ * 同期の前の確認（`#lib/stores/deviceSync.svelte`）が、調べた後の変更に気づくために使う
+ * （結果をキャッシュに持たないため、無効化では分からない）。
+ * @returns 受け取るのをやめる関数
+ */
+export function onSyncContentsChanged(listener: () => void): () => void {
+  syncContentListeners.add(listener);
+  return () => {
+    syncContentListeners.delete(listener);
+  };
 }
 
 /**

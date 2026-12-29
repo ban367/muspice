@@ -33,6 +33,13 @@ export function deviceConfigOf(
   };
 }
 
+/** 同期する内容を選んでいるか（全曲か、1つ以上のプレイリスト・オートプレイリスト） */
+export function hasSyncSource(
+  device: Pick<SyncDevice, 'syncAll' | 'playlistIds' | 'smartPlaylistIds'>
+): boolean {
+  return device.syncAll || device.playlistIds.length > 0 || device.smartPlaylistIds.length > 0;
+}
+
 /** デバイス名が長さの上限を超えているか */
 export function isDeviceNameTooLong(name: string): boolean {
   return [...name.trim()].length > MAX_DEVICE_NAME_LENGTH;

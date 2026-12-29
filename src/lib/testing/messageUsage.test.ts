@@ -3,13 +3,13 @@ import { findUnusedMessageKeys, messageKeys } from './messageUsage.js';
 import { en } from '#lib/i18n/messages/en.js';
 import { ja } from '#lib/i18n/messages/ja.js';
 
-const KEYS = ['common.cancel', 'common.save', 'devices.syncDialog.title', 'fields.title'];
+const KEYS = ['common.cancel', 'common.save', 'devices.syncView.title', 'fields.title'];
 
 describe('findUnusedMessageKeys', () => {
   it('`m.`から読んでいるキーは、使っている', () => {
     const unused = findUnusedMessageKeys(KEYS, ['<button>{m.common.cancel}</button>']);
 
-    expect(unused).toEqual(['common.save', 'devices.syncDialog.title', 'fields.title']);
+    expect(unused).toEqual(['common.save', 'devices.syncView.title', 'fields.title']);
   });
 
   it('別の名前の終わりの`m`・コメントの中の参照は、数えない', () => {
@@ -31,16 +31,16 @@ describe('findUnusedMessageKeys', () => {
   });
 
   it('グループを別名で受けた所は、別名からの参照を追う', () => {
-    const keys = ['devices.syncDialog.title', 'devices.syncDialog.done'];
+    const keys = ['devices.syncView.title', 'devices.syncView.done'];
 
     expect(
       findUnusedMessageKeys(keys, [
-        'const messages = $derived(m.devices.syncDialog);\nmessages.title'
+        'const messages = $derived(m.devices.syncView);\nmessages.title'
       ])
-    ).toEqual(['devices.syncDialog.done']);
+    ).toEqual(['devices.syncView.done']);
     expect(
-      findUnusedMessageKeys(keys, ['const messages = m.devices.syncDialog;\nmessages.done(1)'])
-    ).toEqual(['devices.syncDialog.title']);
+      findUnusedMessageKeys(keys, ['const messages = m.devices.syncView;\nmessages.done(1)'])
+    ).toEqual(['devices.syncView.title']);
   });
 
   it('別名からキーを式で選ぶ所・別名を関数へ渡す所は、グループの下のキーをすべて使っているとみなす', () => {

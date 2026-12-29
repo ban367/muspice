@@ -210,8 +210,8 @@ sequenceDiagram
 ```
 
 1. サイドバーの「デバイス」でフォルダを選んで登録する（`register_sync_device`。フォルダを選ぶダイアログはRust側が開き、名前はドライブ・フォルダの名前にする）。フォルダに管理ファイル（`.muspice/manifest.json`）を書く
-2. デバイスのページ（`(app)/devices/[id]`）で同期する内容（全曲・プレイリスト）と配置（転送先のフォルダ・書式）を選ぶ。変更はすぐに保存する（`update_sync_device`）。名前の変更・取り出し・登録の解除は、サイドバーのデバイスの右クリックのメニュー（`DeviceContextMenu`）で行う（ADR-137）。接続の状態は、ページを開いている間は5秒ごとに、それ以外はウィンドウに戻ったときに読み直す
-3. 「同期」で差分を調べて（`plan_device_sync`）確認のダイアログ（`DeviceSyncDialog`）に表示し、確認の後に同期する（`run_device_sync`）
+2. デバイスのページ（`(app)/devices/[id]`）の「設定」タブ（`DeviceSettings`）で同期する内容（全曲・プレイリスト）と配置（転送先のフォルダ・書式）を選ぶ。変更はすぐに保存する（`update_sync_device`）。名前の変更・取り出し・登録の解除は、サイドバーのデバイスの右クリックのメニュー（`DeviceContextMenu`）で行う（ADR-137）。接続の状態は、ページを開いている間は5秒ごとに、それ以外はウィンドウに戻ったときに読み直す
+3. 見出しの「同期」で差分を調べて（`plan_device_sync`）「同期」タブ（`DeviceSyncPanel`）に表示し、確認の後に同期する（`run_device_sync`）。状態はストア（`stores/deviceSync.svelte.ts`）が持ち、ほかの画面へ移っても続く。終わったら通知で知らせる（ADR-196）
 4. 差分は、同期する曲・プレイリストと管理ファイルを比べて決める（`device_sync::plan_sync`）。詳細は`detailed-design.md`
 5. 差分の後に、デバイス側でタグが変えられた曲を調べて（`scan_device_tags`）、同じダイアログの一覧に出す。チェックした曲は、同期の前に、タグだけをライブラリへ反映する（`import_device_tags`。ADR-195）
 

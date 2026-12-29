@@ -493,7 +493,7 @@ export interface SmartPlaylist {
 
 #### デバイス側で変えられたタグ（`device_tags.rs`・`commands/device_tags.rs`。ADR-195）
 
-同期の確認の画面（`DeviceSyncDialog`）が、差分の計算の後に`scan_device_tags`で調べて一覧に出し、チェックした曲だけを、`run_device_sync`の前に`import_device_tags`でライブラリへ反映する。音声とアルバムアートは変えない。
+デバイスのページの「同期」タブが、差分の計算の後に`scan_device_tags`で調べて一覧に出し、チェックした曲だけを、`run_device_sync`の前に`import_device_tags`でライブラリへ反映する。音声とアルバムアートは変えない。
 
 タグを読んで比べるのは、管理ファイルに記録のある曲（同期する内容から外れた曲を含む）のうち、次の曲だけ。
 

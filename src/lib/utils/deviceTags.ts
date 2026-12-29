@@ -1,5 +1,5 @@
 /**
- * デバイス側で変えられたタグの一覧（同期の確認の画面。ADR-195）の表示用のユーティリティ
+ * デバイス側で変えられたタグの一覧（デバイスのページの「同期」タブ。ADR-195）の表示用のユーティリティ
  */
 import type { DeviceTagDifference, TagField } from '#lib/types/models.js';
 import { m } from '#lib/i18n/i18n.svelte.js';

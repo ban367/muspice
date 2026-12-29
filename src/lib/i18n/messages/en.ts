@@ -1952,11 +1952,15 @@ export const en: Messages = {
     connected: 'Connected',
     disconnected: 'Not connected',
     disconnectedHint:
-      'The destination folder was not found. Connect the device. If the folder has moved, choose it again under "Destination Folder" in the Layout section below.',
+      'The destination folder was not found. Connect the device. If the folder has moved, choose it again under "Destination Folder" in Settings.',
     freeSpace: (free, total) => `${free} free of ${total}`,
     lastSynced: (at) => `Last sync: ${at}`,
     neverSynced: 'Not synced yet',
     sync: 'Sync',
+    tabs: { sync: 'Sync', settings: 'Settings' },
+    syncing: 'Syncing',
+    syncingPercent: (percent) => `Syncing ${percent}%`,
+    settingsLocked: 'The settings cannot be changed during a sync',
     /** Context menu in the sidebar (ADR-137) */
     renameEllipsis: 'Rename...',
     renameTitle: 'Rename Device',
@@ -2014,10 +2018,15 @@ export const en: Messages = {
     },
     transcodeBitrate: 'AAC bit rate',
 
-    syncDialog: {
+    syncView: {
       title: (name) => `Sync to "${name}"`,
+      idle: 'Press "Sync" to check the differences with the device. You can review them before the sync starts.',
+      noSource: 'Select what to sync in Settings',
+      otherDevice: 'Another device is syncing. Try again after it finishes.',
       planning: 'Checking the differences...',
       planFailed: (message) => `Could not check the differences: ${message}`,
+      outdated: 'The library or the device has changed since the check',
+      checkAgain: 'Check Again',
       copy: 'Copy',
       delete: 'Delete',
       rename: 'Rename',
@@ -2052,12 +2061,17 @@ export const en: Messages = {
       cancelled: 'Sync stopped',
       cancelledHint:
         'The tracks already copied stay on the device. Sync again to continue from where it stopped.',
-      copied: 'Copied:',
-      deleted: 'Deleted:',
-      renamed: 'Renamed:',
-      playlistsWritten: 'Playlists:',
-      errors: 'Errors:',
-      errorDetails: 'Error details:'
+      copied: 'Copied',
+      deleted: 'Deleted',
+      renamed: 'Renamed',
+      playlistsWritten: 'Playlists',
+      errors: 'Errors',
+      errorDetails: 'Error details:',
+      completedNotice: (name) => `Sync to "${name}" completed`,
+      cancelledNotice: (name) => `Stopped the sync to "${name}"`,
+      errorsNotice: (name, count) =>
+        `Sync to "${name}" finished with ${plural(count, 'error', 'errors')}. See the device page for details.`,
+      failedNotice: (name, reason) => `"${name}": ${reason}`
     },
 
     tagDifferences: {
@@ -2090,7 +2104,7 @@ export const en: Messages = {
       start: 'Copy Tags and Start Sync',
       importing: 'Copying the tags to your Mac...',
       importingCount: (current, total) => `Copying the tags to your Mac... (${current}/${total})`,
-      imported: 'Tags copied to your Mac:',
+      imported: 'Tags copied to your Mac',
       ratingNotUndoable: 'Copied ratings cannot be undone (the other tags can)',
       importFailed: (message) => `Could not copy the tags: ${message} (the sync has not started)`,
       partiallyImported: (imported, failed) =>

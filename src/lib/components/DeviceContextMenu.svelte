@@ -1,7 +1,8 @@
 <!--
   @component DeviceContextMenu
   サイドバーの転送先デバイスの右クリックのメニュー（ADR-137）。
-  名前の変更・取り出し（取り出せる時だけ）・登録の解除を置く。デバイスのページには、同期のボタンだけを置く。
+  名前の変更・取り出し（取り出せる時だけ）・登録の解除を置く。デバイスのページの見出しには、同期の
+  ボタンだけを置く。同期している間は、どれも使えなくする（Rust側も断る。ADR-196）。
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -14,6 +15,7 @@
     useRemoveSyncDeviceMutation,
     useUpdateSyncDeviceMutation
   } from '#lib/queries/devices.js';
+  import { deviceSync } from '#lib/stores/deviceSync.svelte.js';
   import { showSuccess } from '#lib/stores/error.svelte.js';
   import { deviceConfigOf, isDeviceNameTooLong } from '#lib/utils/devices.js';
   import { confirmDestructive, promptText } from '#lib/utils/dialog.svelte.js';
@@ -31,6 +33,7 @@
   const updateMutation = useUpdateSyncDeviceMutation();
   const ejectMutation = useEjectSyncDeviceMutation();
   const removeMutation = useRemoveSyncDeviceMutation();
+  const isSyncing = $derived(deviceSync.isSyncingDevice(device.id));
 
   async function handleRename() {
     // メニューを閉じるとこのコンポーネントは破棄されるため、使う値は先に取り出しておく
@@ -70,6 +73,7 @@
 
     try {
       await removeMutation.mutateAsync(id);
+      deviceSync.discard(id);
       showSuccess(m.devices.removed);
       if (isOpen) void goto(resolve('library/songs'));
     } catch {
@@ -81,11 +85,15 @@
 <BaseContextMenu {x} {y} {onClose}>
   <div class="menu-title">{device.name}</div>
   <div class="menu-subtitle">
-    {device.connected ? m.devices.connected : m.devices.disconnected}
+    {isSyncing
+      ? m.devices.syncing
+      : device.connected
+        ? m.devices.connected
+        : m.devices.disconnected}
   </div>
   <MenuSeparator />
 
-  <MenuItem onSelect={handleRename}>
+  <MenuItem onSelect={handleRename} disabled={isSyncing}>
     {#snippet icon()}
       <Icon name="edit" class="menu-icon" />
     {/snippet}
@@ -94,7 +102,10 @@
 
   <!-- 取り出せるのは、macOSで、`/Volumes`の下のドライブにあり、接続されているデバイス（ADR-113） -->
   {#if device.ejectable}
-    <MenuItem onSelect={handleEject} disabled={ejectMutation.isPending}>
+    <MenuItem
+      onSelect={handleEject}
+      disabled={ejectMutation.isPending || deviceSync.isUsingDevice(device.id)}
+    >
       {#snippet icon()}
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -113,7 +124,7 @@
 
   <MenuSeparator />
 
-  <MenuItem onSelect={handleRemove} danger>
+  <MenuItem onSelect={handleRemove} danger disabled={isSyncing}>
     {#snippet icon()}
       <svg
         xmlns="http://www.w3.org/2000/svg"
