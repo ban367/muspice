@@ -172,7 +172,7 @@ pub async fn import_device_tags(
 
     run_blocking(move || {
         let sync_state = app_handle.state::<DeviceSyncState>();
-        let _running = sync_state.begin().ok_or_else(sync_running)?;
+        let _running = sync_state.begin_sync(&device_id).ok_or_else(sync_running)?;
         let _work = quit_guard::begin(&app_handle, Work::TagWrite);
         let state = app_handle.state::<AppState>();
         let history = app_handle.state::<TagHistory>();

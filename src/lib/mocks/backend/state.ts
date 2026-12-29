@@ -202,6 +202,8 @@ export interface MockState {
   /** 転送先デバイス（connectedは「接続されているか」。外れた状態も再現する） */
   syncDevices: MockSyncDevice[];
   isSyncRunning: boolean;
+  /** 同期・タグの反映を実行中のデバイス（Rustの`DeviceSyncState`。タグの確認だけの間はnull） */
+  syncingDeviceId: string | null;
   isSyncCancelled: boolean;
   /** 形式の変換の実行の状態（同時に実行できる変換は1つ）と、書き出すフォルダを選ぶダイアログの結果 */
   conversionJob: { running: boolean; cancelled: boolean };
@@ -429,6 +431,7 @@ export function createMockState(options: MockBackendOptions): MockState {
     }
   ];
   s.isSyncRunning = false;
+  s.syncingDeviceId = null;
   s.isSyncCancelled = false;
   s.conversionJob = { running: false, cancelled: false };
   s.convertExportFolder = '/Users/mock/Export';

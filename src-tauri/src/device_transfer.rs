@@ -532,15 +532,16 @@ fn copy_extras(
             break;
         }
         let source = Path::new(&op.source);
+        // 曲と同じく、コピーを始める前の更新日時を記録する（`copy_track`）
+        let modified_at = fs::metadata(source)
+            .ok()
+            .and_then(|metadata| modified_at_of(&metadata))
+            .or(op.modified_at);
         let copied = device
             .resolve(&op.dest, true)
             .and_then(|dest| copy_file(source, &dest, &mut buffer, cancel, &mut |_| {}));
         match copied {
             Ok(Some(written)) => {
-                let modified_at = fs::metadata(source)
-                    .ok()
-                    .and_then(|metadata| modified_at_of(&metadata))
-                    .or(op.modified_at);
                 device.extras.insert(
                     path_key(&op.dest),
                     ManifestExtra {
@@ -570,6 +571,10 @@ fn copy_extras(
 }
 
 /// 1曲をコピーし、管理ファイルに記録する内容を返す（途中で中止された場合はNone）
+///
+/// 元のファイルのサイズ・更新日時は、コピーを始める前に読んで記録する。コピーの間にタグが
+/// 書き換えられると、デバイスには前の内容が入りうる。コピーの後に読むと、書き換えた後の状態を
+/// 「コピー済み」と記録し、新しいタグが次の同期でも届かない（前の状態なら、次の同期でコピーし直す）。
 fn copy_track(
     device: &Device,
     op: &CopyOp,
@@ -578,6 +583,7 @@ fn copy_track(
     on_bytes: &mut dyn FnMut(i64),
 ) -> io::Result<Option<ManifestFile>> {
     let source = Path::new(&op.source);
+    let source_state = fs::metadata(source)?;
     let dest = device.resolve(&op.dest, true)?;
     let written = match op.transcode {
         Some(transcode) => transcode_file(source, &dest, transcode, cancel)?,
@@ -587,12 +593,7 @@ fn copy_track(
         return Ok(None);
     };
 
-    // 差分の計算の後に元のファイルが変わっていた場合に備えて、コピーした内容の状態を記録する
-    let metadata = fs::metadata(source).ok();
-    let modified_at = metadata
-        .as_ref()
-        .and_then(modified_at_of)
-        .or(op.modified_at);
+    let modified_at = modified_at_of(&source_state).or(op.modified_at);
     // デバイスの側でタグが変えられたかを、後から見分けるために記録する（ADR-195）
     let device_modified_at = fs::metadata(&dest)
         .ok()
@@ -602,9 +603,7 @@ fn copy_track(
         Some(transcode) => ManifestFile {
             path: op.dest.clone(),
             track_id: op.track_id.clone(),
-            size: metadata.map_or(op.size, |metadata| {
-                i64::try_from(metadata.len()).unwrap_or(i64::MAX)
-            }),
+            size: i64::try_from(source_state.len()).unwrap_or(i64::MAX),
             modified_at,
             device_size: Some(written),
             transcode: Some(transcode.signature()),
@@ -1163,6 +1162,53 @@ mod tests {
         let saved = read_manifest(&fixture.root).unwrap().unwrap();
         assert_eq!(saved.files.len(), 1);
         assert_eq!(saved.files[0].size, 11);
+    }
+
+    /// コピーの途中でタグが書き換えられた曲は、コピーを始める前の状態を記録する（次の同期でコピーし直す）
+    #[test]
+    fn test_source_replaced_during_copy_is_recorded_with_the_state_before_the_copy() {
+        let fixture = Fixture::new();
+        let op = fixture.copy_op("t1", "01 One.mp3", "old tags");
+        let source = Path::new(&op.source);
+        let set_modified_at = |path: &Path, seconds: u64| {
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        };
+        set_modified_at(source, 1_000);
+        let device = Device {
+            root: &fixture.root,
+            canonical_root: fixture.root.canonicalize().unwrap(),
+            device_id: "device-1".to_string(),
+            version: 1,
+            files: BTreeMap::new(),
+            playlists: BTreeMap::new(),
+            extras: BTreeMap::new(),
+        };
+
+        // 1バイト書いたところで、サイズの同じ別の内容に置き換える（タグの保存と同じく、別のファイルを
+        // 書いてから名前を変える）
+        let mut is_replaced = false;
+        let entry = copy_track(
+            &device,
+            &op,
+            &mut [0u8; 1],
+            &AtomicBool::new(false),
+            &mut |_| {
+                if !is_replaced {
+                    is_replaced = true;
+                    let edited = fixture.library.join("edited");
+                    fs::write(&edited, "new tags").unwrap();
+                    set_modified_at(&edited, 2_000);
+                    fs::rename(&edited, source).unwrap();
+                }
+            },
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(fixture.read("01 One.mp3").as_deref(), Some("old tags"));
+        assert_eq!((entry.size, entry.modified_at), (8, Some(1_000)));
     }
 
     #[test]

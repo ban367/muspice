@@ -10,11 +10,13 @@
 //!   （`device_tags`。ADR-195）
 
 use crate::error::{AppError, AppResult, db_error};
+use crate::job_state::{JobGuard, JobState};
 use crate::settings::DEFAULT_MUSIC_FOLDER_TEMPLATE;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Component, Path};
+use std::sync::{Mutex, MutexGuard};
 
 /// デバイス名の長さの上限（文字数）
 const MAX_DEVICE_NAME_LENGTH: usize = 100;
@@ -303,9 +305,71 @@ pub fn volume_mount_point(path: &Path) -> Option<std::path::PathBuf> {
     }
 }
 
-crate::job_state::job_state! {
-    /// 同期の実行状態（同時に実行する同期は1つだけ。`JobState`）
-    pub struct DeviceSyncState;
+/// 同期の実行状態（同時に実行する同期は1つだけ。`JobState`）
+///
+/// デバイス側のタグの確認・反映も、この状態で動く。同期とタグの反映（`begin_sync`）の間は、
+/// どのデバイスかも持ち、そのデバイスの設定の変更・転送先の変更・登録の解除を断る
+/// （`ensure_not_syncing`）。タグの確認の間は、変えても、次に調べ直すだけで済むため、断らない。
+#[derive(Default)]
+pub struct DeviceSyncState {
+    job: JobState,
+    syncing: Mutex<Option<String>>,
+}
+
+impl std::ops::Deref for DeviceSyncState {
+    type Target = JobState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.job
+    }
+}
+
+impl DeviceSyncState {
+    /// デバイスへの同期・タグの反映を始める。ほかの処理が実行中ならNone
+    ///
+    /// 返したガードを破棄すると、実行中の印と、同期しているデバイスの記録が外れる。
+    pub fn begin_sync(&self, device_id: &str) -> Option<DeviceSyncGuard<'_>> {
+        let job = self.job.begin()?;
+        *self.lock_syncing() = Some(device_id.to_string());
+        Some(DeviceSyncGuard {
+            state: self,
+            _job: job,
+        })
+    }
+
+    /// デバイスを同期している間は`BUSY`にする（設定・転送先・登録を変える前に確かめる）
+    ///
+    /// DBのロックの中（`AppState::with_db`）で呼ぶ。同期は、始めた後にDBから設定を読むため、
+    /// 確かめてから書くまでの間に同期が始まっても、同期は書いた後の設定を使う。
+    pub fn ensure_not_syncing(&self, device_id: &str) -> AppResult<()> {
+        if self.lock_syncing().as_deref() == Some(device_id) {
+            return Err(AppError::Busy(
+                crate::error::reason::DEVICE_SYNCING.to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// 途中でパニックしたスレッドがあっても続ける（書き換えは1回の代入で、途中の状態がない）
+    fn lock_syncing(&self) -> MutexGuard<'_, Option<String>> {
+        self.syncing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// 同期・タグの反映を実行中の印（破棄すると外れる）
+#[must_use = "dropping the guard marks the sync as finished"]
+pub struct DeviceSyncGuard<'a> {
+    state: &'a DeviceSyncState,
+    /// デバイスの記録を外した後に外れる（次の同期の記録を消さないように）
+    _job: JobGuard<'a>,
+}
+
+impl Drop for DeviceSyncGuard<'_> {
+    fn drop(&mut self) {
+        *self.state.lock_syncing() = None;
+    }
 }
 
 /// デバイス名をバリデーションし、前後の空白を除いた名前を返す
@@ -897,5 +961,29 @@ mod tests {
             .begin()
             .expect("the next sync starts after the first ends");
         assert!(!state.is_cancel_requested());
+    }
+
+    /// 同期の間だけ、そのデバイスの設定の変更などを断る
+    #[test]
+    fn test_syncing_device_is_busy_until_the_sync_ends() {
+        let state = DeviceSyncState::default();
+        // タグの確認（`begin`）の間は、断らない
+        {
+            let _scan = state.begin().expect("the scan starts");
+            assert!(state.begin_sync("d1").is_none());
+            assert!(state.ensure_not_syncing("d1").is_ok());
+        }
+
+        let guard = state.begin_sync("d1").expect("the sync starts");
+        assert!(state.is_running() && state.begin().is_none());
+        assert!(matches!(
+            state.ensure_not_syncing("d1"),
+            Err(AppError::Busy(_))
+        ));
+        assert!(state.ensure_not_syncing("d2").is_ok());
+
+        drop(guard);
+        assert!(state.ensure_not_syncing("d1").is_ok());
+        assert!(state.begin_sync("d2").is_some());
     }
 }

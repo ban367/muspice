@@ -58,15 +58,21 @@ function differenceOf(
   };
 }
 
-/** 1曲ずつ進捗を送りながら処理する（中止の要求があれば、次の曲の前で止める） */
+/**
+ * 1曲ずつ進捗を送りながら処理する（中止の要求があれば、次の曲の前で止める）
+ *
+ * `isImporting`なら、終わるまで、そのデバイスの設定・登録を変えられなくする
+ */
 async function forEachTrack<T>(
   s: MockState,
   deviceId: string,
   items: readonly T[],
+  isImporting: boolean,
   process: (item: T) => void
 ): Promise<{ cancelled: boolean }> {
   if (s.isSyncRunning) fail('BUSY', '他のデバイスへの同期が実行中です');
   s.isSyncRunning = true;
+  s.syncingDeviceId = isImporting ? deviceId : null;
   s.isSyncCancelled = false;
   const progress = (current: number) =>
     s.options.emit('deviceTagProgress', { deviceId, current, total: items.length });
@@ -81,6 +87,7 @@ async function forEachTrack<T>(
     return { cancelled: false };
   } finally {
     s.isSyncRunning = false;
+    s.syncingDeviceId = null;
   }
 }
 
@@ -92,7 +99,7 @@ async function scanDeviceTags(s: MockState, deviceId: string): Promise<DeviceTag
     (track) => device.copied.has(track.id) && device.tagEdits.has(track.id) && !track.isMissing
   );
   const differences: DeviceTagDifference[] = [];
-  const { cancelled } = await forEachTrack(s, deviceId, candidates, (track) => {
+  const { cancelled } = await forEachTrack(s, deviceId, candidates, false, (track) => {
     const { fields, rating } = differenceOf(s, device, track);
     if (fields.length === 0 && rating === null) return;
     differences.push({
@@ -130,7 +137,7 @@ async function importDeviceTags(
     cancelled: false
   };
   const imported: { track: Track; metadata: Metadata }[] = [];
-  const { cancelled } = await forEachTrack(s, deviceId, [...new Set(trackIds)], (trackId) => {
+  const { cancelled } = await forEachTrack(s, deviceId, [...new Set(trackIds)], true, (trackId) => {
     const track = s.tracks.find((t) => t.id === trackId);
     try {
       if (!track || !device.copied.has(trackId)) {

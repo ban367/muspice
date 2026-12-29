@@ -5,7 +5,12 @@
  * 実ファイルは存在しないため、デバイス上の曲は「コピー済みのトラックIDの集合」で表す
  * （配置の決定・リネーム・プレイリストのファイルの書き出しは再現しない）。
  */
-import { AAC_BITRATES_KBPS, DEFAULT_DEVICE_TEMPLATE, DEVICE_MUSIC_DIR } from '#lib/bindings.js';
+import {
+  AAC_BITRATES_KBPS,
+  DEFAULT_DEVICE_TEMPLATE,
+  DEVICE_MUSIC_DIR,
+  TRANSLATABLE_ERRORS
+} from '#lib/bindings.js';
 import type { DeviceSyncPlan, DeviceSyncResult, SyncDevice, Track } from '#lib/types/models.js';
 import { organizedRelativePath, parseOrganizeTemplate } from '../fileOrganize';
 import { playlistTracks, validatePlaylistId } from './playlists.js';
@@ -232,6 +237,11 @@ export function planSync(s: MockState, device: MockSyncDevice) {
   return { toCopy, toDelete, toRename, summary };
 }
 
+/** 同期しているデバイスは、設定・転送先・登録を変えられない（Rustの`ensure_not_syncing`） */
+function ensureNotSyncing(s: MockState, deviceId: string): void {
+  if (s.syncingDeviceId === deviceId) fail('BUSY', TRANSLATABLE_ERRORS.deviceSyncing);
+}
+
 /** デバイスへ同期する（1曲ずつ進捗を送り、中止の要求があれば次の曲の前で止める） */
 async function runDeviceSync(s: MockState, deviceId: string): Promise<DeviceSyncResult> {
   const device = findSyncDevice(s, deviceId);
@@ -243,6 +253,7 @@ async function runDeviceSync(s: MockState, deviceId: string): Promise<DeviceSync
   if (!summary.hasEnoughSpace) fail('VALIDATION', 'デバイスの空き容量が足りません');
 
   s.isSyncRunning = true;
+  s.syncingDeviceId = deviceId;
   s.isSyncCancelled = false;
   try {
     for (const id of toDelete) {
@@ -298,6 +309,7 @@ async function runDeviceSync(s: MockState, deviceId: string): Promise<DeviceSync
     };
   } finally {
     s.isSyncRunning = false;
+    s.syncingDeviceId = null;
   }
 }
 
@@ -365,6 +377,7 @@ export function devicesHandlers(
       const pathTemplate = config.pathTemplate.trim();
       parseOrganizeTemplate(pathTemplate);
       const name = validateDeviceName(config.name);
+      ensureNotSyncing(s, deviceId);
       device.name = name;
       device.pathTemplate = pathTemplate;
       device.copyExtras = config.copyExtras;
@@ -408,6 +421,7 @@ export function devicesHandlers(
     // 選んだフォルダにデバイスがあることにして、接続された状態にする
     relinkSyncDevice: (deviceId) => {
       const device = findSyncDevice(s, deviceId);
+      ensureNotSyncing(s, deviceId);
       if (s.folderResult === null) return null;
       device.path = validateDeviceFolder(s, s.folderResult);
       device.connected = true;
@@ -415,6 +429,7 @@ export function devicesHandlers(
     },
     removeSyncDevice: (deviceId) => {
       const device = findSyncDevice(s, deviceId);
+      ensureNotSyncing(s, deviceId);
       s.syncDevices = s.syncDevices.filter((d) => d !== device);
       return null;
     },

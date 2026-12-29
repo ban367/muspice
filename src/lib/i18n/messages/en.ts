@@ -122,6 +122,8 @@ export const en: Messages = {
       organizeRunning: 'Files are being organized.',
       otherSyncRunning: 'Another device is being synced.',
       ejectDuringSync: "The device can't be ejected while a sync is running.",
+      deviceSyncing:
+        "This device can't be changed while it is being synced. Try again when it ends.",
       analysisRunning: 'Track analysis is running. Stop it before deleting the results.',
       deviceLostDuringSync: 'The sync was stopped because the device is no longer available.',
       ejectFailed: 'The device could not be ejected. Another app may have files on it open.',
